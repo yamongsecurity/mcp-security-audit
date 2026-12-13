@@ -58,7 +58,17 @@ node scanner/check-mcp-posture.mjs --workspace /path/to/repos --require-proxy
 | `1` | At least one `HIGH` finding | Review the rule and location. Server positions start at 1 and argument indexes start at 0. |
 | `2` | Invalid usage or incomplete scan | Resolve input errors first. This code takes precedence even if other files have findings. |
 
-A link to the scanner executable works. A link to a configuration file or a parent directory can lead outside your intended scope, so the scanner rejects it. If you manage dotfiles with symlinks, inspect the target and pass its real local path with `--path`. Workspace discovery skips links.
+### Scanning dotfiles
+
+You can launch the scanner through a symlink. For configuration files, the scanner rejects links and junctions in the path, except for the standard top-level macOS aliases. A shared settings file can contain MCP entries, so automatic discovery reports `SYMLINK` and exits with code `2` if it cannot inspect that file. Findings from readable files still appear in the report.
+
+If a dotfile manager links your settings, review the target first. Then pass its actual local path to the scanner. For example, if the file lives in a dotfiles checkout, run the following command from that checkout and adjust the paths as needed.
+
+```sh
+node /path/to/check-mcp-posture.mjs --path ./config/zed/settings.json --json
+```
+
+This checks only the file you specify. Repeat `--path` to include other files. During a recursive `--workspace` scan, the scanner skips linked entries.
 
 In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
 
@@ -85,7 +95,11 @@ MCP posture | offline configuration review
 
 Universal checks apply to custom servers as well as published packages. Package advisories reflect the versions and behavior we reviewed. Treat findings as prompts for review.
 
-The scanner recognizes common runners as well as direct `node .../node_modules/<package>/...` entry points, `python -m` and `uv run`. It uses argument positions to distinguish an executable from a log file and checks both `--repository /` and `--repository=/`. It never opens the referenced package to infer its version or executes a shell to expand arguments.
+The scanner recognizes common runners, direct Node entry points under `node_modules`, `python -m` and `uv run`. It checks both `--repository /` and `--repository=/` and distinguishes an entry script from a log file.
+
+For Unix `env` launches, the scanner follows literal arguments to the underlying command. For example, `/usr/bin/env npx -y mcp-remote` gets the same package checks as `npx -y mcp-remote`. The scanner accounts for `NAME=value`, `-i` and `-u` when checking proxy settings. It preserves argument indexes from the original configuration, never expands shell expressions and never runs inline code.
+
+Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliases for `/tmp`, `/var/tmp` and `/var/run/docker.sock`. Granting access to all of `/private`, `/var` or `/var/db` also triggers a scope finding. A project directory below one of these paths is assessed separately. These comparisons use the configuration text and require no access to the referenced paths.
 
 | Severity | Rule | Scope | What it detects |
 | --- | --- | --- | --- |
@@ -106,6 +120,8 @@ The scanner recognizes common runners as well as direct `node .../node_modules/<
 | `WARN` | `UNPINNED` | Universal | Floating or unpinned versions across `npx`, `npm exec`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `go run`, `deno run npm:/jsr:`, and `:latest` or untagged `docker`/`podman` images. |
 | `WARN` | `PROXY_REVIEW` | Universal | Checks for `NO_PROXY=*`, missing proxy opt-in on selected packages and bridges, and unrecognized Node launches when proxy variables or `--require-proxy` apply. Recognizes `NODE_USE_ENV_PROXY=1`, `--use-env-proxy` and bridge `--enable-proxy` flags. |
 | `WARN` | `DOCKER_HOST_NET` | Universal | Containerized MCP servers running with `--network=host`. |
+| `WARN` | `INLINE_CODE` | Universal | Node.js or Python evaluates code supplied on the command line, such as `node -e`, `node --eval`, `node --print` or `python3 -c`. The report identifies the flag and omits the code. |
+| `WARN` | `ENV_WRAPPER` | Universal | The scanner cannot identify the command inside `env`, for example when `env -S` would have to split a string. Review the command manually. |
 | `WARN` | `SHELL_WRAPPER` | Universal | Inline shell wrappers (`sh -c`, `bash -c`, `powershell -Command`, `npx -c`, `npm exec --call`) obscuring executed binaries and arguments. |
 | `WARN` | `UNMAINTAINED`, `RUNTIME_INSTALL` | Advisory | Local `@notionhq/notion-mcp-server` maintenance notice, and `mcp-server-fetch` first-use `npm install` when `--no-readability-js` is omitted. |
 | `INFO` | `ENV_CREDENTIALS` | Universal | Counts credential-shaped `env` variable names and distinguishes literal strings from `${...}` variable references without printing values. |

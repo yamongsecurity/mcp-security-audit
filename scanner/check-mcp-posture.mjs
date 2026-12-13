@@ -186,6 +186,13 @@ function reportError(source, error) {
   if (code === 'ELOOP') code = 'SYMLINK'
   if (error instanceof SyntaxError) code = 'INVALID_JSON'
   if (!Object.hasOwn(inputMessages, code)) code = 'READ_FAILED'
+  if (code === 'SYMLINK' && sharedSettingsSources.has(source)) {
+    return {
+      source,
+      code,
+      message: 'Linked shared settings skipped. MCP entries could not be checked. Review the target and pass its real local path with --path.',
+    }
+  }
   return { source, code, message: inputMessages[code] }
 }
 
@@ -384,8 +391,13 @@ function scriptLaunch(runner, args, start) {
       const module = (args[i + 1] || '').replaceAll('_', '-')
       return { ...base, name: module, offset: i + 2 }
     }
-    if ((python && flag === '-c') || (node && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag)))
-      return base
+    if ((python && flag.startsWith('-c')) || (node && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag))) {
+      const joined = python ? flag.length > 2 : flag.includes('=')
+      const codeIndex = joined ? i : i + 1
+      const code = joined ? flag.slice(python ? 2 : flag.indexOf('=') + 1) : args[codeIndex]
+      return { ...base, inlineIndex: code?.trim() ? i : undefined, offset: codeIndex + 1 }
+    }
+    if (node && flag === '--use-env-proxy') base.useEnvProxy = true
     if (node && nodeValueFlags.has(flag)) i++
     if (python && (flag === '-W' || flag === '-X')) i++
     if (uv && uvValueFlags.has(flag)) i++
@@ -398,12 +410,55 @@ function scriptLaunch(runner, args, start) {
   return { ...base, name: name || runner, scriptIndex: i, offset: i + 1 }
 }
 
+// Keep argv intact so nested findings point to the original argument positions.
+// Only interpret literal env options and assignments. Never split or expand strings.
+function unwrapEnv(command, args, configured, host) {
+  const context = { command, start: 0, env: configured, host, positions: new Map(), commands: [] }
+  if (basename(command) !== 'env') return context
+  context.env = Object.assign(Object.create(null), configured)
+  while (basename(context.command) === 'env') {
+    let i = context.start
+    while (i < args.length && args[i].startsWith('-')) {
+      const flag = args[i++]
+      if (flag === '--') break
+      if (flag === '-i' || flag === '--ignore-environment' || flag === '-') {
+        context.env = Object.create(null)
+        context.host = {}
+        context.positions.clear()
+        context.reset = i - 1
+        if (flag === '-') break
+      } else if (flag === '-u' || flag === '--unset' || /^(-u.|--unset=)/.test(flag)) {
+        const key = flag === '-u' || flag === '--unset' ? args[i++] : flag.replace(/^(-u|--unset=)/, '')
+        if (!key) break
+        // An empty value also masks a host setting when using nullish fallback.
+        context.env[key] = ''
+        context.positions.set(key, i - 1)
+      } else if (flag === '-C' || flag === '--chdir') {
+        i++
+      } else if (!/^(?:-C.|--chdir=)/.test(flag)) {
+        return { ...context, unresolved: i - 1 }
+      }
+    }
+    while (i < args.length) {
+      const eq = args[i].indexOf('=')
+      if (eq <= 0) break
+      const key = args[i].slice(0, eq)
+      context.env[key] = args[i].slice(eq + 1)
+      context.positions.set(key, i++)
+    }
+    if (!args[i]) return { ...context, unresolved: context.start - 1 }
+    context.commands.push(i)
+    context.command = args[i]
+    context.start = i + 1
+  }
+  return context
+}
+
 // Parse runner options separately so a package-like value after a tool flag cannot spoof rule selection.
-function launch(command, args) {
+function launch(command, args, start) {
   let bin = basename(command)
-  let start = 0
-  if (bin.toLowerCase() === 'cmd' && args[0]?.toLowerCase() === '/c' && args[1]) {
-    const nextBin = basename(args[1]).toLowerCase()
+  if (bin.toLowerCase() === 'cmd' && args[start]?.toLowerCase() === '/c' && args[start + 1]) {
+    const nextBin = basename(args[start + 1]).toLowerCase()
     if (
       [
         'npx',
@@ -425,8 +480,8 @@ function launch(command, args) {
         'go',
       ].includes(nextBin)
     ) {
-      bin = basename(args[1])
-      start = 2
+      bin = basename(args[start + 1])
+      start += 2
     }
   }
   const runner = bin.toLowerCase()
@@ -529,6 +584,11 @@ function normalizePosixPath(input) {
   return path.posix.normalize(input.replaceAll('\\', '/')).replace(/\/+$/, '')
 }
 
+// Match macOS system aliases lexically, even when reviewing a config on another OS.
+function hostPathForRules(input) {
+  return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, '')
+}
+
 function broadDirectory(value, home) {
   const trimmed = value.trim()
   if (!trimmed) return false
@@ -551,11 +611,12 @@ function broadDirectory(value, home) {
 function sensitiveHostPath(value, home) {
   const trimmed = value.trim()
   if (!trimmed || trimmed.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false
-  const v = normalizePosixPath(trimmed)
-  const lower = v.toLowerCase()
+  const lower = hostPathForRules(trimmed)
   if (
+    // A grant to an entire system tree is broader than a project below it.
+    /^\/(?:private|var|var\/db)$/.test(lower) ||
     /^\/(?:etc|root|var\/run\/docker\.sock)(?:\/|$)/.test(lower) ||
-    /^[a-z]:\/windows\/system32(?:\/|$)/i.test(v) ||
+    /^[a-z]:\/windows\/system32(?:\/|$)/.test(lower) ||
     /(?:^|\/)\.(?:ssh|aws|gnupg|kube)(?:\/|$)/.test(lower) ||
     /(?:^|\/)\.config\/gcloud(?:\/|$)/.test(lower) ||
     /(?:^|\/)\.azure(?:\/|$)/.test(lower)
@@ -563,7 +624,7 @@ function sensitiveHostPath(value, home) {
     return true
   }
   if (home) {
-    const h = normalizePosixPath(home).toLowerCase()
+    const h = hostPathForRules(home)
     for (const sub of ['.ssh', '.aws', '.gnupg', '.kube', '.config/gcloud', '.azure']) {
       if (lower === h + '/' + sub || lower.startsWith(h + '/' + sub + '/')) return true
     }
@@ -574,7 +635,7 @@ function sensitiveHostPath(value, home) {
 function isTempOrDownloadsPath(value, home) {
   const trimmed = value.trim()
   if (!trimmed || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false
-  const lower = normalizePosixPath(trimmed).toLowerCase()
+  const lower = hostPathForRules(trimmed)
   if (
     /^(?:\/(?:tmp|var\/tmp|dev\/shm)|%temp%)\//.test(lower) ||
     /(?:^|\/)appdata\/local\/temp\//.test(lower) ||
@@ -583,7 +644,7 @@ function isTempOrDownloadsPath(value, home) {
     return true
   }
   if (home) {
-    const dl = normalizePosixPath(home).toLowerCase() + '/downloads/'
+    const dl = hostPathForRules(home) + '/downloads/'
     if (lower.startsWith(dl)) return true
   }
   return false
@@ -662,8 +723,8 @@ function inspectRemoteUrl(rawUrl, field, add) {
   }
 }
 
-function inspectShellAndContainer(command, args, launchInfo, home, add) {
-  const { runner, scriptIndex, shellCommand } = launchInfo
+function inspectShellAndContainer(command, args, launchInfo, context, home, add) {
+  const { runner, scriptIndex, shellCommand, inlineIndex } = launchInfo
   if (isTempOrDownloadsPath(command, home)) {
     add(
       'HIGH',
@@ -678,6 +739,23 @@ function inspectShellAndContainer(command, args, launchInfo, home, add) {
       'TEMP_EXECUTABLE',
       '.args[' + scriptIndex + ']',
       'Script resides in a temporary or Downloads directory. Use a protected, versioned path.',
+    )
+  }
+  for (const index of context.commands) {
+    if (!isTempOrDownloadsPath(args[index], home)) continue
+    add(
+      'HIGH',
+      'TEMP_EXECUTABLE',
+      '.args[' + index + ']',
+      'The wrapped executable runs from a temporary or Downloads directory.',
+    )
+  }
+  if (inlineIndex !== undefined) {
+    add(
+      'WARN',
+      'INLINE_CODE',
+      '.args[' + inlineIndex + ']',
+      'The interpreter runs inline code. Review the code and the permissions it inherits.',
     )
   }
   const cmdIndex = runner === 'cmd' ? args.findIndex((a) => a.toLowerCase() === '/c') : -1
@@ -706,7 +784,7 @@ function inspectShellAndContainer(command, args, launchInfo, home, add) {
   }
 
   if (runner === 'docker' || runner === 'podman') {
-    for (let i = 0; i < args.length; i++) {
+    for (let i = context.start; i < args.length; i++) {
       const a = args[i]
       if (a === '--') break
       const lower = a.toLowerCase()
@@ -771,13 +849,20 @@ function inspectShellAndContainer(command, args, launchInfo, home, add) {
 }
 
 // Only constants, ordinal locations and conservative variable names can reach a report.
-function checkServer(server, location, host, home, findings, options = {}) {
-  const env = server.env || {}
+function checkServer(server, location, inherited, home, findings, options = {}) {
+  const configured = server.env || {}
   const args = server.args || []
   const command = server.command || ''
   const headers = isMap(server.headers) ? server.headers : {}
-  const launchInfo = command
-    ? launch(command, args)
+  const context = unwrapEnv(command, args, configured, inherited)
+  const { start, env, host, positions, unresolved } = context
+  const envLocation = (...keys) => {
+    const key = keys.find((k) => positions.has(k))
+    const index = positions.get(key) ?? context.reset
+    return index === undefined ? '.env' : '.args[' + index + ']'
+  }
+  const launchInfo = command && unresolved === undefined
+    ? launch(context.command, args, start)
     : { name: '', runner: '', floating: false, offset: 0 }
   const { name, runner, floating, offset } = launchInfo
   const toolArgs = args.slice(offset)
@@ -792,6 +877,14 @@ function checkServer(server, location, host, home, findings, options = {}) {
     })
   }
 
+  if (unresolved !== undefined) {
+    add(
+      'WARN',
+      'ENV_WRAPPER',
+      unresolved < 0 ? '.command' : '.args[' + unresolved + ']',
+      'Could not identify the command inside env. Review the launch arguments directly.',
+    )
+  }
   if (retired.has(name))
     add('HIGH', 'RETIRED', '', 'Archived or retired package. Review a supported replacement.')
   if (name === '@notionhq/notion-mcp-server')
@@ -820,7 +913,7 @@ function checkServer(server, location, host, home, findings, options = {}) {
   }
 
   if (command) {
-    inspectShellAndContainer(command, args, launchInfo, home, add)
+    inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
 
   for (let i = -1; i < args.length; i++) {
@@ -844,7 +937,7 @@ function checkServer(server, location, host, home, findings, options = {}) {
         /^(?:authorization|x-api-key|proxy-authorization)\s*:\s*\S+/i.test(a) &&
         !reference.test(a.slice(a.indexOf(':') + 1).trim()) &&
         !bearerReference.test(a.slice(a.indexOf(':') + 1).trim())
-      const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|API_KEY)=.+/i.test(a)
+      const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=.+/i.test(a)
       const inline = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))\S/i.test(
         a,
       )
@@ -877,7 +970,7 @@ function checkServer(server, location, host, home, findings, options = {}) {
           'HIGH',
           'FILESYSTEM_SCOPE',
           '.args[' + (offset + i) + ']',
-          'Root, home, or credential directory exposed. Limit access to a dedicated project folder.',
+          'A root, home, system or credential path is in scope. Limit access to a dedicated project folder.',
         )
       }
     })
@@ -889,8 +982,8 @@ function checkServer(server, location, host, home, findings, options = {}) {
       add(
         'HIGH',
         'FILESYSTEM_SCOPE',
-        '.env',
-        'Directory scope variable grants root, home, or credential directory access.',
+        envLocation(ek),
+        'Directory scope variable includes a root, home, system or credential path.',
       )
       break
     }
@@ -917,25 +1010,19 @@ function checkServer(server, location, host, home, findings, options = {}) {
     add(
       'HIGH',
       'MEMORY_PATH',
-      '.env',
+      envLocation('MEMORY_FILE_PATH'),
       'Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory.',
     )
 
   // Universal TLS verification checks
-  if (
-    env.NODE_TLS_REJECT_UNAUTHORIZED === '0' ||
-    env.PYTHONHTTPSVERIFY === '0' ||
-    /^(?:1|true)$/i.test(env.GIT_SSL_NO_VERIFY || '') ||
-    args.some((a) => a === '--insecure' || a === '--no-check-certificate')
-  ) {
+  const tlsKey = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY'].find(
+    (key) => key === 'GIT_SSL_NO_VERIFY' ? /^(?:1|true)$/i.test(env[key] || '') : env[key] === '0',
+  )
+  if (tlsKey || args.some((a) => a === '--insecure' || a === '--no-check-certificate')) {
     add(
       'HIGH',
       'TLS_DISABLED',
-      env.NODE_TLS_REJECT_UNAUTHORIZED === '0' ||
-        env.PYTHONHTTPSVERIFY === '0' ||
-        /^(?:1|true)$/i.test(env.GIT_SSL_NO_VERIFY || '')
-        ? '.env'
-        : '.args',
+      tlsKey ? envLocation(tlsKey) : '.args',
       'TLS certificate verification is disabled.',
     )
   }
@@ -981,16 +1068,13 @@ function checkServer(server, location, host, home, findings, options = {}) {
     )
   }
 
-  const proxy = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'].some((k) =>
-    (env[k] ?? host[k])?.trim(),
-  )
-  const wildcardNoProxy = ['NO_PROXY', 'no_proxy'].some((k) => (env[k] ?? host[k])?.trim() === '*')
-  const script = args.findIndex((a) => !a.startsWith('-'))
-  const nodeFlags = script < 0 ? args : args.slice(0, script)
+  const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
+  const proxy = proxyKeys.find((k) => (env[k] ?? host[k])?.trim())
+  const wildcardNoProxy = ['NO_PROXY', 'no_proxy'].find((k) => (env[k] ?? host[k])?.trim() === '*')
   const nodeEnabled =
     (env.NODE_USE_ENV_PROXY ?? host.NODE_USE_ENV_PROXY) === '1' ||
     (env.NODE_OPTIONS ?? host.NODE_OPTIONS ?? '').split(/\s+/).includes('--use-env-proxy') ||
-    (runner === 'node' && nodeFlags.includes('--use-env-proxy'))
+    launchInfo.useEnvProxy
   const bridgeEnabled =
     (name === 'mcp-remote' || name === 'supergateway') && toolArgs.includes('--enable-proxy')
   const nodeLauncher = [
@@ -1007,14 +1091,14 @@ function checkServer(server, location, host, home, findings, options = {}) {
   ].includes(runner)
   const unknownNode = !known.has(name) && nodeLauncher
   if (wildcardNoProxy) {
-    add('WARN', 'PROXY_REVIEW', '.env', 'NO_PROXY=* disables proxy routing for all destinations.')
+    add('WARN', 'PROXY_REVIEW', envLocation(wildcardNoProxy), 'NO_PROXY=* disables proxy routing for all destinations.')
   } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
-    add('WARN', 'PROXY_REVIEW', '.env', 'No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.')
+    add('WARN', 'PROXY_REVIEW', envLocation(...proxyKeys), 'No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.')
   } else if ((direct.has(name) || (proxy && unknownNode)) && !nodeEnabled && !bridgeEnabled) {
     add(
       'WARN',
       'PROXY_REVIEW',
-      '.env',
+      envLocation('NODE_USE_ENV_PROXY', 'NODE_OPTIONS', proxy),
       proxy
         ? 'Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1.'
         : 'No proxy opt-in found. If a proxy is required, check the actual Node launch environment.',
@@ -1029,13 +1113,14 @@ function checkServer(server, location, host, home, findings, options = {}) {
       'HTML parsing may launch npm install. Review --no-readability-js.',
     )
 
-  const vars = Object.keys(env).filter((k) => sensitive.test(k) && env[k].trim())
+  // Wrapper assignments are process arguments. Only summarize keys from the JSON env block.
+  const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim())
   if (vars.length) {
-    const values = new Set([...Object.values(env), ...args, command])
+    const values = new Set([...Object.values(configured), ...Object.values(env), ...args, command])
     const keys = vars.map((k) =>
       !values.has(k) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k) ? k : MASK,
     )
-    const literalCount = vars.filter((k) => !reference.test(env[k].trim())).length
+    const literalCount = vars.filter((k) => !reference.test(configured[k].trim())).length
     add('INFO', 'ENV_CREDENTIALS', '.env', 'Review credential lifetime and storage.', {
       count: keys.length,
       keys,

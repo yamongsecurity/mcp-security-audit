@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Apply package and proxy checks through Unix `env` wrappers. Preserve the original argument indexes and report ambiguous commands as `ENV_WRAPPER`.
+- Recognize macOS paths under `/private` for sensitive directories, the Docker socket and temporary executables.
+- Warn about inline Node.js and Python code without printing or running it.
+- Explain incomplete scans of symlinked editor settings and how to check the real file.
+
 - Resolve linked scanner entry points before deciding whether to run the CLI.
 - Report input errors by safe category and preserve findings from other readable files.
 - Recognize Node package entry points, Python modules, `uv run`, and inline shell launch forms.
