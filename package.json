@@ -1,0 +1,22 @@
+{
+  "name": "@yamongsecurity/mcp-security-audit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offline MCP configuration scanner and reproducible strace proxy measurements",
+  "license": "MIT",
+  "repository": "github:yamongsecurity/mcp-security-audit",
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "check-mcp-posture": "scanner/check-mcp-posture.mjs"
+  },
+  "files": [
+    "scanner/check-mcp-posture.mjs",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test && node audit/verify.mjs"
+  }
+}

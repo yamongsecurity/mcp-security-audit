@@ -10,3 +10,6 @@ audit/tools/*
 .claude.json
 .cursor/
 .vscode/
+
+# Local scanner package archives
+/*.tgz

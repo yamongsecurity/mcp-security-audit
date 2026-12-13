@@ -1,5 +1,9 @@
 # MCP Security Audit
 
+[![CI](https://github.com/yamongsecurity/mcp-security-audit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yamongsecurity/mcp-security-audit/actions/workflows/ci.yml)
+[![Node.js 18 or newer](https://img.shields.io/badge/Node.js-18%2B-356427)](package.json)
+[![MIT license](https://img.shields.io/badge/license-MIT-365681)](LICENSE)
+
 Check local Model Context Protocol (MCP) settings for exposed credentials, excessive permissions and proxy risks. Then use the container traces to see which connections actually reached a proxy.
 
 | Start here | Run from the repository root with Node.js 18+ |
@@ -11,11 +15,15 @@ Both commands work offline without installing packages. To reproduce the `strace
 
 **What the traces showed.** With `HTTPS_PROXY` set on Node.js 22.24.0, `mcp-remote` completed a Cloudflare Docs search over two direct connections. The proxy saw zero CONNECTs. With `NODE_USE_ENV_PROXY=1`, the search succeeded again, this time with two CONNECTs and zero direct connections. [Compare the two runs](audit/README.md#reading-one-result).
 
-[Read the Yamong Security article](https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace) | [Scanner rules](#scanner-rules) | [14 servers, one bridge and two SDKs](#container-measurements) | [MIT license](LICENSE)
+[Scanner rules](#scanner-rules) | [14 servers, one bridge and two SDKs](#container-measurements) | [Report a security issue](SECURITY.md) | [Changelog](CHANGELOG.md)
+
+<!-- Article link to enable at publication: https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace -->
 
 ## Offline MCP posture scanner
 
-The [scanner](scanner/check-mcp-posture.mjs) is one file with zero dependencies. It reads local JSON and JSONC files, makes no network requests, writes no files and never starts a configured server. It reports positions and credential variable names, masks values with `<redacted>` and omits paths, aliases and private URLs.
+The [scanner](scanner/check-mcp-posture.mjs) is one file with zero dependencies. You can review it and copy it to any machine with Node.js 18 or later. It reads local JSON and JSONC files, makes no network requests, writes no files and never starts a configured server.
+
+Reports show positions and credential variable names. The scanner masks values with `<redacted>` and omits paths, aliases and private URLs.
 
 ### Quickstart
 
@@ -42,6 +50,18 @@ node scanner/check-mcp-posture.mjs --workspace /path/to/repos --require-proxy
 - `--require-proxy` adds warnings for missing proxy settings on recognized bridges and selected launchers. It cannot enforce routing. Check the environment inherited by the actual client.
 - Use local storage. The scanner rejects UNC paths, symlinked config files and files larger than 8 MiB. A mounted network drive can still appear local to the OS.
 
+### Interpreting results in CI
+
+| Exit | Meaning | What to check |
+| --- | --- | --- |
+| `0` | No `HIGH` findings in the inspected entries | Check `files` and `servers`. Both can be zero. Review warnings separately. |
+| `1` | At least one `HIGH` finding | Review the rule and location. Server positions start at 1 and argument indexes start at 0. |
+| `2` | Invalid usage or incomplete scan | Resolve input errors first. This code takes precedence even if other files have findings. |
+
+A link to the scanner executable works. A link to a configuration file or a parent directory can lead outside your intended scope, so the scanner rejects it. If you manage dotfiles with symlinks, inspect the target and pass its real local path with `--path`. Workspace discovery skips links.
+
+In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
+
 ### Example report
 
 The risky fixture produces the following output with default Node settings.
@@ -61,11 +81,11 @@ MCP posture | offline configuration review
   Review credential lifetime and storage. Keys: 1, possible literals: 1. DEMO_API_KEY <redacted>
 ```
 
-Exit code `1` means at least one `HIGH` finding. Code `2` indicates a usage, input or scan error and takes precedence. Code `0` means no high-severity findings. **Check the file and server counts** since a scan with no matching entries also exits with `0`.
-
 ## Scanner rules
 
 Universal checks apply to custom servers as well as published packages. Package advisories reflect the versions and behavior we reviewed. Treat findings as prompts for review.
+
+The scanner recognizes common runners as well as direct `node .../node_modules/<package>/...` entry points, `python -m` and `uv run`. It uses argument positions to distinguish an executable from a log file and checks both `--repository /` and `--repository=/`. It never opens the referenced package to infer its version or executes a shell to expand arguments.
 
 | Severity | Rule | Scope | What it detects |
 | --- | --- | --- | --- |
@@ -76,16 +96,17 @@ Universal checks apply to custom servers as well as published packages. Package 
 | `HIGH` | `FILESYSTEM_SCOPE` | Universal | Root (`/` or `C:\`), full home directory (`~`, `$HOME`, `%USERPROFILE%`), or credential stores (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gcloud`, `~/.azure`, `/etc`, `docker.sock`) passed to any server's `args` or scope `env` vars. |
 | `HIGH` | `DOCKER_PRIVILEGED` | Universal | `docker run` / `podman run` MCP containers using `--privileged`, `--pid=host`, `--cap-add=ALL` / `SYS_ADMIN`, or bind-mounting `docker.sock`, host root, home, or credential directories. |
 | `HIGH` | `REMOTE_CODE_PIPE` | Universal | Shell commands piping remote downloads directly into an interpreter (`curl ... \| sh`, `wget ... \| bash`, `iwr ... \| iex`). |
-| `HIGH` | `TEMP_EXECUTABLE` | Universal | Binaries or scripts launched directly from `/tmp`, `/var/tmp`, `%TEMP%`, or `~/Downloads`. |
+| `HIGH` | `TEMP_EXECUTABLE` | Universal | Executables or entry scripts launched directly from `/tmp`, `/var/tmp`, `%TEMP%`, or `~/Downloads`. Data and output path arguments are not treated as executables. |
 | `HIGH` | `TLS_DISABLED` | Universal | Disabled TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY=1`, `--insecure`). |
 | `HIGH` / `WARN` | `AUTO_APPROVE` | Universal | Client `autoApprove` or `alwaysAllow` lists (`HIGH` on `"*"` or write/exec/SQL/eval tool names, `WARN` on static read-only auto-approval). |
 | `HIGH` / `WARN` | `UNSAFE_CAPABILITY` | Universal | Unrestricted runtime flags (`deno run -A`, `--dangerously-skip-permissions`, `--no-sandbox`, `--unsafe` as `HIGH`, `--allow-private-ips`, `--allow-write` as `WARN`). |
 | `HIGH` | `RETIRED` | Advisory | Archived or deprecated packages (`@modelcontextprotocol/server-github`, `server-slack`, `server-postgres`, `server-puppeteer`, `@stripe/mcp`, `mcp-server-sqlite`). |
-| `HIGH` | `GIT_SCOPE`, `MEMORY_PATH`, `BROWSER_SCOPE` | Advisory | `mcp-server-git` without `--repository`, `server-memory` without a private `MEMORY_FILE_PATH`, and `@playwright/mcp` default `browser_run_code_unsafe` and plaintext DOM snapshots. |
+| `HIGH` | `GIT_SCOPE`, `MEMORY_PATH` | Advisory | `mcp-server-git` without a repository limit or `server-memory` without a configured `MEMORY_FILE_PATH`. |
+| `WARN` | `BROWSER_SCOPE` | Advisory | Review the browser profile, exposed tools and plaintext snapshots for `@playwright/mcp`. An explicit `--no-sandbox` flag independently triggers `HIGH` under `UNSAFE_CAPABILITY`. |
 | `WARN` | `UNPINNED` | Universal | Floating or unpinned versions across `npx`, `npm exec`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `go run`, `deno run npm:/jsr:`, and `:latest` or untagged `docker`/`podman` images. |
 | `WARN` | `PROXY_REVIEW` | Universal | Checks for `NO_PROXY=*`, missing proxy opt-in on selected packages and bridges, and unrecognized Node launches when proxy variables or `--require-proxy` apply. Recognizes `NODE_USE_ENV_PROXY=1`, `--use-env-proxy` and bridge `--enable-proxy` flags. |
 | `WARN` | `DOCKER_HOST_NET` | Universal | Containerized MCP servers running with `--network=host`. |
-| `WARN` | `SHELL_WRAPPER` | Universal | Inline shell wrappers (`sh -c`, `bash -c`, `powershell -Command`) obscuring executed binaries and arguments. |
+| `WARN` | `SHELL_WRAPPER` | Universal | Inline shell wrappers (`sh -c`, `bash -c`, `powershell -Command`, `npx -c`, `npm exec --call`) obscuring executed binaries and arguments. |
 | `WARN` | `UNMAINTAINED`, `RUNTIME_INSTALL` | Advisory | Local `@notionhq/notion-mcp-server` maintenance notice, and `mcp-server-fetch` first-use `npm install` when `--no-readability-js` is omitted. |
 | `INFO` | `ENV_CREDENTIALS` | Universal | Counts credential-shaped `env` variable names and distinguishes literal strings from `${...}` variable references without printing values. |
 
@@ -111,6 +132,8 @@ When `--path` and `--workspace` are omitted, the scanner inspects existing regul
 ## Container measurements
 
 We traced [10 servers](audit/derived/phase1.json) on December 11, 2026. On December 13, we ran [77 isolated container cases](audit/derived/matrix.csv) with `strace` on Node.js 22.24.0. We added four vendor servers, the `mcp-remote` bridge and two SDK clients. The [replay harness](audit/scripts/replay.sh) covers the 77 cases. The first study is available as a summary.
+
+The article listed in the repository About section is pending publication.
 
 The table shows observed routes with direct egress available. A 401 establishes that the service responded. It does not establish that a tool call succeeded. In the [proxy-only cases](audit/README.md#measurement-design), direct connections failed with `ENETUNREACH`.
 
@@ -143,6 +166,10 @@ node audit/verify.mjs
 
 Both commands run offline using Node.js 18+. `audit/verify.mjs` validates [`audit/SHA256SUMS`](audit/SHA256SUMS), cross-checks [`matrix.csv`](audit/derived/matrix.csv) and [`matrix.json`](audit/derived/matrix.json), and reconciles every row against recorded `strace` socket events in [`transport.jsonl`](audit/derived/transport.jsonl).
 
+You can also run both checks with `npm test`. The [CI workflow](.github/workflows/ci.yml) exercises the scanner and replay comparison on Linux, macOS and Windows using Node.js 18, 22, 24 and 26. It uses synthetic configs and recorded data. These checks require neither Docker nor vendor accounts.
+
+To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from a reviewed checkout and install the resulting archive in a disposable directory. The archive includes the `check-mcp-posture` command. The dataset, tests and Docker scripts live in the source checkout.
+
 ### Replay the Docker experiments
 
 Choose one mode on Linux x86-64 with Docker Engine and Bash. Both modes download dependencies and run third-party code. Only `--live` contacts public services during measurement. Use a disposable host without real credentials.
@@ -155,7 +182,13 @@ bash audit/scripts/replay.sh --fixture
 bash audit/scripts/replay.sh --live
 ```
 
-See [`audit/README.md`](audit/README.md) for container design, environment dimensions, and verification commands.
+To compare either replay with the published results, replace `REPLAY_DIR` with the directory printed by the script.
+
+```sh
+node audit/verify.mjs REPLAY_DIR/derived/matrix.json
+```
+
+See the [replay guide](audit/README.md) for mode-specific checks, expected variation and the network configuration.
 
 ## License
 
