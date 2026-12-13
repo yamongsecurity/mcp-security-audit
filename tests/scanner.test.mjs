@@ -94,6 +94,7 @@ test('default discovery reads project and user files without launching commands 
   assert.equal(r.files, 3)
   assert.equal(r.servers, 9)
   assert.ok(r.findings.some((f) => f.location.startsWith('Claude Code project ')))
+  assert.ok(r.findings.some((f) => f.rule === 'INLINE_CODE'))
   assert.equal(fs.existsSync(path.join(dir, 'ran')), false)
   assert.equal(fs.readFileSync(path.join(dir, '.claude.json'), 'utf8'), before)
 })
@@ -268,10 +269,14 @@ test('universal filesystem roots, profile aliases and credential directories on 
     '~/.aws',
     '/profiles/demo/.aws/credentials',
     '/etc',
+    '/private/etc',
+    '/private/etc/hosts',
     '/var/run/docker.sock',
+    '/private/var/run/docker.sock',
   ])
     assert.deepEqual(inspectDir(v), ['FILESYSTEM_SCOPE'], v)
-  for (const v of ['~/docs', '/profiles/demo/docs', 'D:\\work']) assert.deepEqual(inspectDir(v), [])
+  for (const v of ['~/docs', '/profiles/demo/docs', 'D:\\work', '/private/etcetera', '/work/private/etc'])
+    assert.deepEqual(inspectDir(v), [])
   assert.deepEqual(
     rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: '/opt/work,~/.ssh' }),
     ['FILESYSTEM_SCOPE'],
@@ -303,8 +308,105 @@ test('direct Node entry points select package rules without treating arbitrary a
   assert.deepEqual(rules('node.exe', ['C:\\app\\node_modules\\mcp-remote\\dist\\proxy.js']), ['PROXY_REVIEW'])
   assert.deepEqual(rules('node', ['node_modules/mcp-remote/dist/proxy.js', '--enable-proxy']), [])
   assert.deepEqual(rules('node', ['index.js', github]), [])
-  assert.deepEqual(rules('node', ['-e', 'void 0', github]), [])
+  assert.deepEqual(rules('node', ['-e', 'void 0', github]), ['INLINE_CODE'])
   assert.deepEqual(rules('node', ['node_modules/mcp-remote/node_modules/other/index.js']), [])
+})
+test('macOS path aliases preserve the distinction between entry points and data files', () => {
+  for (const dir of ['/private/tmp', '/private/var/tmp', '/private/tmp/foo/..']) {
+    assert.deepEqual(rules(dir + '/demo'), ['TEMP_EXECUTABLE'])
+    assert.deepEqual(rules('node', [dir + '/server.js']), ['TEMP_EXECUTABLE'])
+    assert.deepEqual(rules('node', ['./app.js', '--log-file', dir + '/app.log']), [])
+  }
+  assert.deepEqual(rules('/private/tmp-safe/server'), [])
+  assert.deepEqual(rules('/work/private/tmp/server'), [])
+  assert.deepEqual(rules('custom', ['--dir=/private/etc']), ['FILESYSTEM_SCOPE'])
+  assert.deepEqual(rules('docker', ['run', '-v', '/private/etc:/data', 'demo:1']), ['DOCKER_PRIVILEGED'])
+  for (const dir of ['/private', '/private/var/', '/var', '/private/var/db', '/var/db']) {
+    assert.deepEqual(rules('mcp-server-filesystem', [dir]), ['FILESYSTEM_SCOPE'], dir)
+  }
+  for (const dir of ['/private/project', '/private/var/folders/demo', '/var/db/project', '/var/tmp/project']) {
+    assert.deepEqual(rules('mcp-server-filesystem', [dir]), [], dir)
+  }
+})
+test('env forwards package, executable and tool arguments at their original positions', () => {
+  const retired = ['npx', '-y', '@modelcontextprotocol/server-github@2025.4.8']
+  assert.deepEqual(rules('/usr/bin/env', retired), ['RETIRED', 'PROXY_REVIEW'])
+  assert.deepEqual(rules('env', ['PATH=/opt/bin', 'npx', '-y', 'mcp-remote']), [
+    'PROXY_REVIEW', 'UNPINNED',
+  ])
+  assert.deepEqual(rules('env', ['--', 'docker', 'run', '--privileged', 'demo:1']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('env', ['-i', 'python3', '-m', 'mcp_server_git']), ['GIT_SCOPE'])
+  assert.deepEqual(rules('env', ['-C', '/opt', 'env', 'mcp-remote', '--enable-proxy']), [])
+  assert.deepEqual(rules('env', ['/private/tmp/env', 'node', 'server.js']), ['TEMP_EXECUTABLE'])
+  assert.deepEqual(rules('env', ['server', 'npx', ...retired]), [])
+  assert.deepEqual(rules('env', ['-S', 'npx mcp-remote']), ['ENV_WRAPPER'])
+  const args = ['LANG=C', '/private/tmp/node', './server.js', '--allowed-dir=/private/etc']
+  const r = inspect({ servers: { a: { command: '/usr/bin/env', args } } }, 'Test')
+  assert.deepEqual(r.findings.map((f) => [f.rule, f.location]), [
+    ['TEMP_EXECUTABLE', 'Test servers[1].args[1]'],
+    ['FILESYSTEM_SCOPE', 'Test servers[1].args[3]'],
+  ])
+})
+test('env assignments, resets and unsets affect the launch without mutating the input', () => {
+  const host = Object.freeze({ HTTPS_PROXY: 'p', NODE_USE_ENV_PROXY: '1' })
+  const config = Object.freeze({ NODE_USE_ENV_PROXY: '0' })
+  const args = ['node', 'server.js']
+  const check = (prefix, env = {}) =>
+    rules('env', [...prefix, ...args], env, host, '', { requireProxy: true })
+  assert.deepEqual(check([]), [])
+  assert.deepEqual(check(['NODE_USE_ENV_PROXY=1'], config), [])
+  for (const prefix of [
+    ['-i'], ['--ignore-environment'], ['-u', 'NODE_USE_ENV_PROXY'],
+    ['--unset=HTTPS_PROXY'], ['NODE_USE_ENV_PROXY=1', 'NODE_USE_ENV_PROXY=0'],
+  ]) assert.deepEqual(check(prefix), ['PROXY_REVIEW'])
+  assert.deepEqual(check(['-i', 'HTTPS_PROXY=p', 'NODE_USE_ENV_PROXY=1']), [])
+  assert.deepEqual(check(['NO_PROXY=*']), ['PROXY_REVIEW'])
+  for (const [args, index] of [
+    [['-i', 'node', 'app.js'], 0],
+    [['-u', 'HTTPS_PROXY', 'node', 'app.js'], 1],
+    [['--unset=NODE_USE_ENV_PROXY', 'node', 'app.js'], 0],
+  ]) {
+    const servers = { demo: { command: '/usr/bin/env', args } }
+    const r = inspect({ servers }, 'Test', host, '', { requireProxy: true })
+    assert.equal(r.findings[0].location, 'Test servers[1].args[' + index + ']')
+  }
+  assert.deepEqual(rules('env', ['HTTPS_PROXY=p', 'node', '--use-env-proxy', 'app.js']), [])
+  assert.deepEqual(rules('env', ['HTTPS_PROXY=p', 'node', 'app.js', '--use-env-proxy']), ['PROXY_REVIEW'])
+  assert.deepEqual(rules('env', ['NODE_TLS_REJECT_UNAUTHORIZED=0', ...args]), ['TLS_DISABLED'])
+  assert.deepEqual(rules('env', ['DEMO_PRIVATE_KEY=test', ...args]), ['ARG_SECRET'])
+  assert.deepEqual(rules('env', ['PROJECT_KEY=ENG', ...args]), [])
+  assert.deepEqual(rules('env', ['-i', 'mcp-server-memory'], { MEMORY_FILE_PATH: './private' }), ['MEMORY_PATH'])
+})
+test('inline code warnings are limited to interpreter options and never echo the code', (t) => {
+  for (const [command, args] of [
+    ['node', ['-e', 'void 0']],
+    ['node', ['--eval=void 0']],
+    ['node', ['-p', '1']],
+    ['python3', ['-I', '-c', 'pass']],
+    ['python3.12', ['-cpass']],
+    ['uv', ['run', 'python3', '-c', 'pass']],
+    ['env', ['node', '--print', '1']],
+  ]) assert.deepEqual(rules(command, args), ['INLINE_CODE'])
+  assert.deepEqual(rules('node', ['--', '-e', 'app.js']), [])
+  assert.deepEqual(rules('node', ['app.js', '-e', 'value']), [])
+  assert.deepEqual(rules('python3', ['-m', 'demo', '-c', 'config.ini']), [])
+  assert.deepEqual(rules('npx', ['demo@1.0.0', '-c', 'config.ini']), [])
+  const dir = temp(t)
+  const file = path.join(dir, 'config.json')
+  const args = ['DEMO_API_KEY=DEMO_TOKEN_PRIVATE', 'node', '-e', '/* DEMO_CODE_PRIVATE */ void 0']
+  fs.writeFileSync(file, JSON.stringify({ servers: { demo: { command: '/usr/bin/env', args } } }))
+  for (const flags of [[], ['--json']]) {
+    const p = execute(['--path', file, ...flags], dir)
+    assert.equal(p.status, 1)
+    assert.match(p.stdout, /ARG_SECRET/)
+    assert.match(p.stdout, /INLINE_CODE/)
+    assert.doesNotMatch(p.stdout, /DEMO_API_KEY|void 0|ENV_CREDENTIALS/)
+    if (flags.length) {
+      const finding = JSON.parse(p.stdout).findings.find((f) => f.rule === 'INLINE_CODE')
+      assert.equal(finding.severity, 'WARN')
+      assert.equal(finding.location, 'Custom #1 servers[1].args[2]')
+    }
+  }
 })
 test('local Python runners recognize modules and project commands without assuming a package download', () => {
   assert.deepEqual(rules('uv', ['run', 'mcp-server-fetch']), ['RUNTIME_INSTALL'])
@@ -604,4 +706,19 @@ test('local inputs reject UNC paths and symlinked config directories', (t) => {
   const p = execute(['--workspace', root, '--json'])
   assert.equal(p.status, 0)
   assert.equal(JSON.parse(p.stdout).files, 0)
+})
+test('a linked shared settings directory reports incomplete discovery and preserves other results', (t) => {
+  const dir = temp(t)
+  const other = temp(t)
+  fs.writeFileSync(path.join(other, 'settings.json'), '{"theme":"dark"}')
+  fs.symlinkSync(other, path.join(dir, '.gemini'), process.platform === 'win32' ? 'junction' : 'dir')
+  fs.copyFileSync(fixture('risky'), path.join(dir, '.mcp.json'))
+  const p = execute(['--json'], dir)
+  assert.equal(p.status, 2)
+  const report = JSON.parse(p.stdout)
+  assert.equal(report.errors[0].code, 'SYMLINK')
+  assert.match(report.errors[0].message, /shared settings/i)
+  assert.equal(report.counts.HIGH, 2)
+  assert.ok(!p.stdout.includes(other))
+  assert.equal(execute(['--path', path.join(dir, '.mcp.json')], dir).status, 1)
 })
