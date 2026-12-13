@@ -1,0 +1,52 @@
+{
+  "registryPackages": 16,
+  "runs": 77,
+  "matchedPairs": 34,
+  "networks": {
+    "open": 51,
+    "closed": 14,
+    "fixture": 12
+  },
+  "diagnosticRuns": 7,
+  "additionalExecve": 0,
+  "deadlines": [
+    "stripe-off-closed-plain",
+    "stripe-off-open-plain",
+    "stripe-on-closed-plain",
+    "stripe-on-open-plain"
+  ],
+  "closedBlocked": [
+    "github-off-closed-plain",
+    "remote-off-closed-docs",
+    "remote-off-closed-docsdefault",
+    "remote-off-closed-plain",
+    "sentry-off-closed-plain",
+    "slack-off-closed-plain",
+    "stripe-off-closed-plain"
+  ],
+  "deprecatedDownloads": 542700,
+  "extendedDownloads": 1026670,
+  "newVendorBaseline": [
+    [
+      "context7-off-open-plain",
+      1,
+      0
+    ],
+    [
+      "firecrawl-off-open-plain",
+      1,
+      0
+    ],
+    [
+      "sentry-off-open-plain",
+      0,
+      1
+    ],
+    [
+      "supabase-off-open-plain",
+      0,
+      2
+    ]
+  ],
+  "onDirect": []
+}

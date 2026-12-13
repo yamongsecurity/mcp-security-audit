@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-11",
+  "npmWeek": [
+    "2026-12-03",
+    "2026-12-09"
+  ],
+  "node": "22.24.0",
+  "python": "3.12.3",
+  "rows": [
+    {
+      "package": "@modelcontextprotocol/server-filesystem",
+      "version": "2.4.3",
+      "release": "2026-12-11T08:14:05.823Z",
+      "status": "active",
+      "weeklyNpmDownloads": 1356022,
+      "toolCount": 16,
+      "route": "local",
+      "observation": "In-scope file contents returned literally. Tested out-of-scope symlink reads and writes were denied."
+    },
+    {
+      "package": "@modelcontextprotocol/server-github",
+      "version": "2025.4.8",
+      "release": "2025-04-08T10:08:59.978Z",
+      "status": "deprecated_archived",
+      "weeklyNpmDownloads": 111360,
+      "toolCount": 26,
+      "route": "direct",
+      "observation": "Bad credentials. Phase 2 confirmed Node global fetch for search_repositories."
+    },
+    {
+      "package": "@modelcontextprotocol/server-postgres",
+      "version": "0.6.2",
+      "release": "2024-12-04T16:14:51.820Z",
+      "status": "deprecated_archived",
+      "weeklyNpmDownloads": 155275,
+      "toolCount": 1,
+      "route": "database",
+      "observation": "Direct PostgreSQL TCP to loopback port 5432. Password visible in process arguments."
+    },
+    {
+      "package": "@modelcontextprotocol/server-slack",
+      "version": "2025.4.25",
+      "release": "2025-04-25T08:27:22.626Z",
+      "status": "deprecated_unsupported",
+      "weeklyNpmDownloads": 250798,
+      "toolCount": 8,
+      "route": "direct",
+      "observation": "invalid_auth"
+    },
+    {
+      "package": "mcp-server-fetch",
+      "version": "2026.12.11",
+      "release": "2026-12-11T08:11:27.645464Z",
+      "status": "active",
+      "weeklyNpmDownloads": null,
+      "toolCount": 1,
+      "route": "proxy",
+      "observation": "External requests proxied. Local DNS lookup and npm installation of HTML dependencies observed."
+    },
+    {
+      "package": "mcp-server-git",
+      "version": "2026.12.11",
+      "release": "2026-12-11T08:29:22.647337Z",
+      "status": "active",
+      "weeklyNpmDownloads": null,
+      "toolCount": 14,
+      "route": "local",
+      "observation": "Second test repository accessible by default and denied with --repository set."
+    },
+    {
+      "package": "@playwright/mcp",
+      "version": "0.0.87",
+      "release": "2026-12-10T23:05:19.156Z",
+      "status": "active",
+      "weeklyNpmDownloads": 11555073,
+      "toolCount": 25,
+      "route": "proxy",
+      "observation": "External requests proxied. Loopback direct. Tool list included browser_run_code_unsafe. Snapshot contained unmasked fixture data."
+    },
+    {
+      "package": "@modelcontextprotocol/server-memory",
+      "version": "2.2.3",
+      "release": "2026-12-05T09:12:22.126Z",
+      "status": "active",
+      "weeklyNpmDownloads": 214965,
+      "toolCount": 9,
+      "route": "local",
+      "observation": "Default plaintext JSONL under the package directory."
+    },
+    {
+      "package": "@notionhq/notion-mcp-server",
+      "version": "2.6.2",
+      "release": "2026-12-10T15:30:04.834Z",
+      "status": "unmaintained_notice_in_readme",
+      "weeklyNpmDownloads": 483970,
+      "toolCount": 24,
+      "route": "proxy",
+      "observation": "Two API calls, two CONNECT records. HTTP 401."
+    },
+    {
+      "package": "@stripe/mcp",
+      "version": "0.3.4",
+      "release": "2026-11-04T16:46:57.194Z",
+      "status": "deprecated_retired",
+      "weeklyNpmDownloads": 25267,
+      "toolCount": null,
+      "route": "direct",
+      "observation": "HTTP 401 during initialization. No JSON-RPC reply."
+    }
+  ],
+  "excluded": "mcp-server-sqlite 2025.4.25 failed with mcp 2.3.0. A separate compatibility run with mcp<2 listed six tools."
+}

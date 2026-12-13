@@ -1,0 +1,282 @@
+{
+  "remote": {
+    "pkg": "mcp-remote",
+    "version": "0.18.3",
+    "date": "2026-12-11T21:23:30.412Z",
+    "downloads": 3018950,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/punkpeye/mcp-remote.git",
+      "type": "git"
+    },
+    "bin": {
+      "mcp-remote": "dist/proxy.js",
+      "mcp-remote-client": "dist/client.js"
+    },
+    "commit": "fba89ef0d73f752017abbe1c089633386ad85d61",
+    "reg": "https://registry.npmjs.org/mcp-remote",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/mcp-remote",
+    "integrity": "sha512-N1aGFmztrNtPHbjXvfSSYk5yZjwkNYX2fedKw+4mVIXkSb+Nz1flzxf2zzDQWu0cCjN4xX8/UrZFcpM/cADXRQ==",
+    "utc": "2026-12-13T12:05:14.066Z"
+  },
+  "sdk": {
+    "pkg": "@modelcontextprotocol/sdk",
+    "version": "1.32.2",
+    "date": "2026-10-23T18:11:38.362Z",
+    "downloads": 100419668,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "type": "git"
+    },
+    "commit": "3b73021a0a2272c0c04c3917bcdb03398b3ec63f",
+    "reg": "https://registry.npmjs.org/@modelcontextprotocol%2fsdk",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@modelcontextprotocol/sdk",
+    "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
+    "utc": "2026-12-13T12:05:14.520Z"
+  },
+  "brave": {
+    "pkg": "@brave/brave-search-mcp-server",
+    "version": "2.2.0",
+    "date": "2026-11-19T17:17:41.208Z",
+    "downloads": 31027,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/brave/brave-search-mcp-server.git",
+      "type": "git"
+    },
+    "bin": {
+      "brave-search-mcp-server": "dist/index.js"
+    },
+    "commit": "78f32e1d552231638d3f1afd9bc1572db635a651",
+    "reg": "https://registry.npmjs.org/@brave%2fbrave-search-mcp-server",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@brave/brave-search-mcp-server",
+    "integrity": "sha512-1zklLPvVCqQKYN3GsdP4c/EBQ4MrcGHBDv3pFth8naoPEp9AKkJ9ns/2Y+0TUvAkMm73nd1dwXlENJkZZFTjSg==",
+    "utc": "2026-12-13T12:05:14.965Z"
+  },
+  "exa": {
+    "pkg": "exa-mcp-server",
+    "version": "3.5.2",
+    "date": "2026-12-13T04:55:39.349Z",
+    "downloads": 22572,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/exa-labs/exa-mcp-server.git",
+      "type": "git"
+    },
+    "bin": {
+      "exa-mcp-server": "dist/stdio.cjs"
+    },
+    "commit": "ec71acd009e5307dc6dbb4cd53a2738208f8020f",
+    "reg": "https://registry.npmjs.org/exa-mcp-server",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/exa-mcp-server",
+    "integrity": "sha512-73jzmKO0MkqW4BDy4QMBn7TkYnzNSvvKh4KsNiBciWB49BwD4B+QKwIMxan5cZvDKkb1vdxLjx9TsgRK4Lte3A==",
+    "utc": "2026-12-13T12:05:15.401Z"
+  },
+  "supabase": {
+    "pkg": "@supabase/mcp-server-supabase",
+    "version": "0.21.0",
+    "date": "2026-11-26T19:57:04.306Z",
+    "downloads": 137116,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/supabase/mcp.git",
+      "type": "git"
+    },
+    "bin": {
+      "mcp-server-supabase": "dist/cli.js"
+    },
+    "reg": "https://registry.npmjs.org/@supabase%2fmcp-server-supabase",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@supabase/mcp-server-supabase",
+    "integrity": "sha512-URujLbnhft6cms3ToxtBs+f3qeQ6Ud0uahntlT2RbzcYyEmncLXtZKokCINknIJSOCOhN6ko+6P+QcKj/W0HsA==",
+    "utc": "2026-12-13T12:05:15.898Z"
+  },
+  "sentry": {
+    "pkg": "@sentry/mcp-server",
+    "version": "4.8.0",
+    "date": "2026-12-10T01:57:29.494Z",
+    "downloads": 305647,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/getsentry/toolkit.git",
+      "type": "git"
+    },
+    "bin": {
+      "sentry-mcp": "dist/sentry-mcp.cjs"
+    },
+    "reg": "https://registry.npmjs.org/@sentry%2fmcp-server",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@sentry/mcp-server",
+    "integrity": "sha512-XkBXHZ/Cr8TrcaAPfdL0IdDOm6xOFUB2Qz4N3BTUMlCI0t5sKt3frt7ojlByPPXN5DuNtAQ2JL87Va7KwbO7oQ==",
+    "utc": "2026-12-13T12:05:16.375Z"
+  },
+  "context7": {
+    "pkg": "@upstash/context7-mcp",
+    "version": "4.9.9",
+    "date": "2026-12-10T14:56:14.523Z",
+    "downloads": 1792293,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/upstash/context7.git",
+      "type": "git",
+      "directory": "packages/mcp"
+    },
+    "bin": {
+      "context7-mcp": "dist/index.js"
+    },
+    "reg": "https://registry.npmjs.org/@upstash%2fcontext7-mcp",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@upstash/context7-mcp",
+    "integrity": "sha512-K7UuQbXzoZpYj1DXjmFjJEaQGuuRSIIKeKqc60XjCibMzlPCgTVV5yZNGKQrlpEWWwaaBHxmAXVt3eMIO9byhQ==",
+    "utc": "2026-12-13T12:05:16.932Z"
+  },
+  "firecrawl": {
+    "pkg": "firecrawl-mcp",
+    "version": "3.43.1",
+    "date": "2026-12-10T19:32:35.340Z",
+    "downloads": 103997,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/firecrawl/firecrawl-mcp-server.git",
+      "type": "git"
+    },
+    "bin": {
+      "firecrawl-mcp": "dist/index.js"
+    },
+    "reg": "https://registry.npmjs.org/firecrawl-mcp",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/firecrawl-mcp",
+    "integrity": "sha512-7wZLJXAvl/hih3m1BMZ+R1h4bjHwixR2L8rlQ4t4psLTNP7RBiA5Y+Y3LBiHqaGS7YOcyo05qVETCOI7BVo18w==",
+    "utc": "2026-12-13T12:05:17.375Z"
+  },
+  "tavily": {
+    "pkg": "tavily-mcp",
+    "version": "0.2.22",
+    "date": "2026-08-05T16:49:02.196Z",
+    "downloads": 21701,
+    "deprecated": null,
+    "repo": {
+      "type": "git",
+      "url": "git+https://github.com/tavily-ai/tavily-mcp.git"
+    },
+    "bin": {
+      "tavily-mcp": "build/index.js"
+    },
+    "commit": "d9284253d9c9137d13e0fffc12c5e57c277f5d9b",
+    "reg": "https://registry.npmjs.org/tavily-mcp",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/tavily-mcp",
+    "integrity": "sha512-w2pmmmn/JKcNavylDoiNtNPflWt6SK2G1SVUvg0VvdvFJQUaOzEdanAm1VUWBOhUCqmVoBYVPstGcOoWvh8RQQ==",
+    "utc": "2026-12-13T12:05:17.828Z"
+  },
+  "github": {
+    "pkg": "@modelcontextprotocol/server-github",
+    "version": "2025.4.8",
+    "date": "2025-04-08T10:08:59.978Z",
+    "downloads": 111360,
+    "deprecated": "Archived and unmaintained; no security guarantees. See https://github.com/modelcontextprotocol/servers-archived",
+    "bin": {
+      "mcp-server-github": "dist/index.js"
+    },
+    "commit": "73869dd6dc4ff3ffa4b79e12ad6c8ad619ba3a96",
+    "reg": "https://registry.npmjs.org/@modelcontextprotocol%2fserver-github",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@modelcontextprotocol/server-github",
+    "integrity": "sha512-8N43bQw9MlUB0piTZHK2JMh8kYPKxH57d4Z7Wb8PS4by2MkZ0FzI5xPImg3xumpev82VZw2VWHQJJJYp+WkwEw==",
+    "utc": "2026-12-13T12:05:18.289Z"
+  },
+  "slack": {
+    "pkg": "@modelcontextprotocol/server-slack",
+    "version": "2025.4.25",
+    "date": "2025-04-25T08:27:22.626Z",
+    "downloads": 250798,
+    "deprecated": "Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.",
+    "bin": {
+      "mcp-server-slack": "dist/index.js"
+    },
+    "commit": "b4ee623039a6c60053ce67269701ad9e95073306",
+    "reg": "https://registry.npmjs.org/@modelcontextprotocol%2fserver-slack",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@modelcontextprotocol/server-slack",
+    "integrity": "sha512-9WBjnxl4OgYZ1kKBqUmHbd2XVoqtnO9u8kaxSaGb4NAWf2Q4D/LV6FoJUAHPPcvKcB7AQLNJa8KO3yNOcU6fvQ==",
+    "utc": "2026-12-13T12:05:18.744Z"
+  },
+  "stripe": {
+    "pkg": "@stripe/mcp",
+    "version": "0.3.4",
+    "date": "2026-11-04T16:46:57.194Z",
+    "downloads": 25267,
+    "deprecated": "No longer maintained; no further updates, including security fixes. Migration questions: token-billing-team@stripe.com. Connect directly to hosted Stripe MCP: https://docs.stripe.com/mcp. Final source: https://github.com/stripe/ai/tree/a3196df9925589ec7dd96c90692d13ea1c453cae/tools/modelcontextprotocol",
+    "repo": {
+      "url": "git+https://github.com/stripe/ai.git",
+      "type": "git",
+      "directory": "tools/modelcontextprotocol"
+    },
+    "bin": {
+      "mcp": "dist/index.js"
+    },
+    "commit": "a3196df9925589ec7dd96c90692d13ea1c453cae",
+    "reg": "https://registry.npmjs.org/@stripe%2fmcp",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@stripe/mcp",
+    "integrity": "sha512-wR1nyL7AQwjgMv2UBi0/4XMQ6IruCC1WmBDHjVHAbrhDk4U6XTmaShw6qr+XXm/DBL8oKoXmqLHTjSgCwWjDzg==",
+    "utc": "2026-12-13T12:05:19.352Z"
+  },
+  "notion": {
+    "pkg": "@notionhq/notion-mcp-server",
+    "version": "2.6.2",
+    "date": "2026-12-10T15:30:04.834Z",
+    "downloads": 483970,
+    "deprecated": null,
+    "repo": {
+      "url": "git+ssh://git@github.com/makenotion/notion-mcp-server.git",
+      "type": "git"
+    },
+    "bin": {
+      "notion-mcp-server": "bin/cli.mjs"
+    },
+    "commit": "a4c90f62901780cf5c3a6a98a78bcc69aa67a1f7",
+    "reg": "https://registry.npmjs.org/@notionhq%2fnotion-mcp-server",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@notionhq/notion-mcp-server",
+    "integrity": "sha512-q+jlnQwWu8pc/FhjpOyTBxtQJ0jqQCJiVGkM0qFo1I6IpdIXDM+44j4zfzARtq5vW7xtWY1fZd7ABxPe53143g==",
+    "utc": "2026-12-13T12:05:19.797Z"
+  },
+  "cloudflare": {
+    "pkg": "@cloudflare/mcp-server-cloudflare",
+    "version": "0.2.0",
+    "date": "2025-03-14T10:41:19.350Z",
+    "downloads": 4373,
+    "deprecated": null,
+    "bin": {
+      "mcp-server-cloudflare": "dist/index.js"
+    },
+    "commit": "d4b871f6a3ab36aeaeff303456be22621ef52291",
+    "reg": "https://registry.npmjs.org/@cloudflare%2fmcp-server-cloudflare",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@cloudflare/mcp-server-cloudflare",
+    "integrity": "sha512-506bCOY2ZI7AINJLULbqyDRLymLag2pRuKFGBPP1yFr9+wAfqHS9fk8UkDdUYCeU5MYdv8FUWHVhdg62cMXdXg==",
+    "utc": "2026-12-13T12:05:20.401Z"
+  },
+  "client": {
+    "pkg": "@modelcontextprotocol/client",
+    "version": "2.5.0",
+    "date": "2026-12-08T15:40:50.339Z",
+    "downloads": 25238740,
+    "deprecated": null,
+    "repo": {
+      "url": "git+https://github.com/modelcontextprotocol/typescript-sdk.git",
+      "type": "git"
+    },
+    "reg": "https://registry.npmjs.org/@modelcontextprotocol%2fclient",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@modelcontextprotocol/client",
+    "integrity": "sha512-timRBD/kfCcYsLoo8IVonaNJmMx5HHBe74gpdCqShZwykkW9XyhUXbvO6M6Fq1KYrs3bOnJ8VKw36hji8lSscQ==",
+    "utc": "2026-12-13T12:06:19.209Z"
+  },
+  "postgres": {
+    "pkg": "@modelcontextprotocol/server-postgres",
+    "version": "0.6.2",
+    "date": "2024-12-04T16:14:51.820Z",
+    "downloads": 155275,
+    "deprecated": "Archived and unmaintained; no security guarantees. See https://github.com/modelcontextprotocol/servers-archived",
+    "bin": {
+      "mcp-server-postgres": "dist/index.js"
+    },
+    "commit": "94a36286d2ea49d095704167846283f0c2c2d5d1",
+    "reg": "https://registry.npmjs.org/@modelcontextprotocol%2fserver-postgres",
+    "week": "https://api.npmjs.org/downloads/point/2026-12-03:2026-12-09/@modelcontextprotocol/server-postgres",
+    "integrity": "sha512-ukbVmVxLAsdZ5pTVWbhf9fc7lqkSf7XqizNH8XAotI21GnRPtkqO+WLWpeBFU+/2Fyv63uXS7/9NnR8Y8wOP1Q==",
+    "utc": "2026-12-13T12:10:05.041Z"
+  }
+}

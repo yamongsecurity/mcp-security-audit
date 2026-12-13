@@ -1,0 +1,12 @@
+node_modules/
+audit/runs/
+audit/artifacts/
+audit/tools/*
+!audit/tools/sha256
+.env
+.env.*
+.DS_Store
+.mcp.json
+.claude.json
+.cursor/
+.vscode/

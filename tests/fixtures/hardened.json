@@ -1,0 +1,13 @@
+{
+  "servers": {
+    "docs": { "command": "npx", "args": ["-y", "mcp-remote@0.18.3", "https://example.invalid/mcp", "--enable-proxy"] },
+    "files": { "command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "./documents"] },
+    "memory": {
+      "command": "npx", "args": ["@modelcontextprotocol/server-memory@2.2.3"],
+      "env": { "MEMORY_FILE_PATH": "./private/memory.jsonl" }
+    },
+    "versioned": { "command": "uvx", "args": ["mcp-server-git==2026.12.11", "--repository", "./checkout"] },
+    "html": { "command": "uvx", "args": ["--from", "mcp-server-fetch==2026.12.11", "mcp-server-fetch", "--no-readability-js"] },
+    "vendor": { "command": "npx", "args": ["@sentry/mcp-server@4.8.0"], "env": { "NODE_USE_ENV_PROXY": "1" } }
+  }
+}

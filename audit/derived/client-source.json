@@ -1,0 +1,211 @@
+[
+  {
+    "file": "installs/github/node_modules/@modelcontextprotocol/server-github/dist/index.js",
+    "sha256": "e1d0ea90f9f3c49fc3179b5f3a4da911d24536990d7cc78e63c7f1d5643137e6",
+    "parts": [
+      {
+        "line": 7,
+        "match": "import fetch",
+        "context": "\nimport { zodToJsonSchema } from 'zod-to-json-schema';\nimport fetch from 'node-fetch';\nimport * as repository from './operations/repository.js"
+      },
+      {
+        "line": 18,
+        "match": "if (!globalThis.fetch)",
+        "context": "js\";\n// If fetch doesn't exist in global scope, add it\nif (!globalThis.fetch) {\n    globalThis.fetch = fetch;\n}\nconst server = new Server({\n    name: \"g"
+      },
+      {
+        "line": 19,
+        "match": "globalThis.fetch = fetch",
+        "context": "t in global scope, add it\nif (!globalThis.fetch) {\n    globalThis.fetch = fetch;\n}\nconst server = new Server({\n    name: \"github-mcp-server\",\n    version:"
+      }
+    ]
+  },
+  {
+    "file": "installs/github/node_modules/@modelcontextprotocol/server-github/dist/common/utils.js",
+    "sha256": "a3c0c16b9d355e8aad31c5346eaf229ff45764e329cdb51ee918f84c4f39c7e0",
+    "parts": [
+      {
+        "line": 31,
+        "match": "await fetch(url",
+        "context": "UB_PERSONAL_ACCESS_TOKEN}`;\n    }\n    const response = await fetch(url, {\n        method: options.method || \"GET\",\n        headers,\n        body:"
+      }
+    ]
+  },
+  {
+    "file": "installs/github/node_modules/node-fetch/src/index.js",
+    "sha256": "e0a76062a308610126191bb288925470a2fb84fbbe5c913b444165d64fd9c4b5",
+    "parts": [
+      {
+        "line": 65,
+        "match": "const send =",
+        "context": ");\n\t\t\treturn;\n\t\t}\n\n\t\t// Wrap http.request into fetch\n\t\tconst send = (parsedURL.protocol === 'https:' ? https : http).request;\n\t\tconst {signal}"
+      }
+    ]
+  },
+  {
+    "file": "installs/slack/node_modules/@modelcontextprotocol/server-slack/dist/index.js",
+    "sha256": "02babbfa4d6a86db6f761b78c95f5efb45814eda5c75d502f05f98a12b8ebd76",
+    "parts": [
+      {
+        "line": 175,
+        "match": "conversations.list?",
+        "context": "   const response = await fetch(`https://slack.com/api/conversations.list?${params}`, { headers: this.botHeaders });\n            return response.json"
+      }
+    ]
+  },
+  {
+    "file": "installs/stripe/node_modules/@stripe/mcp/dist/index.js",
+    "sha256": "50878a1a988378286b99c561e3eb5807d19ab90f216578ed376892a2aa28843c",
+    "parts": [
+      {
+        "line": 130,
+        "match": "new import_streamableHttp.StreamableHTTPClientTransport",
+        "context": "uildHeaders(options, userAgent);\n    const transport = new import_streamableHttp.StreamableHTTPClientTransport(\n      new URL(MCP_SERVER_URL),\n      { requestInit: { headers } }\n    );\n"
+      }
+    ]
+  },
+  {
+    "file": "installs/sdk/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js",
+    "sha256": "a477d0a95a1e1224a009e808d2ce01b1fca32de4f32ada4c589bec0443d41536",
+    "parts": [
+      {
+        "line": 320,
+        "match": "this._fetch ?? fetch)(this._url",
+        "context": ";\n            const response = await fetchWithinOrigin(this._fetch ?? fetch)(this._url, init);\n            // Handle session ID received during initialization\n  "
+      }
+    ]
+  },
+  {
+    "file": "installs/sdk/node_modules/@modelcontextprotocol/sdk/dist/esm/client/sse.js",
+    "sha256": "64b547d94b2cf2d6f08bdc0c938ff7928f307d25fafacba78ef01d32c8e7cd77",
+    "parts": [
+      {
+        "line": 78,
+        "match": "const baseFetch",
+        "context": "Headers\n        });\n    }\n    _startOrAuth() {\n        const baseFetch = (this?._eventSourceInit?.fetch ?? this._fetch ?? fetch);\n        const f"
+      },
+      {
+        "line": 186,
+        "match": "this._fetch ?? fetch)(this._endpoint",
+        "context": ";\n            const response = await fetchWithinOrigin(this._fetch ?? fetch)(this._endpoint, init);\n            if (!response.ok) {\n                const text = await"
+      }
+    ]
+  },
+  {
+    "file": "installs/client/node_modules/@modelcontextprotocol/client/dist/index.mjs",
+    "sha256": "bb7ca0567b9b3fd5a5fabda53eec43a565b599724487aecf24b36d7309065162",
+    "parts": [
+      {
+        "line": 1102,
+        "match": "eventSourceFetch ?",
+        "context": "SourceInit?.fetch;\n\t\tconst fetchImpl = this._redirects(eventSourceFetch ? this._dpop?.(eventSourceFetch) ?? eventSourceFetch : this._fetch ?? fetch)"
+      },
+      {
+        "line": 1231,
+        "match": "this._fetch ?? fetch)(this._endpoint",
+        "context": "signal\n\t\t\t};\n\t\t\tconst response = await this._redirects(this._fetch ?? fetch)(this._endpoint, init);\n\t\t\tif (!response.ok) {\n\t\t\t\tif (response.status === 401 && this._au"
+      },
+      {
+        "line": 1732,
+        "match": "this._fetch ?? fetch)(this._url, init)",
+        "context": "signal\n\t\t\t};\n\t\t\tconst response = await this._redirects(this._fetch ?? fetch)(this._url, init);\n\t\t\tif (isHandshake && response.ok) this._sessionId = response.headers.get"
+      }
+    ]
+  },
+  {
+    "file": "installs/remote/node_modules/mcp-remote/dist/chunk-UIRUY36E.js",
+    "sha256": "efa45acf4f0a9fa4cbc6a32dd9a7fca0482ec65644d0ca85bbf8888f3d2728f1",
+    "parts": [
+      {
+        "line": 38395,
+        "match": "fetch as fetch2, Headers",
+        "context": " path2 from \"path\";\nimport { Agent, EnvHttpProxyAgent, fetch as fetch2, Headers as Headers2, setGlobalDispatcher } from \"undici\";\nvar REASON_AUTH_NEEDED ="
+      },
+      {
+        "line": 38442,
+        "match": "await fetch2(url2, request)",
+        "context": "request = { ...init, headers };\n  }\n  const response = await fetch2(url2, request);\n  captureCookies(url2, response);\n  return response.ok ? response : asGlo"
+      },
+      {
+        "line": 40069,
+        "match": "setGlobalDispatcher(new EnvHttpProxyAgent",
+        "context": "s.includes(\"--enable-proxy\");\n  if (enableProxy) {\n    setGlobalDispatcher(new EnvHttpProxyAgent(dispatcherOptions));\n    log(\"HTTP proxy support enabled - using system HT"
+      }
+    ]
+  },
+  {
+    "file": "installs/context7/node_modules/@upstash/context7-mcp/dist/lib/api.js",
+    "sha256": "f6846c6a8c990fdea509c6fb4d1830daa230763f1bf06cb762287d556c1cf98d",
+    "parts": [
+      {
+        "line": 67,
+        "match": "process.env.https_proxy",
+        "context": ".`;\n}\nconst PROXY_URL = process.env.HTTPS_PROXY ??\n    process.env.https_proxy ??\n    process.env.HTTP_PROXY ??\n    process.env.http_proxy ??\n    null;\nc"
+      },
+      {
+        "line": 93,
+        "match": "setGlobalDispatcher(new ProxyAgent",
+        "context": " try {\n        const ca = loadCustomCACerts();\n        setGlobalDispatcher(new ProxyAgent({\n            uri: PROXY_URL,\n            ...(ca ? { requestTls: { ca }, p"
+      },
+      {
+        "line": 132,
+        "match": "observeUpstreamRequest(\"search_libraries\"",
+        "context": "rtSignal.timeout(API_TIMEOUT_MS);\n        return await observeUpstreamRequest(\"search_libraries\", () => fetch(url, { headers, signal: abortSignal }), async (response) => {"
+      }
+    ]
+  },
+  {
+    "file": "installs/supabase/node_modules/openapi-fetch/dist/index.js",
+    "sha256": "a84c89b40046ec51d63cdf3037781e22fdd7fcd16a216607d0935a1d2424bb3a",
+    "parts": [
+      {
+        "line": 28,
+        "match": "baseFetch = globalThis.fetch",
+        "context": "equest: CustomRequest = globalThis.Request,\n    fetch: baseFetch = globalThis.fetch,\n    querySerializer: globalQuerySerializer,\n    bodySerializer: globalBod"
+      }
+    ]
+  },
+  {
+    "file": "installs/supabase/node_modules/@supabase/mcp-server-supabase/dist/chunk-437OMWI7.js",
+    "sha256": "5b15632f719157b0bfcd7317b6413ae3491c80233d2932c4e6ec44c41f1dbeb3",
+    "parts": [
+      {
+        "line": 1,
+        "match": "openapi-fetch",
+        "context": ";import{normalize as de}from\"path/posix\";import Z from\"openapi-fetch\";import{z as I}from\"zod/v4\";function F(o,c,d={}){return Z({baseUrl:o,heade"
+      },
+      {
+        "line": 1,
+        "match": "/v1/organizations",
+        "context": "C(u,c),T={async listOrganizations(){let t=await n.GET(\"/v1/organizations\");return i(t,\"Failed to fetch organizations\"),t.data},async getOrganizatio"
+      }
+    ]
+  },
+  {
+    "file": "installs/firecrawl/node_modules/firecrawl/dist/index.js",
+    "sha256": "2170de37df341da8a9ba7334562279820004d7ff323d5f0d677b83e101b97ecb",
+    "parts": [
+      {
+        "line": 6,
+        "match": "import axios from",
+        "context": " \"./chunk-YMQ6PIJG.js\";\n\n// src/v2/utils/httpClient.ts\nimport axios from \"axios\";\n\n// src/v2/utils/getVersion.ts\nfunction getVersion() {\n  return v"
+      },
+      {
+        "line": 51,
+        "match": "this.instance = axios.create",
+        "context": "igin = options.origin || `js-sdk@${getVersion()}`;\n    this.instance = axios.create({\n      baseURL: this.apiUrl,\n      timeout: options.timeoutMs ?? 3e5,\n   "
+      }
+    ]
+  },
+  {
+    "file": "installs/firecrawl/node_modules/firecrawl-mcp/dist/index.js",
+    "sha256": "f8c2452d5c42be6934baa936dc959ad1179f952aeaa35a2d7bc1cfc6961bc238",
+    "parts": [
+      {
+        "line": 5984,
+        "match": "const axiosInstance = client.http",
+        "context": "ntial ? REQUEST_SCOPED_CREDENTIAL : void 0)\n    );\n    const axiosInstance = client.http?.instance;\n    if (!axiosInstance?.interceptors?.request?.use) {\n      if "
+      }
+    ]
+  }
+]

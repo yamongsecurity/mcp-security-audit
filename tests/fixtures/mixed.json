@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "DEMO_PROJECT_PRIVATE": {
+      "mcpServers": {
+        "DEMO_ALIAS_PRIVATE": {
+          "command": "cmd.exe",
+          "args": ["/c", "npx.cmd", "-y", "@stripe/mcp@latest", "--api-key=DEMO_CLI_PRIVATE"],
+          "env": { "STRIPE_SECRET_KEY": "DEMO_ENV_PRIVATE", "SECOND_TOKEN": "${env:SECOND_TOKEN}" }
+        },
+        "local": { "command": "uvx", "args": ["mcp-server-git"] },
+        "isolated": { "command": "uvx", "args": ["mcp-server-fetch@2026.12.11", "--no-readability-js"] }
+      }
+    }
+  }
+}

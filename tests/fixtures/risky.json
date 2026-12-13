@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "legacy": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres", "postgresql://reader:DEMO_DB_PRIVATE@db.invalid/demo"]
+    },
+    "remote": {
+      "command": "npx",
+      "args": ["mcp-remote@0.18.3", "https://docs.example.invalid/mcp"],
+      "env": {
+        "HTTPS_PROXY": "http://proxy.invalid:8888",
+        "NODE_USE_ENV_PROXY": "0",
+        "DEMO_API_KEY": "DEMO_ENV_PRIVATE"
+      }
+    }
+  }
+}
