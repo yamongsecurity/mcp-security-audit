@@ -15,9 +15,7 @@ Both commands work offline without installing packages. To reproduce the `strace
 
 **What the traces showed.** With `HTTPS_PROXY` set on Node.js 22.24.0, `mcp-remote` completed a Cloudflare Docs search over two direct connections. The proxy saw zero CONNECTs. With `NODE_USE_ENV_PROXY=1`, the search succeeded again, this time with two CONNECTs and zero direct connections. [Compare the two runs](audit/README.md#reading-one-result).
 
-[Scanner rules](#scanner-rules) | [14 servers, one bridge and two SDKs](#container-measurements) | [Report a security issue](SECURITY.md) | [Changelog](CHANGELOG.md)
-
-<!-- Article link to enable at publication: https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace -->
+[Read the Yamong Security article](https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace) | [Scanner rules](#scanner-rules) | [14 servers, one bridge and two SDKs](#container-measurements) | [Report a security issue](SECURITY.md) | [Changelog](CHANGELOG.md)
 
 ## Offline MCP posture scanner
 
@@ -148,8 +146,6 @@ When `--path` and `--workspace` are omitted, the scanner inspects existing regul
 ## Container measurements
 
 We traced [10 servers](audit/derived/phase1.json) on December 11, 2026. On December 13, we ran [77 isolated container cases](audit/derived/matrix.csv) with `strace` on Node.js 22.24.0. We added four vendor servers, the `mcp-remote` bridge and two SDK clients. The [replay harness](audit/scripts/replay.sh) covers the 77 cases. The first study is available as a summary.
-
-The article listed in the repository About section is pending publication.
 
 The table shows observed routes with direct egress available. A 401 establishes that the service responded. It does not establish that a tool call succeeded. In the [proxy-only cases](audit/README.md#measurement-design), direct connections failed with `ENETUNREACH`.
 
