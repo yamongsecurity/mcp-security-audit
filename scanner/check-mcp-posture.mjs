@@ -79,6 +79,19 @@ const skippedWalkDirs = new Set([
 
 const usage =
   'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--json] [--help]'
+const help = [
+  usage,
+  '',
+  'Read local MCP settings without starting servers or sending network requests.',
+  'With no paths, check user, managed and current project settings.',
+  '  --path FILE       Inspect a local JSON or JSONC file. Repeat for more files.',
+  '  --workspace DIR   Search for project configs up to five levels deep.',
+  '  --require-proxy   Warn about missing proxy settings on selected launchers.',
+  '  --json            Print a machine-readable report with redacted values.',
+  '',
+  'Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.',
+  'Check the server count. Zero servers also returns 0 when there are no errors.',
+].join('\n')
 
 // Keep public client labels separate from private filesystem paths.
 export function locations(platform, home, cwd, env = {}) {
@@ -149,10 +162,37 @@ export function parseConfig(text) {
   return JSON.parse(cleaned)
 }
 
+// Never include a native exception message, JSON fragment or path in the report.
+const inputMessages = {
+  UNSAFE_PATH: 'UNC and device paths are not supported. Use a local directory.',
+  SYMLINK: 'Symlink or junction rejected. Inspect the real local file with --path.',
+  NOT_FILE: 'Expected a regular configuration file.',
+  NOT_DIRECTORY: 'Expected a workspace directory.',
+  TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
+  CHANGED: 'File size changed during the scan. Retry after saving.',
+  INVALID_JSON: 'Invalid JSON or JSONC.',
+  INVALID_CONFIG: 'Expected a configuration object.',
+  NOT_FOUND: 'Local file or directory not found.',
+  PERMISSION_DENIED: 'Permission denied. Check local read access.',
+  READ_FAILED: 'Could not read the local input.',
+}
+function inputError(code) {
+  throw Object.assign(new Error(), { code })
+}
+function reportError(source, error) {
+  let code = error.code
+  if (code === 'EACCES' || code === 'EPERM') code = 'PERMISSION_DENIED'
+  if (code === 'ENOENT' || code === 'ENOTDIR') code = 'NOT_FOUND'
+  if (code === 'ELOOP') code = 'SYMLINK'
+  if (error instanceof SyntaxError) code = 'INVALID_JSON'
+  if (!Object.hasOwn(inputMessages, code)) code = 'READ_FAILED'
+  return { source, code, message: inputMessages[code] }
+}
+
 function assertSafeChain(target, expectDir = false) {
-  if (/^[\\/]{2}/.test(target)) throw new Error()
+  if (/^[\\/]{2}/.test(target)) inputError('UNSAFE_PATH')
   const full = path.resolve(target)
-  if (/^[\\/]{2}/.test(full)) throw new Error()
+  if (/^[\\/]{2}/.test(full)) inputError('UNSAFE_PATH')
   const root = path.parse(full).root
   const parts = full.slice(root.length).split(path.sep).filter(Boolean)
   let current = root
@@ -160,10 +200,11 @@ function assertSafeChain(target, expectDir = false) {
     current = path.join(current, parts[idx])
     // Allow top-level macOS system symlinks (/tmp, /var, /etc) while rejecting nested directory symlinks.
     if (process.platform === 'darwin' && idx === 0 && ['tmp', 'var', 'etc'].includes(parts[0])) continue
-    if (fs.lstatSync(current).isSymbolicLink()) throw new Error()
+    if (fs.lstatSync(current).isSymbolicLink()) inputError('SYMLINK')
   }
   const st = fs.lstatSync(full)
-  if (st.isSymbolicLink() || (expectDir ? !st.isDirectory() : !st.isFile())) throw new Error()
+  if (st.isSymbolicLink()) inputError('SYMLINK')
+  if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
   return full
 }
 
@@ -176,7 +217,8 @@ function readLocal(file) {
   )
   try {
     const stat = fs.fstatSync(fd)
-    if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error()
+    if (!stat.isFile()) inputError('NOT_FILE')
+    if (stat.size > MAX_BYTES) inputError('TOO_LARGE')
     const buf = Buffer.alloc(stat.size + 1)
     let bytes = 0
     while (bytes < buf.length) {
@@ -184,14 +226,14 @@ function readLocal(file) {
       if (!n) break
       bytes += n
     }
-    if (bytes !== stat.size) throw new Error()
+    if (bytes !== stat.size) inputError('CHANGED')
     return parseConfig(buf.toString('utf8', 0, bytes))
   } finally {
     fs.closeSync(fd)
   }
 }
 
-function discoverWorkspaceConfigs(rootDir) {
+function discoverWorkspaceConfigs(rootDir, onError) {
   const fullRoot = assertSafeChain(rootDir, true)
   const found = []
   let visited = 0
@@ -208,15 +250,16 @@ function discoverWorkspaceConfigs(rootDir) {
         // Check parent directories before looking up a file under .cursor or .vscode.
         assertSafeChain(candidate)
         found.push(['Workspace #' + (found.length + 1), candidate])
-      } catch {
-        // Skip missing or unsafe candidates during workspace discovery.
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR', 'SYMLINK'].includes(error.code)) onError(error)
       }
     }
     if (depth === MAX_WALK_DEPTH) return
     let entries = []
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
+    } catch (error) {
+      onError(error)
       return
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -301,6 +344,60 @@ function parseContainerLaunch(runner, args, start) {
   }
 }
 
+const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
+const shellBins = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'cmd', 'powershell', 'pwsh'])
+const nodeValueFlags = new Set([
+  '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file',
+  '--env-file-if-exists', '--conditions', '-C', '--inspect-port', '--title',
+])
+const uvValueFlags = new Set([
+  '--python', '-p', '--with', '--with-editable', '--with-requirements',
+  '--project', '--directory', '--env-file', '--package', '--group', '--extra',
+])
+
+function nodePackage(entry) {
+  // Only the innermost package containing the entry point owns the launch.
+  const parts = entry.replaceAll('\\', '/').split('/')
+  const index = parts.lastIndexOf('node_modules')
+  if (index === -1) return ''
+  const first = parts[index + 1] || ''
+  if (first === '.bin') return binaries.get(basename(entry)) || basename(entry)
+  return first.startsWith('@') ? first + '/' + parts[index + 2] : first
+}
+
+// Never read a module or follow a path supplied by the configuration.
+function scriptLaunch(runner, args, start) {
+  let i = start
+  const base = { runner, name: runner, floating: false, offset: start }
+  const uv = runner === 'uv'
+  const node = runner === 'node'
+  if (uv) i++
+  const python = pythonBin.test(runner)
+  while (i < args.length) {
+    const flag = args[i]
+    if (flag === '--') {
+      i++
+      break
+    }
+    if (!flag.startsWith('-')) break
+    if ((python || uv) && (flag === '-m' || (uv && flag === '--module'))) {
+      const module = (args[i + 1] || '').replaceAll('_', '-')
+      return { ...base, name: module, offset: i + 2 }
+    }
+    if ((python && flag === '-c') || (node && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag)))
+      return base
+    if (node && nodeValueFlags.has(flag)) i++
+    if (python && (flag === '-W' || flag === '-X')) i++
+    if (uv && uvValueFlags.has(flag)) i++
+    i++
+  }
+  if (uv && pythonBin.test(basename(args[i] || '').toLowerCase()))
+    return scriptLaunch('python', args, i + 1)
+  const entry = args[i] || ''
+  const name = node ? nodePackage(entry) : uv ? basename(entry) : ''
+  return { ...base, name: name || runner, scriptIndex: i, offset: i + 1 }
+}
+
 // Parse runner options separately so a package-like value after a tool flag cannot spoof rule selection.
 function launch(command, args) {
   let bin = basename(command)
@@ -317,6 +414,8 @@ function launch(command, args) {
         'bunx',
         'bun',
         'node',
+        'python',
+        'python3',
         'uvx',
         'uv',
         'pipx',
@@ -331,6 +430,17 @@ function launch(command, args) {
     }
   }
   const runner = bin.toLowerCase()
+  if (runner === 'node' || pythonBin.test(runner) || (runner === 'uv' && args[start] === 'run'))
+    return scriptLaunch(runner, args, start)
+  if (shellBins.has(runner) && runner !== 'cmd') {
+    const shell = { name: runner, runner, floating: false, offset: start }
+    for (let i = start; i < args.length; i++) {
+      if (!args[i].startsWith('-')) return { ...shell, scriptIndex: i }
+      if (/^-(?:[a-z]*c|command)$/i.test(args[i]))
+        return { ...shell, shellCommand: args.slice(i + 1).join(' ') }
+    }
+    return shell
+  }
   if (runner === 'docker' || runner === 'podman') {
     return parseContainerLaunch(runner, args, start)
   }
@@ -343,7 +453,7 @@ function launch(command, args) {
     const ver = atIdx > 0 ? target.slice(atIdx + 1) : ''
     const localTarget = pkg.startsWith('.') || pkg.startsWith('/') || /^[a-z]:[\\/]/i.test(pkg)
     const floating = Boolean(pkg) && !localTarget && !exact.test(ver)
-    return { name: pkg || 'go', runner, floating, offset: i + 1 }
+    return { name: pkg || 'go', runner, floating, offset: i + 1, scriptIndex: i }
   }
   if (runner === 'deno' && args[start] === 'run') {
     let i = start + 1
@@ -353,7 +463,7 @@ function launch(command, args) {
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
-    return { name: parsed.name || 'deno', runner, floating, offset: i + 1 }
+    return { name: parsed.name || 'deno', runner, floating, offset: i + 1, scriptIndex: i }
   }
 
   const uvTool = runner === 'uv' && args[start] === 'tool' && args[start + 1] === 'run'
@@ -378,6 +488,7 @@ function launch(command, args) {
   if (uvTool) start += 2
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++
   let version = ''
+  let shellCommand
   const specs = []
   let i = start
   for (; i < args.length; i++) {
@@ -389,7 +500,8 @@ function launch(command, args) {
     }
     const k = arg.split('=')[0]
     const val = () => (arg.includes('=') ? arg.slice(k.length + 1) : args[++i] || '')
-    if (['--from', '--package', '-p', '--spec'].includes(k)) specs.push(val())
+    if ((runner === 'npx' || npmExec) && (k === '-c' || k === '--call')) shellCommand = val()
+    else if (['--from', '--package', '-p', '--spec'].includes(k)) specs.push(val())
     else if (k === '--version' && python) version = val()
     else if (
       [
@@ -406,11 +518,11 @@ function launch(command, args) {
     )
       val()
   }
-  const source = specs.length ? specs : args[i] ? [args[i]] : []
+  const source = specs.length ? specs : args[i] && shellCommand === undefined ? [args[i]] : []
   const parsed = source.map(specOf)
   const { name = '' } = parsed.find((p) => known.has(p.name)) || parsed[0] || {}
   const floating = parsed.some((p) => !exact.test(version || p.version))
-  return { name, runner, floating, offset: i + 1 }
+  return { name, runner, floating, offset: i + 1, shellCommand }
 }
 
 function normalizePosixPath(input) {
@@ -489,7 +601,7 @@ const sensitive =
 const reference = /^(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/
 const bearerReference = /^(?:Bearer|Basic|Token)\s+(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/i
 const secretFlag =
-  /^--(?:[\w-]+-)?(?:api[-_]?key|key|token|pat|secret|password|passwd|credential|authorization|bearer)(?:=(.*))?$/i
+  /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)[-_]?key|token|pat|secret|password|passwd|credential|authorization|bearer))(?:=(.*))?$/i
 const dbPassword =
   /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:[^/@\s]+@/i
 const knownTokenLiteral =
@@ -550,8 +662,8 @@ function inspectRemoteUrl(rawUrl, field, add) {
   }
 }
 
-function inspectShellAndContainer(command, args, runner, home, add) {
-  const shellBins = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'cmd', 'powershell', 'pwsh'])
+function inspectShellAndContainer(command, args, launchInfo, home, add) {
+  const { runner, scriptIndex, shellCommand } = launchInfo
   if (isTempOrDownloadsPath(command, home)) {
     add(
       'HIGH',
@@ -560,20 +672,17 @@ function inspectShellAndContainer(command, args, runner, home, add) {
       'Executable resides in a temporary or Downloads directory. Move verified binaries to a protected path.',
     )
   }
-  for (let i = 0; i < args.length; i++) {
-    if (isTempOrDownloadsPath(args[i], home)) {
-      add(
-        'HIGH',
-        'TEMP_EXECUTABLE',
-        '.args[' + i + ']',
-        'Script argument resides in a temporary or Downloads directory. Use a protected, versioned path.',
-      )
-    }
+  if (args[scriptIndex] && isTempOrDownloadsPath(args[scriptIndex], home)) {
+    add(
+      'HIGH',
+      'TEMP_EXECUTABLE',
+      '.args[' + scriptIndex + ']',
+      'Script resides in a temporary or Downloads directory. Use a protected, versioned path.',
+    )
   }
-  const rawBin = basename(command).toLowerCase()
-  if (shellBins.has(rawBin)) {
-    const flagIdx = args.findIndex((a) => /^-(?:c|command)$/i.test(a) || a.toLowerCase() === '/c')
-    const script = flagIdx >= 0 ? args.slice(flagIdx + 1).join(' ') : ''
+  const cmdIndex = runner === 'cmd' ? args.findIndex((a) => a.toLowerCase() === '/c') : -1
+  if (shellCommand !== undefined || cmdIndex !== -1) {
+    const script = shellCommand ?? args.slice(cmdIndex + 1).join(' ')
     if (
       /(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b[\s\S]*(?:\|\s*(?:ba|z|da|k)?sh\b|\|\s*(?:iex|invoke-expression)\b)/i.test(
         script,
@@ -586,7 +695,7 @@ function inspectShellAndContainer(command, args, runner, home, add) {
         '.args',
         'Shell command pipes downloaded content directly into an interpreter.',
       )
-    } else if (flagIdx >= 0 && !(rawBin === 'cmd' && runner !== 'cmd')) {
+    } else {
       add(
         'WARN',
         'SHELL_WRAPPER',
@@ -667,9 +776,10 @@ function checkServer(server, location, host, home, findings, options = {}) {
   const args = server.args || []
   const command = server.command || ''
   const headers = isMap(server.headers) ? server.headers : {}
-  const { name, runner, floating, offset } = command
+  const launchInfo = command
     ? launch(command, args)
     : { name: '', runner: '', floating: false, offset: 0 }
+  const { name, runner, floating, offset } = launchInfo
   const toolArgs = args.slice(offset)
   const add = (severity, rule, field, message, details = {}) => {
     findings.push({
@@ -710,7 +820,7 @@ function checkServer(server, location, host, home, findings, options = {}) {
   }
 
   if (command) {
-    inspectShellAndContainer(command, args, runner, home, add)
+    inspectShellAndContainer(command, args, launchInfo, home, add)
   }
 
   for (let i = -1; i < args.length; i++) {
@@ -735,12 +845,13 @@ function checkServer(server, location, host, home, findings, options = {}) {
         !reference.test(a.slice(a.indexOf(':') + 1).trim()) &&
         !bearerReference.test(a.slice(a.indexOf(':') + 1).trim())
       const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|API_KEY)=.+/i.test(a)
-      const inline = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+)\S/i.test(
+      const inline = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))\S/i.test(
         a,
       )
       const rawToken = knownTokenLiteral.test(a)
       const nextVal = match && match[1] === undefined ? args[i + 1] : match?.[1]
-      const flagHasSecret = Boolean(match && nextVal)
+      const flagHasSecret =
+        match && nextVal && (match[1] !== undefined || !/^--?[\w-]+(?:=|$)/.test(nextVal))
       if (header || assignment || inline || rawToken || flagHasSecret) {
         const pos = match && match[1] === undefined && i >= 0 ? '.args[' + (i + 1) + ']' : at
         add(
@@ -756,7 +867,8 @@ function checkServer(server, location, host, home, findings, options = {}) {
 
   // Universal filesystem & credential-directory scope checks across all MCP servers
   if (runner !== 'docker' && runner !== 'podman') {
-    toolArgs.forEach((a, i) => {
+    toolArgs.forEach((arg, i) => {
+      const a = arg.replace(/^--?[\w.-]+=/, '')
       if (!a || a.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return
       const isBroad = broadDirectory(a, home) || (env.HOME && broadDirectory(a, env.HOME))
       const isSens = sensitiveHostPath(a, home) || (env.HOME && sensitiveHostPath(a, env.HOME))
@@ -792,10 +904,10 @@ function checkServer(server, location, host, home, findings, options = {}) {
     add('HIGH', 'GIT_SCOPE', '.args', 'Set --repository to the intended checkout.')
   if (name === '@playwright/mcp') {
     add(
-      'HIGH',
+      'WARN',
       'BROWSER_SCOPE',
       '.args',
-      'Review browser_run_code_unsafe and plaintext snapshots. Restrict tools and isolate the browser profile.',
+      'Review exposed browser tools and plaintext snapshots. Confirm profile isolation and access controls.',
     )
   }
   if (
@@ -1009,7 +1121,7 @@ export function inspect(doc, source, host = {}, home = '', options = {}) {
     })
   }
 
-  if (!isMap(doc)) throw new Error()
+  if (!isMap(doc)) inputError('INVALID_CONFIG')
   for (const key of ['mcpServers', 'servers', 'managedMcpServers', 'context_servers']) {
     if (Object.hasOwn(doc, key)) scanMap(doc[key], key)
   }
@@ -1082,7 +1194,7 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--json' || argv[i] === '--require-proxy') continue
     if (argv[i] === '--help' || argv[i] === '-h') {
-      console.log(usage)
+      console.log(help)
       return
     }
     if (argv[i] === '--path' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
@@ -1105,13 +1217,11 @@ function main(argv) {
   if (custom.length || workspaces.length) {
     paths.push(...custom)
     for (let w = 0; w < workspaces.length; w++) {
+      const onError = (error) => report.errors.push(reportError('Workspace #' + (w + 1), error))
       try {
-        paths.push(...discoverWorkspaceConfigs(workspaces[w]))
-      } catch {
-        report.errors.push({
-          source: 'Workspace #' + (w + 1),
-          message: 'Cannot scan workspace directory (must be a local non-symlinked directory).',
-        })
+        paths.push(...discoverWorkspaceConfigs(workspaces[w], onError))
+      } catch (error) {
+        onError(error)
       }
     }
   } else {
@@ -1131,23 +1241,33 @@ function main(argv) {
       report.files++
       report.servers += result.servers
       if (result.invalid)
-        report.errors.push({ source, message: 'Some server entries have an invalid shape.' })
+        report.errors.push({ source, code: 'INVALID_ENTRY', message: 'Some server entries have an invalid shape.' })
       for (const f of result.findings) {
         counts[f.severity]++
         report.findings.push(f)
       }
     } catch (e) {
       if (!explicitFiles.has(file) && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) continue
-      report.errors.push({
-        source,
-        message: 'Cannot read a regular local JSON/JSONC config (8 MiB limit).',
-      })
+      report.errors.push(reportError(source, e))
     }
   }
   console.log(json ? JSON.stringify(report, null, 2) : render(report))
   process.exitCode = report.errors.length ? 2 : counts.HIGH ? 1 : 0
 }
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+function isEntryPoint() {
+  if (typeof import.meta.main === 'boolean') return import.meta.main
+  const entry = process.argv[1]
+  if (!entry) return false
+  // Older Node versions resolve the module URL but leave symlinks in argv[1].
+  if (pathToFileURL(entry).href === import.meta.url) return true
+  try {
+    return pathToFileURL(fs.realpathSync(entry)).href === import.meta.url
+  } catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) {
   try {
     main(process.argv.slice(2))
   } catch {

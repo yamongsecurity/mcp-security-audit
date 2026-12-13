@@ -73,19 +73,45 @@ console.log(
     report.matchedPairs +
     ' pairs).',
 )
-if (process.argv[2]) {
-  const replay = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
-  // Connection pools can vary. Compare the route and outcome separately from exact counts.
-  const behavior = (r) => [
-    r.run,
-    r.package,
-    r.version,
-    r.tool,
-    r.response,
-    !!r.CONNECT,
-    !!r.connect443,
-    !!r.ENETUNREACH,
-  ]
-  assert.deepEqual(replay.map(behavior), rows.map(behavior))
-  console.log('All replay routes and outcomes match.')
+// A partial replay must never pass just because each row exists somewhere in the study.
+function compareReplay(replay, mode) {
+  assert.ok(Array.isArray(replay), 'Expected an array of replay records')
+  const fixtures = rows.filter((r) => r.network === 'fixture')
+  assert.equal(fixtures.length, 12)
+  mode ??= replay.length === fixtures.length && replay.every((r) => r.network === 'fixture')
+    ? 'fixture'
+    : 'live'
+  const expected = mode === 'fixture' ? fixtures : rows
+  assert.equal(replay.length, expected.length, 'Wrong row count for ' + mode + ' replay')
+  const actual = new Map(replay.map((r) => [r.run, r]))
+  assert.equal(actual.size, replay.length, 'Duplicate run ID')
+  for (const row of expected) {
+    const r = actual.get(row.run)
+    assert.ok(r, 'Missing run ' + row.run)
+    for (const key of ['package', 'version', 'network', 'flag', 'variant', 'host', 'tool', 'response', 'deadline']) {
+      assert.equal(r[key], row[key], row.run + ' differs in ' + key)
+    }
+    // IPs, delays and pool sizes can change. Route, success and failure must agree.
+    for (const key of ['CONNECT', 'connect443', 'SO_ERROR_0', 'ENETUNREACH']) {
+      assert.ok(Number.isSafeInteger(r[key]) && r[key] >= 0, row.run + ' invalid ' + key)
+      assert.equal(r[key] > 0, row[key] > 0, row.run + ' differs in ' + key)
+    }
+    assert.equal(r.SO_ERROR_0 + r.ENETUNREACH, r.connect443, row.run + ' inconsistent 443 counts')
+    const targets = r.targets === '' ? [] : r.targets.split(' ')
+    assert.equal(targets.length, r.CONNECT, row.run + ' inconsistent CONNECT count')
+    const expectedTargets = row.targets === '' ? [] : row.targets.split(' ')
+    assert.deepEqual(new Set(targets), new Set(expectedTargets), row.run + ' differs in proxy destinations')
+  }
+  console.log('Matched ' + expected.length + ' ' + mode + ' runs by route and outcome.')
+}
+
+const args = process.argv.slice(2)
+if (args.length) {
+  const mode = ['--live', '--fixture'].includes(args[0]) ? args.shift().slice(2) : undefined
+  if (args.length !== 1 || args[0].startsWith('--')) {
+    console.error('Usage: node audit/verify.mjs [--fixture | --live] path/to/matrix.json')
+    process.exitCode = 2
+  } else {
+    compareReplay(JSON.parse(fs.readFileSync(args[0], 'utf8')), mode)
+  }
 }

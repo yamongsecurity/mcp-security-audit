@@ -2,17 +2,19 @@
 
 [Scan local settings](../README.md#offline-mcp-posture-scanner) | [View the 77 rows](derived/matrix.csv) | [Read one result](#reading-one-result) | [Replay in Docker](#run-the-extension)
 
-You can verify the published measurements offline. To generate new traces, the harness runs third-party code in disposable Linux containers. Both replay modes download dependencies during setup. Live mode also contacts public services during measurement. No login, API key, private repository or host MCP configuration is required.
+If you want to check our numbers, start with the published records. That takes one local command and no network access. To collect your own traces, choose a Docker replay below. Neither mode needs your MCP configuration, a vendor account or an API key.
 
 ## Start with the published records
 
-From the repository root, use Node.js 18 or later.
+From the repository root, use Node.js 18 or later. The scanner and record checks have no external package dependencies.
 
 ```sh
 node audit/verify.mjs
 ```
 
-A successful check reports 64 hashes, 10 original servers and 77 transport records, including 34 matched pairs. The verifier checks [SHA-256 hashes](SHA256SUMS), cross-checks the CSV and JSON rows and compares the counts to [socket and CONNECT events](derived/transport.jsonl). Hashes detect changes relative to this checkout. They do not independently authenticate the publisher.
+The verifier checks the [SHA-256 manifest](SHA256SUMS), compares the CSV to the JSON and reconciles the route counts with the [socket and CONNECT events](derived/transport.jsonl). Expect 64 hashes, 10 original servers and 77 transport records, including 34 matched pairs.
+
+These checks establish internal consistency. Someone with write access could replace both a file and its checksum, so retain the commit ID when you cite the data. To evaluate the underlying observations independently, run the harness and compare your results.
 
 | File | Contents |
 | --- | --- |
@@ -23,39 +25,60 @@ A successful check reports 64 hashes, 10 original servers and 77 transport recor
 | [client-source.json](derived/client-source.json) | Installed JS file hashes, line numbers and small excerpts identifying client selection. Third-party code remains under its original licenses. |
 | [registry/index.json](registry/index.json) | Package names, versions, dates, status at capture, original URLs and package-wide npm download counts for December 3 through 9, 2026. See also the per-package download responses and [selected release metadata](registry/releases.json). |
 
-The GitHub server imported node-fetch 3.3.2 but used Node's built-in fetch in our test. Its entry point installs the imported function only when the global is absent. A separate node-fetch control used a local TLS endpoint. These two paths have independent records.
+### What you can reproduce
 
-The first study included Python, a browser, a database and local files. **Only the 77-run extension has a replay harness here.** Four new vendor servers were selected by weekly downloads from eight candidate packages. The other four were Brave, Exa, Tavily and the Cloudflare npm package. The public Cloudflare Docs endpoint was a destination for the bridge and SDK clients, not an installed fifteenth server.
+The first study covered ten servers, including a browser, Python tools and a database. Its original setup used floating dependencies. We publish [the observed versions and results](derived/phase1.json) as a historical summary. **The replay scripts cover the 77-run extension only.**
+
+We selected four additional vendor servers by weekly downloads from eight candidates. The other four were Brave, Exa, Tavily and the Cloudflare npm package. The bridge and SDK clients queried the public Cloudflare Docs service, which we count as a destination.
 
 ## Run the extension
 
-Use a local Linux x86-64 Docker Engine, Bash, GNU userland and a non-root user with permission to run Docker. The Docker daemon must be able to bind-mount the working directory under `/tmp`. The host needs room for the Node image, dependencies and per-run logs. The container needs permission to trace its own child process. No privileged container, Docker socket mount or additional capability is requested.
+Use a disposable Linux x86-64 host with Bash, GNU tools and a local Docker Engine. Run as a non-root user with Docker access. The daemon needs to bind-mount a temporary directory under `/tmp`, and the container must be able to trace its own child process. The scripts request no extra capabilities and never mount the Docker socket.
+
+| Mode | During setup | During measurement |
+| --- | --- | --- |
+| `--fixture` | Download the image, tracing tools and npm packages | Run 12 controls on a local TLS endpoint with external networking disabled. |
+| `--live` | Download the same tools and the full set of npm packages | Run all 77 cases, including the 12 controls, public documentation queries and synthetic authentication checks. |
+
+Start with the local controls if you want to see whether your host can run the experiment.
 
 ```sh
-# 12 synthetic cases on an isolated TLS endpoint
 bash audit/scripts/replay.sh --fixture
-
-# All 77 cases, including those same 12
-bash audit/scripts/replay.sh --live
 ```
 
-Each invocation prints a fresh output directory. Setup downloads a digest-pinned Node image, hashed Debian packages and lockfile-pinned npm dependencies. Installation uses `npm ci --ignore-scripts`. Measurement starts after installation. Images, registries and vendor endpoints can change or become unavailable.
-
-The live run makes public documentation searches, a legacy SSE connection attempt and authentication checks with synthetic values. Use a disposable test host with an appropriate outbound policy. The CONNECT logger limits proxy destinations. The open-network cases also allow direct connections from third-party packages. Do not supply real credentials. Review fresh logs before sharing them. Keep server responses and synthetic test files out of version control.
-
-Once a full replay completes, substitute its printed directory for `REPLAY_DIR` in the following command.
+The first line gives you a fresh output directory. Replace `REPLAY_DIR` below with that path. Both modes check their own raw logs before they finish. This extra step compares the new results to the published study.
 
 ```sh
-node audit/verify.mjs REPLAY_DIR/derived/matrix.json
+node audit/verify.mjs --fixture REPLAY_DIR/derived/matrix.json
 ```
 
-This checks the run IDs, versions, tools, response categories and presence of each route and failure mode. IPs, timings and connection pool counts can change. To inspect newly generated transport events, run `node audit/scripts/trace.mjs REPLAY_DIR/runs`. The replay does not replace the records in this checkout. If the service changes its response or the check fails, inspect the run's local logs before interpreting the difference.
+For the full study, use a host whose outbound policy permits third-party packages to reach public services directly. The proxy restricts CONNECT destinations, but the open cases also permit direct traffic. Keep real credentials off the host.
+
+```sh
+bash audit/scripts/replay.sh --live
+# Use the directory printed by this invocation.
+node audit/verify.mjs --live REPLAY_DIR/derived/matrix.json
+```
+
+Without a mode flag, `node audit/verify.mjs REPLAY_DIR/derived/matrix.json` recognizes either complete set of run IDs. Pass the explicit mode in automation so a fixture run cannot satisfy a full replay check.
+
+### What can change between runs
+
+We pin the Node image by digest and use `npm ci --ignore-scripts` with the checked-in lockfiles. Before tracing begins, a non-root container downloads two Debian packages from [Debian Snapshot](https://snapshot.debian.org/), falling back to the Debian mirror if a download fails. It checks both files against the [original SHA-256 hashes](tools/sha256) before extraction. If a hash changes, setup stops.
+
+The comparison allows rows to arrive in a different order, and it ignores changes in IPs, elapsed time and connection pool sizes. Each run must retain its identity, package version, endpoint host, proxy destinations, tool, response category, deadline outcome and observed route. Direct attempts must still reconcile with successful and unreachable connections. A provider can change its response even if the route stays the same.
+
+If a run differs, start with that run's local logs. To extract a new set of transport events, run `node audit/scripts/trace.mjs REPLAY_DIR/runs`. Replays leave the published records untouched. Review local logs before sharing them, particularly service responses and runtime metadata.
 
 ## Measurement design
 
-The fixed Node runtime was 22.24.0 on Debian Bookworm, with npm 10.9.9, strace 6.1 and Node's bundled Undici 6.29.2. The driver starts the installed entry point without npx. It sends JSON-RPC over stdio or uses an SDK transport directly. Sentry's CLI telemetry and update check were disabled in both arms. Credentials are synthetic. The Cloudflare Docs query is anonymous.
+We used Node.js 22.24.0 on Debian Bookworm with npm 10.9.9, strace 6.1 and the bundled Undici 6.29.2. To separate package installation from runtime behavior, the driver starts the installed entry point directly, then sends JSON-RPC over stdio or uses an SDK transport. We disabled Sentry CLI telemetry and update checks in both arms. The Cloudflare Docs query is anonymous.
 
-The harness checks a local proxy on `127.0.0.1:8888`, isolates that control record, then traces the tested process and its descendants. The logger and fixture server are outside the trace. A nonblocking `EINPROGRESS` alone is a connection attempt. Check `SO_ERROR=0`, the application response and the proxy log together. DNS and UDP port zero are outside the TCP 443 count. No TLS interception is performed.
+One detail matters when interpreting the GitHub results. The server imports node-fetch 3.3.2 but installs it only when global fetch is missing. Our Node runtime supplied global fetch. We exercised node-fetch separately against the local TLS endpoint.
+
+Before each run the harness checks the proxy at `127.0.0.1:8888` and sets that control record aside. It traces the tested process and its descendants, leaving the proxy logger and fixture server outside the trace. The logger counts CONNECT requests without decrypting TLS.
+
+A nonblocking `connect` can return `EINPROGRESS` before a route succeeds or fails. Read the subsequent `SO_ERROR` value alongside the application response and proxy log. The TCP 443 counts exclude DNS and UDP port zero.
 
 | Dimension | Meaning |
 | --- | --- |
