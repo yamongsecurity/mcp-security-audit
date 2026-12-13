@@ -33,6 +33,9 @@ We selected four additional vendor servers by weekly downloads from eight candid
 
 ## Run the extension
 
+> [!WARNING]
+> The [historical lockfiles include known dependency alerts](../SECURITY.md#historical-replay-dependencies). You can run `node audit/verify.mjs` without installing those packages.
+
 Use a disposable Linux x86-64 host with Bash, GNU tools and a local Docker Engine. Run as a non-root user with Docker access. The daemon needs to bind-mount a temporary directory under `/tmp`, and the container must be able to trace its own child process. The scripts request no extra capabilities and never mount the Docker socket.
 
 | Mode | During setup | During measurement |
