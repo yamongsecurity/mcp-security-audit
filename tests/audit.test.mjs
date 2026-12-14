@@ -57,7 +57,7 @@ test('reject partial, duplicate, mismatched or malformed records and wrong repla
     [fixture, '--unknown'],
   ]) {
     const p = compare(t, data, ...flags)
-    assert.match(p.stdout, /Verified 64 hashes/)
+    assert.match(p.stdout, /Verified 65 hashes/)
     assert.notEqual(p.status, 0)
     assert.doesNotMatch(p.stdout, /Matched/)
   }
