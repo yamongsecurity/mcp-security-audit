@@ -11,7 +11,7 @@ Check local Model Context Protocol (MCP) settings for exposed credentials, exces
 | [Scan local MCP settings](scanner/check-mcp-posture.mjs) across 10 clients on Windows, macOS or Linux | `node scanner/check-mcp-posture.mjs` |
 | [Verify the 77-run dataset](audit/derived/matrix.csv) against recorded socket and proxy events | `node audit/verify.mjs` |
 
-Both commands work offline without installing packages. To reproduce the `strace` experiments, follow the [Docker replay guide](audit/README.md). Replays download dependencies.
+Both commands work offline without installing packages. To compare a new `strace` run with the study, follow the [Docker replay guide](audit/README.md#what-you-can-reproduce). Replays download dependencies with security updates applied since the study.
 
 **What the traces showed.** With `HTTPS_PROXY` set on Node.js 22.24.0, `mcp-remote` completed a Cloudflare Docs search over two direct connections. The proxy saw zero CONNECTs. With `NODE_USE_ENV_PROXY=1`, the search succeeded again, this time with two CONNECTs and zero direct connections. [Compare the two runs](audit/README.md#reading-one-result).
 

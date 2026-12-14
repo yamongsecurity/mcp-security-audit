@@ -12,10 +12,10 @@ The posture scanner reads local MCP configuration files and does not start confi
 
 The Docker replay harness runs third-party packages. Use synthetic credentials and a disposable test environment, especially for live mode. Report concerns in the harness without attaching private logs or real service credentials.
 
-## Historical replay dependencies
+## Replay dependencies
 
-The lockfiles under `audit/installs/` preserve the versions used in the study. On December 14, 2026, Dependabot flagged seven entries across the Firecrawl, GitHub and Slack lockfiles, involving `zod` and `@modelcontextprotocol/sdk`. Several alerts cover the same package in different lockfiles. These packages are outside the scanner's dependency graph. Running the scanner, its tests or the offline verifier does not install them.
+The [original study inputs](https://github.com/yamongsecurity/mcp-security-audit/tree/1e4908bc33798091790c8b118b2ce6c2214927fa/audit/installs) contain vulnerable versions of Zod and the MCP TypeScript SDK. Keep them for reference only. The scanner, tests and offline verifier do not install these packages.
 
-Treat a replay as execution of untrusted software. Even fixture mode downloads dependencies during setup. Use a disposable host without credentials or sensitive mounts, and discard it after the experiment. Avoid installing these historical packages on a workstation or reusing the lockfiles in production.
+Current replays use patched dependencies for Firecrawl, GitHub and Slack. See the [replay guide](https://github.com/yamongsecurity/mcp-security-audit/blob/main/audit/README.md#what-you-can-reproduce) for the differences from the published study. The GitHub and Slack servers are no longer maintained upstream.
 
-To evaluate patched packages, run a separate experiment and record the new versions and hashes. Keep the historical inputs alongside the measurements they produced.
+Treat a replay as execution of untrusted software. Even fixture mode downloads dependencies during setup. Use a disposable host without credentials or sensitive mounts, and discard it after the experiment. Avoid installing replay packages on a workstation or using them in production.

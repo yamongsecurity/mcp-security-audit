@@ -12,7 +12,7 @@ From the repository root, use Node.js 18 or later. The scanner and record checks
 node audit/verify.mjs
 ```
 
-The verifier checks the [SHA-256 manifest](SHA256SUMS), compares the CSV to the JSON and reconciles the route counts with the [socket and CONNECT events](derived/transport.jsonl). Expect 64 hashes, 10 original servers and 77 transport records, including 34 matched pairs.
+The verifier checks the [SHA-256 manifest](SHA256SUMS), compares the CSV to the JSON and reconciles the route counts with the [socket and CONNECT events](derived/transport.jsonl). Expect 65 hashes, 10 original servers and 77 transport records, including 34 matched pairs.
 
 These checks establish internal consistency. Someone with write access could replace both a file and its checksum, so retain the commit ID when you cite the data. To evaluate the underlying observations independently, run the harness and compare your results.
 
@@ -31,10 +31,15 @@ The first study covered ten servers, including a browser, Python tools and a dat
 
 We selected four additional vendor servers by weekly downloads from eight candidates. The other four were Brave, Exa, Tavily and the Cloudflare npm package. The bridge and SDK clients queried the public Cloudflare Docs service, which we count as a destination.
 
+The [study snapshot](https://github.com/yamongsecurity/mcp-security-audit/tree/1e4908bc33798091790c8b118b2ce6c2214927fa/audit) preserves the original lockfiles and checksums. The published records here are unchanged. The current manifest covers those records and the updated replay inputs. New runs with these inputs are comparisons against the study, and results may differ.
+
+- Firecrawl, GitHub and Slack use Zod 4.6.7. GitHub and Slack also use MCP SDK 1.32.2. The top-level server versions remain pinned to the study versions.
+- The archived GitHub server uses a Zod 3 converter that drops tool input fields with Zod 4. During installation, the harness places a [Zod 4 adapter](scripts/github-schema.cjs) in that server’s local module directory. The SDK keeps its own converter.
+
 ## Run the extension
 
 > [!WARNING]
-> The [historical lockfiles include known dependency alerts](../SECURITY.md#historical-replay-dependencies). You can run `node audit/verify.mjs` without installing those packages.
+> Read the [replay precautions](../SECURITY.md#replay-dependencies) before installing third-party packages. Use `node audit/verify.mjs` for offline verification.
 
 Use a disposable Linux x86-64 host with Bash, GNU tools and a local Docker Engine. Run as a non-root user with Docker access. The daemon needs to bind-mount a temporary directory under `/tmp`, and the container must be able to trace its own child process. The scripts request no extra capabilities and never mount the Docker socket.
 
