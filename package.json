@@ -13,6 +13,7 @@
   },
   "files": [
     "scanner/check-mcp-posture.mjs",
+    "docs/rules.md",
     "SECURITY.md",
     "CHANGELOG.md"
   ],

@@ -2,13 +2,22 @@ import path from 'node:path'
 import { binaries, known } from './packages'
 import type { Environment } from './model'
 
+interface ContainerOption {
+  index: number
+  key: string
+  value: string
+  valueIndex: number
+}
+
 export interface Launch {
   name: string
   runner: string
   version?: string
   floating: boolean
   offset: number
-  containerImageIndex?: number
+  containerOptions?: ContainerOption[]
+  denoAllIndex?: number
+  denoWriteIndex?: number
   useEnvProxy?: boolean
   scriptIndex?: number
   inlineIndex?: number
@@ -35,17 +44,22 @@ function specOf(text: string) {
   return { name: m?.[1] || '', version: m?.[2] || '' }
 }
 
-export const containerValueFlags = new Set([
+const containerValueFlags = new Set([
   '-v', '--volume', '--mount', '-e', '--env', '--env-file', '--network', '--net',
   '--name', '-w', '--workdir', '-u', '--user', '-p', '--publish', '--entrypoint',
   '--cap-add', '--cap-drop', '--pid', '--ipc', '--uts', '--security-opt', '--label',
-  '--add-host', '--dns', '--platform', '--pull',
+  '--add-host', '--dns', '--platform', '--pull', '--cpus', '--cpu-shares', '--memory', '-m',
+  '--memory-swap', '--pids-limit', '--shm-size', '--ulimit', '--tmpfs', '--device', '--group-add',
+  '--hostname', '-h', '--restart', '--runtime', '--gpus', '--userns', '--log-driver', '--log-opt',
+  '--label-file', '-l', '--network-alias', '--volumes-from', '--stop-signal', '--stop-timeout',
 ])
 
 function parseContainerLaunch(runner: string, args: string[], start: number): Launch {
   if (args[start] !== 'run') {
     return { name: runner, runner, floating: false, offset: start }
   }
+  // Parse the host options once. Values and server arguments can look like flags.
+  const containerOptions: ContainerOption[] = []
   let i = start + 1
   for (; i < args.length; i++) {
     const a = args[i]
@@ -54,8 +68,16 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
       break
     }
     if (!a.startsWith('-')) break
-    const k = a.split('=')[0]
-    if (!a.includes('=') && containerValueFlags.has(k)) i++
+    const index = i
+    const eq = a.indexOf('=')
+    const attachedVolume = a.startsWith('-v') && a.length > 2 && eq !== 2
+    const key = attachedVolume ? '-v' : eq === -1 ? a : a.slice(0, eq)
+    let value = ''
+    if (attachedVolume) value = a.slice(2)
+    else if (eq !== -1) value = a.slice(eq + 1)
+    else if (containerValueFlags.has(key)) value = args[++i] ?? ''
+    if (['--privileged', '--pid', '--cap-add', '--net', '--network', '--mount', '-v', '--volume'].includes(key))
+      containerOptions.push({ index, key, value, valueIndex: i })
   }
   const image = args[i] || ''
   const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image)
@@ -71,7 +93,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     runner,
     floating,
     offset: i + 1,
-    containerImageIndex: i < args.length ? i : undefined,
+    containerOptions,
   }
 }
 
@@ -93,6 +115,9 @@ export function publicRunner(runner: string) {
 const nodeValueFlags = new Set([
   '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file',
   '--env-file-if-exists', '--conditions', '-C', '--inspect-port', '--title',
+])
+const denoValueFlags = new Set([
+  '--config', '-c', '--import-map', '--lock', '--cert', '--location',
 ])
 const uvValueFlags = new Set([
   '--python', '-p', '--with', '--with-editable', '--with-requirements',
@@ -232,15 +257,27 @@ export function launch(command: string, args: string[], start: number): Launch {
     const floating = Boolean(pkg) && !localTarget && !exact.test(ver)
     return { name: pkg || 'go', runner, version: ver, floating, offset: i + 1, scriptIndex: i }
   }
-  if (runner === 'deno' && args[start] === 'run') {
-    let i = start + 1
-    while (i < args.length && args[i].startsWith('-')) i++
+  if (runner === 'deno' && (args[start] === 'run' || args[start]?.startsWith('-'))) {
+    let i = args[start] === 'run' ? start + 1 : start
+    let denoAllIndex: number | undefined
+    let denoWriteIndex: number | undefined
+    // Deno passes arguments following the entry point through to the program.
+    while (i < args.length && args[i].startsWith('-')) {
+      const flag = args[i++]
+      if (flag === '--') break
+      if (flag === '-A' || flag === '--allow-all') denoAllIndex = i - 1
+      if (flag === '--allow-write') denoWriteIndex = i - 1
+      if (denoValueFlags.has(flag)) i++
+    }
     const target = args[i] || ''
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target)
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
-    return { name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1, scriptIndex: i }
+    return {
+      name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1,
+      scriptIndex: i, denoAllIndex, denoWriteIndex,
+    }
   }
 
   const uvTool = runner === 'uv' && args[start] === 'tool' && args[start + 1] === 'run'
@@ -278,6 +315,9 @@ export function launch(command: string, args: string[], start: number): Launch {
     const k = arg.split('=')[0]
     const val = () => (arg.includes('=') ? arg.slice(k.length + 1) : args[++i] || '')
     if ((runner === 'npx' || npmExec) && (k === '-c' || k === '--call')) shellCommand = val()
+    // -p selects Python for uvx, requests parseable output for npm and selects a package for npx.
+    else if (k === '-p' && (runner === 'uvx' || uvTool)) val()
+    else if (k === '-p' && npmExec) continue
     else if (['--from', '--package', '-p', '--spec'].includes(k)) specs.push(val())
     else if (k === '--version' && python) version = val()
     else if (

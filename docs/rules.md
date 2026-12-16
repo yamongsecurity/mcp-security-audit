@@ -1,0 +1,68 @@
+# MCP scanner rule guide
+
+Use the rule ID to find a check, its trigger and a comparison case. Examples are synthetic configuration fragments. The scanner reads them locally and never starts a server. A comparison case can still trigger a *different* rule.
+
+## Verify a change
+
+1. Locate the server and field using the finding's `location`. Server numbers start at 1 and argument indexes start at 0.
+2. Edit a local copy. Use the change suggested below to narrow the setting, then repeat the same scan with the same environment and flags.
+
+```sh
+node scanner/check-mcp-posture.mjs --path ./config.json --inventory --json
+```
+
+3. Confirm `coverage.status` is `COMPLETE` and the expected servers are present. Check the affected server for the original rule ID and review any new findings. Positions can shift when you edit the file.
+4. A few findings call for review even after mitigation. For example, check `literalCount` for `ENV_CREDENTIALS` and verify the browser profile separately for `BROWSER_SCOPE`. Removing or disabling a server is a different change from fixing its settings. Disabled declarations are still inspected.
+
+## Credentials
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `DB_PASSWORD` · HIGH | A database URI such as `postgres://user:demo@db.invalid/app` in an argument contains a password. | Configure a credential provider and use a password-free URI such as `postgres://user@db.invalid/app`. | Checks common database and broker URI formats and password query fields. HTTP endpoint credentials use `REMOTE_SECRET`. |
+| `ARG_SECRET` · HIGH | `--token demo`, a literal authorization header or a token assignment can expose a credential in process arguments. | Move authentication out of the argument list. Compare with an argument list containing only a non-secret option such as `--project-key ENG`. | A reference in a secret flag can expand into argv, so it still triggers HIGH. The message identifies the reference. A supported header placeholder such as `Authorization: Bearer ${env:TOKEN}` is treated as a reference. |
+| `REMOTE_SECRET` · HIGH | A URL containing `?access_token=demo`, a literal `Authorization` header or a Codex `oauth.client_secret` stores a credential in configuration. | Remove the literal. For example, use Codex `bearer_token_env_var` with a variable name if the service accepts bearer authentication. Keep required OAuth secrets private. | Matches URL user info, credential query names and selected headers. It cannot confirm whether a client resolves placeholders. |
+| `ENV_CREDENTIALS` · INFO | `API_KEY=demo` in a server's `env` contributes one possible literal. | Use a client-supported reference or a credential provider. With `API_KEY=${env:API_KEY}`, expect INFO with `literalCount` of 0. | Matches variable names heuristically. It counts complete references, including `Bearer ${env:TOKEN}`, separately from possible literals. It never fetches the referenced value. |
+
+Credential checks recognize selected token shapes, including GitHub, Slack, AWS and JWT formats. A match gives no information about whether a credential works. Reports can include conservative environment variable names. Review them before sharing.
+
+## Access and approvals
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `FILESYSTEM_SCOPE` · HIGH | An argument or scope variable grants `/`, `C:\`, a whole home directory or a credential store such as `~/.ssh`. | Replace `--dir=/` with a dedicated directory such as `--dir=./docs`. Check each path in a list. | Checks path text, including macOS aliases and Windows drive letters. It does not resolve links or inspect access controls. |
+| `GIT_SCOPE` · HIGH | `mcp-server-git` has no explicit repository limit. | Set `--repository ./checkout` or `-r ./checkout` before the option terminator. Check for a separate filesystem finding too. | An explicit argument gives no assurance about the actual repository contents. |
+| `MEMORY_PATH` · HIGH | `@modelcontextprotocol/server-memory` has no nonempty `MEMORY_FILE_PATH`. | Choose a private location such as `./private/memory.jsonl`, then check the file permissions separately. | Considers the configured and inherited launch environment. It never opens the memory file. |
+| `AUTO_APPROVE` · HIGH or WARN | `autoApprove` or `alwaysAllow` contains `*` or a tool name such as `writeFile` (HIGH). A list such as `["readFile"]` gives WARN. | Remove the entries that should prompt for confirmation. An empty list clears this check. | Name matching includes words separated by punctuation or camel case. It cannot verify tool behavior. A tool allowlist alone does not establish approval. |
+| `UNSAFE_CAPABILITY` · HIGH or WARN | Deno `run -A`, `--allow-all`, `--no-sandbox`, `--unsafe` or `--dangerously-skip-permissions` gives HIGH. Broad `--allow-write` or `--allow-private-ips` gives WARN. | Keep isolation enabled. Compare `deno run -A server.ts` with `deno run server.ts` and grant only the necessary permissions. | [Deno runtime options](https://docs.deno.com/runtime/getting_started/command_line_interface/) precede the entry point. Other programs can give similar flags different meanings. |
+
+## Launch and execution
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `TEMP_EXECUTABLE` · HIGH | `node /tmp/server.js` starts an executable or entry script from a temporary directory or Downloads. | Move the verified file to a protected directory such as `/opt/mcp/server.js`. | A data argument such as `--log-file /tmp/app.log` is outside the entry point check. The scanner cannot verify file ownership. |
+| `INLINE_CODE` · WARN | `node -e` or `python -c` evaluates an inline program. | Move reviewed code to a versioned file such as `node ./server.js`. | Recognizes selected interpreter options. It neither prints nor evaluates the code. |
+| `SHELL_WRAPPER` · WARN | `sh -c`, `powershell -Command` or `npm exec --call` hides the direct invocation. | Set `command` to the executable, for example `node`, and pass `["./server.js"]` as `args`. | Does not parse shell quoting or evaluate substitutions. |
+| `REMOTE_CODE_PIPE` · HIGH | An inline shell command pipes a download from a recognized utility into an interpreter. | Remove the download step from startup. Reference a verified local entry point directly. | Looks for command patterns. It cannot verify what any download contains. |
+| `ENV_WRAPPER` · WARN | `env -S` requires splitting a string before the executable can be identified. | Pass the executable and its arguments separately. Compare with `env node ./server.js`. | Handles literal assignments, `-i`, `-u` and selected options. Ambiguous wrappers can prevent package identification. |
+| `UNPINNED` · WARN | `npx demo@latest`, an unversioned `uvx` tool or an untagged container selects a floating target. | Use an exact package version such as `demo@1.2.3` or an image digest. Check the selected target in the inventory where available. | Recognizes common npm, Python, Deno, Go and container launch forms. A non-latest image tag can still change. No installed code is inspected. |
+
+## Connections and containers
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `INSECURE_REMOTE_URL` · HIGH | A non-loopback URL uses `http://service.invalid/mcp` or `ws://`. | Use `https://service.invalid/mcp` or `wss://` with certificate verification. | Checks configured URLs and selected bridge arguments. No DNS resolution or connection test is performed. |
+| `TLS_DISABLED` · HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY=1`, `--insecure` or `--no-check-certificate` disables verification. | Remove the setting and configure trusted certificates. Recheck the identified argument or environment block. | Only recognized settings are checked. The TLS handshake is outside the scan. |
+| `PROXY_REVIEW` · WARN | `NO_PROXY=*`, a missing proxy with `--require-proxy` or missing opt-in on selected launchers requires review. | Check the actual launch environment. Compare a supported Node launch with `HTTPS_PROXY` alone and with `NODE_USE_ENV_PROXY=1` as well. Selected bridges support `--enable-proxy`. | Inherited variables can change the result. Only runtime measurements establish actual routing. |
+| `DOCKER_PRIVILEGED` · HIGH | `docker run` or `podman run` requests `--privileged`, host PID access, `ALL` or `SYS_ADMIN` capabilities, or a sensitive host bind mount. | Drop broad privileges and mount only a project directory. Compare a host root mount with `-v ./docs:/docs:ro`. | Only recognized run options before the image count. Named volumes do not reveal an underlying host path. |
+| `DOCKER_HOST_NET` · WARN | A container requests `--network=host` or `--net host`. | Use an isolated network. Recheck with `--network=bridge` if it suits the deployment. | Checks launch flags. An argument after the image belongs to the server. Network policy is outside the scan. |
+
+## Package advisories
+
+These checks use the [bundled list of recognized packages](https://github.com/yamongsecurity/mcp-security-audit/blob/main/scanner/src/packages.ts). The names below describe the scanner's advisory list. It does not fetch current registry or maintenance information.
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `RETIRED` · HIGH | A configured package appears on the retired list, for example `@modelcontextprotocol/server-postgres`. | Select a reviewed, maintained replacement. Confirm the old declaration is gone. An unrelated package such as `@modelcontextprotocol/server-filesystem` does not match this advisory. | Pinning the same package leaves the advisory in place. Absence from the list provides no maintenance guarantee. |
+| `UNMAINTAINED` · WARN | The local `@notionhq/notion-mcp-server` triggers a maintenance notice. | Evaluate a supported integration. An HTTPS-only declaration without the local launcher clears this advisory. | Does not assess a hosted service or verify its operator. |
+| `BROWSER_SCOPE` · WARN | `@playwright/mcp` exposes browser functionality. A server without this package does not trigger this advisory. | Verify profile isolation and available tools. Expect this review reminder to remain even with `--isolated`. Remove `--no-sandbox` and check that the separate HIGH clears. | The scanner cannot observe browser sessions or determine the contents of a snapshot. |
+| `RUNTIME_INSTALL` · WARN | `mcp-server-fetch` omits `--no-readability-js`. HTML processing may install dependencies on first use. | Add `--no-readability-js` if compatible with the use case and rescan. | Uses the known launch option. It cannot establish whether an installation actually occurred. |

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Distinguish references from possible literals in credential reports. Secret flags can still expose expanded values in argv and retain HIGH severity. Recognize joined header arguments, count each token argument once and avoid duplicate database findings for HTTP URLs.
+- Match complete credential query names and suffixes. Ignore unrelated parameters such as `author` and `design`. Account for drive letters and variable references in directory lists.
+- Interpret Docker and Podman host options before the image, Deno permissions before the entry point and `-p` according to its launcher. Report the relevant argument index for TLS and capability flags.
+- Apply the existing HIGH auto-approval criteria to camel-case and slash-separated tool names such as `writeFile`. These previously received WARN. Other nonempty tool lists still receive WARN.
+- Add a [rule guide](docs/rules.md) with comparison examples, remediation and recheck guidance for all 24 checks.
+
 - Add `--inventory` for a redacted list of all inspected servers, including those with no findings. Report declared versions and explicit enablement when available.
 - Scan Codex user and project TOML settings, including static HTTP headers and OAuth client secrets. Bundle the TOML parser in the standalone script.
 - Discover VS Code Copilot and Cline CLI settings. Ignore shared Claude Code settings without MCP lists during discovery.

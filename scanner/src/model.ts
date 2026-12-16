@@ -38,3 +38,5 @@ export interface Finding extends FindingDetails {
   package?: string
   message: string
 }
+
+export type AddFinding = (severity: Severity, rule: string, field: string, message: string, details?: FindingDetails) => void

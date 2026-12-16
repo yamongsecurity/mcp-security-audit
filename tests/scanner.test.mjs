@@ -534,6 +534,7 @@ test('universal filesystem roots, profile aliases and credential directories on 
     rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: '/opt/work,~/.ssh' }),
     ['FILESYSTEM_SCOPE'],
   )
+  assert.deepEqual(rules('local', [], { HOME: '/profiles/demo', WORKSPACE: '/profiles/demo' }), ['FILESYSTEM_SCOPE'])
   for (const value of [
     'C:\\Users\\demo\\work',
     'D:\\projects\\mcp',
@@ -806,11 +807,17 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
     ]),
     ['DOCKER_PRIVILEGED', 'DOCKER_HOST_NET', 'DOCKER_PRIVILEGED'],
   )
-  // Container host options end at the image; the server's argv belongs to the container.
+  // Container host options end at the image. The rest belongs to the server.
   assert.deepEqual(
     rules('docker', ['run', 'mcp/custom:1.0.0', '--privileged', '--network=host', '-v', '/etc:/etc']),
     [],
   )
+  for (const flags of [
+    ['--memory', '256m', '--privileged=true'], ['-v', '$HOME:/data'],
+    ['-v', '${env:HOME}:/data'], ['-v/etc:/data:ro'], ['--cap-add=CAP_SYS_ADMIN'],
+    ['-v', 'C:\\Windows\\System32:/data'], ['--mount=type=bind,src=/var/run/docker.sock,dst=/sock'],
+  ]) assert.deepEqual(rules('docker', ['run', ...flags, 'mcp/custom:1.0.0']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('docker', ['run', '--privileged=false', '-v', 'docker.sock:/data', 'mcp/custom:1.0.0']), [])
   assert.deepEqual(rules('podman', ['run', '--name', '--privileged', 'mcp/custom:1.0.0']), [])
   assert.deepEqual(rules('docker', ['run', '--network', 'host', 'mcp/custom:1.0.0']), ['DOCKER_HOST_NET'])
   assert.deepEqual(rules('docker', ['run', '--network=bridge', 'mcp/custom:1.0.0', '--network=host']), [])
@@ -841,9 +848,18 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
     'TLS_DISABLED',
   ])
   for (const flag of ['-A', '--allow-all', '--allow-write']) {
-    assert.deepEqual(rules('deno', ['run', '--config', './deno.json', flag, 'server.ts']), ['UNSAFE_CAPABILITY'])
-    assert.deepEqual(rules('deno', ['run', 'server.ts', flag]), [])
+    for (const prefix of [[], ['run', '--config', './deno.json']]) {
+      const server = { command: 'deno', args: [...prefix, flag, 'server.ts'] }
+      const result = inspect({ servers: { a: server } }, 'Test')
+      assert.deepEqual(result.findings.map(f => [f.rule, f.severity, f.location]),
+        [['UNSAFE_CAPABILITY', flag === '--allow-write' ? 'WARN' : 'HIGH', 'Test servers[1].args[' + prefix.length + ']']])
+      assert.deepEqual(rules('deno', [...prefix, 'server.ts', flag]), [])
+    }
   }
+  const wrapped = { command: 'env', args: ['node', 'server.js', '--insecure', '--no-sandbox'] }
+  assert.deepEqual(inspect({ servers: { a: wrapped } }, 'Test').findings.map(f => [f.rule, f.location]), [
+    ['TLS_DISABLED', 'Test servers[1].args[2]'], ['UNSAFE_CAPABILITY', 'Test servers[1].args[3]'],
+  ])
   assert.deepEqual(rules('deno', ['run', '--allow-write=./docs', 'server.ts']), [])
   assert.deepEqual(rules('deno', ['run', '--config', 'deno.json', 'npm:demo']), ['UNPINNED'])
   assert.deepEqual(rules('node', ['server.js', '--allow-private-ips']), ['UNSAFE_CAPABILITY'])
