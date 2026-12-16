@@ -7,13 +7,14 @@ import {
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
-import { finish, render, type Scan } from './report'
+import { exitCode, finish, render, type Scan } from './report'
+import { sarif } from './sarif'
 
 export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json | --sarif] [--help]'
 const help = [
   usage,
   '',
@@ -23,20 +24,28 @@ const help = [
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
   '  --inventory       List all recognized servers, including those without findings.',
-  '  --json            Print a machine-readable report with redacted values.',
+  '  --json            Print a versioned JSON report with redacted values.',
+  '  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.',
   '',
   'Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.',
   'Check coverage.status and the server count. Exit 0 alone does not guarantee full coverage.',
 ].join('\n')
 
+function usageError(json: boolean) {
+  console.error(json ? JSON.stringify({ error: usage }) : usage)
+  process.exitCode = 2
+}
+
 function main(argv: string[]) {
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
+  const asSarif = argv.includes('--sarif')
+  if (asSarif && (json || inventory)) return usageError(json)
   const custom: Input[] = []
   const workspaces = []
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--json' || argv[i] === '--require-proxy' || argv[i] === '--inventory') continue
+    if (['--json', '--sarif', '--require-proxy', '--inventory'].includes(argv[i])) continue
     if (argv[i] === '--help' || argv[i] === '-h') {
       console.log(help)
       return
@@ -49,9 +58,7 @@ function main(argv: string[]) {
       workspaces.push(argv[++i])
       continue
     }
-    console.error(json ? JSON.stringify({ error: usage }) : usage)
-    process.exitCode = 2
-    return
+    return usageError(json)
   }
 
   const scan: Scan = {
@@ -107,8 +114,9 @@ function main(argv: string[]) {
     }
   }
   const report = finish(scan)
-  console.log(json ? JSON.stringify(report, null, 2) : render(report))
-  process.exitCode = scan.errors.length ? 2 : scan.counts.HIGH ? 1 : 0
+  if (json || asSarif) console.log(JSON.stringify(asSarif ? sarif(report) : report, null, 2))
+  else console.log(render(report))
+  process.exitCode = exitCode(report)
 }
 function isEntryPoint() {
   const meta = import.meta

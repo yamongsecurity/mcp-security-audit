@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `schemaVersion: 1` to JSON scan reports and ship a [JSON Schema](schemas/report-v1.json). All prior fields and CLI exit codes remain available.
+- Add `--sarif` for redacted SARIF 2.1.0 reports. Keep findings, coverage gaps and execution failures separate.
+- Provide a [GitHub Action](docs/reporting.md#github-actions) that requires complete coverage and no HIGH findings, with a job summary and a local SARIF file.
+- Verify the offline npm installation against the standalone scanner and check the packaged JSON contract in CI.
+
 - Distinguish references from possible literals in credential reports. Secret flags can still expose expanded values in argv and retain HIGH severity. Recognize joined header arguments, count each token argument once and avoid duplicate database findings for HTTP URLs.
 - Match complete credential query names and suffixes. Ignore unrelated parameters such as `author` and `design`. Account for drive letters and variable references in directory lists.
 - Interpret Docker and Podman host options before the image, Deno permissions before the entry point and `-p` according to its launcher. Report the relevant argument index for TLS and capability flags.

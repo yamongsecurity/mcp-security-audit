@@ -1,0 +1,77 @@
+name: MCP Security Audit
+description: Inspect one repository config or workspace offline and require complete coverage without HIGH findings.
+inputs:
+  path:
+    description: A repository-relative MCP configuration file. Choose either path or workspace.
+    required: false
+  workspace:
+    description: A repository-relative directory for bounded discovery. Use a dot for the checkout root.
+    required: false
+outputs:
+  sarif-file:
+    description: Redacted SARIF file in runner temporary storage.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  coverage:
+    description: Scanner coverage status.
+    value: ${{ steps.scan.outputs.coverage }}
+  exit-code:
+    description: Scanner exit code before the action's coverage check.
+    value: ${{ steps.scan.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        MCP_FILE: ${{ inputs.path }}
+        MCP_WORKSPACE: ${{ inputs.workspace }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$MCP_FILE" && -z "$MCP_WORKSPACE" ]]; then
+          mode=--path
+          target=$MCP_FILE
+        elif [[ -n "$MCP_WORKSPACE" && -z "$MCP_FILE" ]]; then
+          mode=--workspace
+          target=$MCP_WORKSPACE
+        else
+          echo "::error::Choose exactly one path or workspace."
+          exit 2
+        fi
+        if [[ "$target" == /* || "/$target/" == */../* || "$target" == *\\* || "$target" == ?:* ]]; then
+          echo "::error::Use a path inside the checkout."
+          exit 2
+        fi
+
+        cd "$GITHUB_WORKSPACE"
+        report="$(mktemp -d "$RUNNER_TEMP/mcp.XXXXXXXX")/report.sarif"
+        code=0
+        node "$GITHUB_ACTION_PATH/scanner/check-mcp-posture.mjs" "$mode" "./$target" --sarif > "$report" || code=$?
+        coverage=$(jq -er '.runs[0].properties | select(.schemaVersion == 1) | .coverage.status' "$report")
+        {
+          echo "sarif-file=$report"
+          echo "coverage=$coverage"
+          echo "exit-code=$code"
+        } >> "$GITHUB_OUTPUT"
+
+        jq -r '.runs[0] |
+          "### MCP Security Audit",
+          (.properties | "Coverage **\(.coverage.status)** · \(.files) files · \(.servers) servers",
+           "", "HIGH **\(.counts.HIGH)** · WARN **\(.counts.WARN)** · INFO **\(.counts.INFO)**"),
+          "",
+          (.invocations[0].toolExecutionNotifications[:20][] | "- \(.descriptor.id) · \(.message.text)"),
+          (.results[:20][] | "- \(.level) · \(.ruleId) · \(.locations[0].logicalLocations[0].fullyQualifiedName)"),
+          (if (.results | length) > 20 then "See the SARIF file for additional findings." else empty end)
+        ' "$report" >> "$GITHUB_STEP_SUMMARY"
+
+        if [[ "$code" == 2 ]]; then
+          echo "::error::The scanner reported input errors. Review the job summary."
+          exit 2
+        fi
+        if [[ "$coverage" != COMPLETE ]]; then
+          echo "::error::Expected complete MCP coverage. Review the job summary."
+          exit 2
+        fi
+        if [[ "$code" != 0 ]]; then
+          echo "::error::The MCP scan failed. Review the job summary for HIGH findings."
+          exit "$code"
+        fi

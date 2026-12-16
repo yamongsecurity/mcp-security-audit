@@ -13,7 +13,7 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
 - **One file, 24 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -71,7 +71,8 @@ node scanner/check-mcp-posture.mjs
 | List every server inspected | `--inventory` |
 | Search a workspace for project settings | `--workspace .` |
 | Review missing proxy settings for selected launchers | `--require-proxy` |
-| Produce a machine-readable report | `--json` |
+| Produce a [versioned JSON report](schemas/report-v1.json) | `--json` |
+| Export [SARIF 2.1.0](docs/reporting.md#sarif-210) with redacted logical locations | `--sarif` |
 | Show usage and exit codes | `--help` |
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
@@ -188,7 +189,7 @@ The scanner interprets options in their launch context. For example, `-p` select
 
 ### Interpreting results in CI
 
-Use `--json` to capture `files`, `servers`, `counts`, `findings`, `errors` and `coverage`. Try the [hardened example](tests/fixtures/hardened.json).
+Use `--json` to capture `schemaVersion`, `files`, `servers`, `counts`, `findings`, `errors` and `coverage`. Check for `schemaVersion: 1` and ignore additional fields within that version. Try the [hardened example](tests/fixtures/hardened.json).
 
 ```sh
 node scanner/check-mcp-posture.mjs --path tests/fixtures/hardened.json --json
@@ -228,6 +229,16 @@ The example inspects six servers. Its coverage section looks like this.
 
 > [!IMPORTANT]
 > **Empty or incomplete scans can exit with code 0.** Unrecognized configurations and workspace limits alone do not change the exit code.
+
+### SARIF and GitHub Actions
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/codex.toml --sarif > report.sarif
+```
+
+The [GitHub Action](docs/reporting.md#github-actions) checks one repository file or workspace, adds a job summary and keeps a SARIF report in the runner's temporary directory. It requires `COMPLETE` coverage and a zero CLI exit code. The CLI itself keeps the exit codes above.
+
+SARIF uses logical positions so paths and aliases stay private. GitHub Code Scanning needs physical repository locations for annotations. The action does not upload alerts. See the [reporting guide](docs/reporting.md) for the workflow example, JSON compatibility rules and SARIF fields.
 
 ## Container measurements
 
@@ -301,6 +312,8 @@ npm test
 ```
 
 The build type-checks the sources and bundles them into one ES module. The script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) and its BSD-3-Clause notice. CI checks that the committed file matches the build. Only contributors rebuilding the scanner need the development packages. You can still copy the script and run it offline with Node.js 18+ alone.
+
+On Linux, `npm run verify:package` checks the real npm tarball, installed CLI, standalone copy and [packaged report schema](schemas/report-v1.json) offline.
 
 [Changelog](CHANGELOG.md) · [Pull request template](.github/pull_request_template.md)
 

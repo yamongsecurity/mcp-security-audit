@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/yamongsecurity/mcp-security-audit/blob/main/schemas/report-v1.json",
+  "title": "MCP Security Audit scan report v1",
+  "description": "The --json report on stdout. Readers must ignore additional fields and handle unknown rule and error IDs.",
+  "type": "object",
+  "required": ["schemaVersion", "files", "servers", "counts", "findings", "errors", "coverage"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "files": { "$ref": "#/definitions/count" },
+    "servers": { "$ref": "#/definitions/count" },
+    "counts": {
+      "type": "object",
+      "required": ["HIGH", "WARN", "INFO"],
+      "properties": {
+        "HIGH": { "$ref": "#/definitions/count" },
+        "WARN": { "$ref": "#/definitions/count" },
+        "INFO": { "$ref": "#/definitions/count" }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/definitions/finding" } },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "code", "message"],
+        "properties": {
+          "source": { "type": "string" },
+          "code": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["status", "empty", "unsupported", "limits"],
+      "properties": {
+        "status": { "enum": ["COMPLETE", "NO_SERVERS", "NO_INPUTS", "UNSUPPORTED", "PARTIAL", "ERROR"] },
+        "empty": { "$ref": "#/definitions/strings" },
+        "unsupported": { "$ref": "#/definitions/strings" },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source", "code"],
+            "properties": {
+              "source": { "type": "string" },
+              "code": { "enum": ["DEPTH_LIMIT", "DIRECTORY_LIMIT"] }
+            }
+          }
+        }
+      }
+    },
+    "inventory": { "type": "array", "items": { "$ref": "#/definitions/server" } }
+  },
+  "definitions": {
+    "count": { "type": "integer", "minimum": 0 },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "finding": {
+      "type": "object",
+      "required": ["severity", "rule", "location", "message"],
+      "properties": {
+        "severity": { "enum": ["HIGH", "WARN", "INFO"] },
+        "rule": { "type": "string", "minLength": 1 },
+        "location": { "type": "string" },
+        "message": { "type": "string" },
+        "package": { "type": "string" },
+        "value": { "const": "<redacted>" },
+        "keys": { "$ref": "#/definitions/strings" },
+        "count": { "$ref": "#/definitions/count" },
+        "literalCount": { "$ref": "#/definitions/count" }
+      }
+    },
+    "server": {
+      "type": "object",
+      "required": ["location", "client", "scope", "transport", "runner", "package", "declaredVersion", "enabled", "findingCount"],
+      "properties": {
+        "location": { "type": "string" },
+        "client": { "type": ["string", "null"] },
+        "scope": { "enum": ["user", "project", "managed", "unknown"] },
+        "transport": { "enum": ["stdio", "http", "sse", "remote", "unknown"] },
+        "runner": { "type": ["string", "null"] },
+        "package": { "type": ["string", "null"] },
+        "declaredVersion": { "type": ["string", "null"] },
+        "enabled": { "type": ["boolean", "null"] },
+        "findingCount": { "$ref": "#/definitions/count" }
+      }
+    }
+  }
+}
