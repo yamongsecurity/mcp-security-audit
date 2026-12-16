@@ -32,6 +32,7 @@ The example intentionally exits with code `1`. Here are the first two findings.
 ```text
 MCP posture | offline configuration review
 1 file, 2 servers | HIGH 2  WARN 2  INFO 1
+Coverage: COMPLETE | Inspected all recognized entries in scope.
 [HIGH] RETIRED | Custom #1 mcpServers[1] | @modelcontextprotocol/server-postgres
   Archived or retired package. Review a supported replacement.
 [HIGH] DB_PASSWORD | Custom #1 mcpServers[1].args[2] | @modelcontextprotocol/server-postgres
@@ -98,7 +99,9 @@ The scanner uses the platform's application settings directory for paths startin
 
 </details>
 
-**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files.
+**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files. Excluded directories and links are outside the workspace search scope.
+
+The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if that directory might be empty. This tells you where discovery stopped. The scanner cannot tell whether the skipped directory contains MCP settings.
 
 ### Scanning dotfiles
 
@@ -174,20 +177,46 @@ Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliase
 
 ### Interpreting results in CI
 
-Use `--json` to capture `files`, `servers`, `counts`, `findings` and `errors`. Try it with the [hardened example](tests/fixtures/hardened.json).
+Use `--json` to capture `files`, `servers`, `counts`, `findings`, `errors` and `coverage`. Try the [hardened example](tests/fixtures/hardened.json).
 
 ```sh
 node scanner/check-mcp-posture.mjs --path tests/fixtures/hardened.json --json
 ```
 
+The example inspects six servers. Its coverage section looks like this.
+
+```json
+{
+  "coverage": {
+    "status": "COMPLETE",
+    "empty": [],
+    "unsupported": [],
+    "limits": []
+  }
+}
+```
+
+**Check coverage and severity independently.** The risky example also reports `COMPLETE` and exits with code `1`. If CI expects to inspect servers, require `coverage.status` to be `COMPLETE` and check the expected file and server counts.
+
+| `coverage.status` | What the scanner observed |
+| --- | --- |
+| `COMPLETE` | At least one server inspected, with no reported gaps in the selected scope. |
+| `NO_SERVERS` | Recognized MCP lists were empty. |
+| `NO_INPUTS` | Discovery found no applicable inputs. Shared editor settings without MCP entries are ignored during automatic discovery. |
+| `UNSUPPORTED` | Parsed JSON objects contained no recognized MCP lists. For example, try `--path package.json`. |
+| `PARTIAL` | A workspace limit omitted a subtree, or some recognized inputs were usable alongside unsupported or failed inputs. Review retained findings. |
+| `ERROR` | Input errors prevented inspection of any valid list. A missing explicit file or malformed JSON produces this status when scanned alone. |
+
+`coverage.empty` and `coverage.unsupported` contain file labels. `coverage.limits` lists workspace labels and `DEPTH_LIMIT` or `DIRECTORY_LIMIT` codes. Workspace and file numbers start at 1. Files with the same resolved path are counted once. See `errors` for invalid entries and read failures. Invalid CLI arguments produce a usage error before scanning.
+
 | Exit | Meaning | Action |
 | --- | --- | --- |
-| `0` | No `HIGH` findings or reported errors | Check the number of inspected servers and review `WARN` and `INFO` findings. |
+| `0` | No `HIGH` findings or reported errors | Check coverage and review `WARN` and `INFO` findings. |
 | `1` | At least one `HIGH` finding | Review the indicated setting and rerun the scan after changes. |
 | `2` | Usage or input error | Resolve the error first. It takes precedence over findings from readable files. |
 
 > [!IMPORTANT]
-> **An empty scan can exit with code 0.** If CI expects a particular configuration, check `files` and `servers` against that expectation. A JSON object with no recognized MCP entries can count as a file with zero servers.
+> **Empty or incomplete scans can exit with code 0.** Unrecognized JSON objects and workspace limits alone do not change the exit code.
 
 ## Container measurements
 
@@ -246,7 +275,19 @@ The [replay guide](audit/README.md#run-the-extension) covers 12 local controls a
 
 ## Contributing
 
-Found a false positive or a configuration the scanner missed? Include a minimal synthetic example, your OS and Node.js version, the expected result and the rule ID if available. Run `npm test` before submitting changes. [Report vulnerabilities privately](SECURITY.md).
+Found a false positive or a configuration the scanner missed? Include a minimal synthetic example, your OS and Node.js version, the expected result and the rule ID if available. [Report vulnerabilities privately](SECURITY.md).
+
+### Build the scanner
+
+The [TypeScript source](scanner/src/) is the source of truth. Edit it and commit the rebuilt [standalone script](scanner/check-mcp-posture.mjs) with your changes. To rebuild locally with the same tools as CI, use Node.js 24 and run the following from the repository root.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm test
+```
+
+The build type-checks the sources and bundles them into one ES module. CI checks that the committed file matches the build. Only contributors rebuilding the scanner need the development packages. You can still copy the script and run it offline with Node.js 18+ alone.
 
 [Changelog](CHANGELOG.md) · [Pull request template](.github/pull_request_template.md)
 

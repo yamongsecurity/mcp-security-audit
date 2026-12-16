@@ -92,6 +92,7 @@ test('default discovery reads project and user files without launching commands 
   const p = execute(['--json'], dir)
   const r = JSON.parse(p.stdout)
   assert.equal(r.files, 3)
+  assert.equal(r.coverage.status, 'COMPLETE')
   assert.equal(r.servers, 9)
   assert.ok(r.findings.some((f) => f.location.startsWith('Claude Code project ')))
   assert.ok(r.findings.some((f) => f.rule === 'INLINE_CODE'))
@@ -155,6 +156,49 @@ test('pinned hardened fixture has zero findings', () => {
   assert.equal(p.status, 0)
   assert.deepEqual(JSON.parse(p.stdout).findings, [])
 })
+test('coverage distinguishes empty, unsupported and failed inputs independently of severity', (t) => {
+  const root = temp(t)
+  const file = path.join(root, 'DEMO_PATH_PRIVATE.json')
+  const inspectFile = (content, extra = []) => {
+    fs.writeFileSync(file, JSON.stringify(content))
+    const p = execute(['--path', file, ...extra, '--json'])
+    return { exit: p.status, ...JSON.parse(p.stdout) }
+  }
+  for (const [content, status, exit] of [
+    [{ mcpServers: {} }, 'NO_SERVERS', 0],
+    [{ experimental: { modelContextProtocolServers: [] } }, 'NO_SERVERS', 0],
+    [{ unknown: 'DEMO_RAW_PRIVATE' }, 'UNSUPPORTED', 0],
+    [{ servers: [] }, 'ERROR', 2],
+    [{ servers: { invalid: { command: '   ' } } }, 'ERROR', 2],
+  ]) {
+    const report = inspectFile(content)
+    assert.equal(report.exit, exit)
+    assert.equal(report.coverage.status, status)
+    assert.equal(report.servers, 0)
+    assert.deepEqual(report.coverage.empty, status === 'NO_SERVERS' ? ['Custom #1'] : [])
+    assert.deepEqual(report.coverage.unsupported, status === 'UNSUPPORTED' ? ['Custom #1'] : [])
+  }
+
+  const mixed = inspectFile({}, ['--path', fixture('risky')])
+  assert.equal(mixed.exit, 1)
+  assert.equal(mixed.counts.HIGH, 2)
+  assert.equal(mixed.coverage.status, 'PARTIAL')
+  assert.deepEqual(mixed.coverage.unsupported, ['Custom #1'])
+  const text = execute(['--path', file, '--path', fixture('risky')])
+  assert.match(text.stdout, /Coverage: PARTIAL/)
+  assert.match(text.stdout, /UNSUPPORTED.*Custom #1/)
+  assert.match(text.stdout, /DB_PASSWORD/)
+
+  const invalid = inspectFile({ servers: { valid: { command: 'local' }, broken: null } })
+  assert.equal(invalid.exit, 2)
+  assert.equal(invalid.servers, 1)
+  assert.equal(invalid.coverage.status, 'PARTIAL')
+  assert.equal(invalid.errors[0].code, 'INVALID_ENTRY')
+  const missing = execute(['--path', file + '.missing', '--json'])
+  assert.equal(missing.status, 2)
+  assert.equal(JSON.parse(missing.stdout).coverage.status, 'ERROR')
+})
+
 test('JSONC leaves URLs, escaped quotes and comment markers in strings intact', () => {
   const expected = { servers: { a: { url: 'https://example.invalid/a,}/*x*/"y' } } }
   const raw = JSON.stringify(expected)
@@ -173,6 +217,7 @@ test('invalid JSON, malformed maps, missing files and invalid flags never echo i
     assert.equal(p.status, 2)
     const r = JSON.parse(p.stdout)
     assert.equal(r.errors.length, 1)
+    assert.equal(r.coverage.status, 'PARTIAL')
     assert.equal(r.counts.HIGH, 2)
   }
   for (const args of [
@@ -604,6 +649,47 @@ test('VS Code settings.json, Zed context_servers, Continue config and --workspac
   assert.equal(r.servers, 8)
   assert.doesNotMatch(p.stdout, /alpha|beta/)
 })
+test('workspace depth limits report omitted subtrees and retain findings across roots', (t) => {
+  const root = temp(t)
+  const other = temp(t)
+  const scan = () => execute(['--workspace', other, '--workspace', root, '--json'])
+  assert.equal(JSON.parse(scan().stdout).coverage.status, 'NO_INPUTS')
+
+  const leaf = path.join(root, 'DEMO_PATH_PRIVATE', 'b', 'c', 'd', 'e')
+  fs.mkdirSync(path.join(leaf, 'node_modules'), { recursive: true })
+  fs.copyFileSync(fixture('risky'), path.join(leaf, '.mcp.json'))
+  assert.equal(JSON.parse(scan().stdout).coverage.status, 'COMPLETE')
+  fs.mkdirSync(path.join(leaf, 'deeper'))
+  fs.copyFileSync(fixture('hardened'), path.join(leaf, 'deeper', '.mcp.json'))
+  fs.writeFileSync(path.join(other, '.mcp.json'), '{"servers":{}}')
+  const p = scan()
+  const r = JSON.parse(p.stdout)
+  assert.equal(p.status, 1)
+  assert.equal(r.files, 2)
+  assert.equal(r.servers, 2)
+  assert.equal(r.coverage.status, 'PARTIAL')
+  assert.deepEqual(r.coverage.empty, ['Workspace #1 file #1'])
+  assert.deepEqual(r.coverage.limits, [{ source: 'Workspace #2', code: 'DEPTH_LIMIT' }])
+  assert.match(r.findings[0].location, /^Workspace #2 file #1 /)
+  const overlap = execute(['--path', '.mcp.json', '--workspace', leaf, '--json'], leaf)
+  assert.equal(JSON.parse(overlap.stdout).files, 2)
+})
+
+test('directory budget is partial only when an eligible directory is skipped', (t) => {
+  const root = temp(t)
+  const scan = () => execute(['--workspace', root, '--json'])
+  // The root counts as one visit. Excluded folders do not consume the budget.
+  fs.mkdirSync(path.join(root, 'vendor'))
+  for (let i = 1; i < 2000; i++) fs.mkdirSync(path.join(root, String(i)))
+  assert.equal(JSON.parse(scan().stdout).coverage.status, 'NO_INPUTS')
+  fs.mkdirSync(path.join(root, 'extra'))
+  const p = scan()
+  const r = JSON.parse(p.stdout)
+  assert.equal(p.status, 0)
+  assert.equal(r.coverage.status, 'PARTIAL')
+  assert.deepEqual(r.coverage.limits, [{ source: 'Workspace #1', code: 'DIRECTORY_LIMIT' }])
+})
+
 test('no private strings, control sequences or untrusted parse errors in output', (t) => {
   const dir = temp(t),
     f = path.join(dir, 'DEMO_PATH_PRIVATE.json')
