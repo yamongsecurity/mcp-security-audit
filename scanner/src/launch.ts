@@ -8,6 +8,7 @@ export interface Launch {
   version?: string
   floating: boolean
   offset: number
+  containerImageIndex?: number
   useEnvProxy?: boolean
   scriptIndex?: number
   inlineIndex?: number
@@ -34,39 +35,17 @@ function specOf(text: string) {
   return { name: m?.[1] || '', version: m?.[2] || '' }
 }
 
+export const containerValueFlags = new Set([
+  '-v', '--volume', '--mount', '-e', '--env', '--env-file', '--network', '--net',
+  '--name', '-w', '--workdir', '-u', '--user', '-p', '--publish', '--entrypoint',
+  '--cap-add', '--cap-drop', '--pid', '--ipc', '--uts', '--security-opt', '--label',
+  '--add-host', '--dns', '--platform', '--pull',
+])
+
 function parseContainerLaunch(runner: string, args: string[], start: number): Launch {
   if (args[start] !== 'run') {
     return { name: runner, runner, floating: false, offset: start }
   }
-  const valueFlags = new Set([
-    '-v',
-    '--volume',
-    '--mount',
-    '-e',
-    '--env',
-    '--env-file',
-    '--network',
-    '--net',
-    '--name',
-    '-w',
-    '--workdir',
-    '-u',
-    '--user',
-    '-p',
-    '--publish',
-    '--entrypoint',
-    '--cap-add',
-    '--cap-drop',
-    '--pid',
-    '--ipc',
-    '--uts',
-    '--security-opt',
-    '--label',
-    '--add-host',
-    '--dns',
-    '--platform',
-    '--pull',
-  ])
   let i = start + 1
   for (; i < args.length; i++) {
     const a = args[i]
@@ -76,7 +55,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     }
     if (!a.startsWith('-')) break
     const k = a.split('=')[0]
-    if (!a.includes('=') && valueFlags.has(k)) i++
+    if (!a.includes('=') && containerValueFlags.has(k)) i++
   }
   const image = args[i] || ''
   const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image)
@@ -92,6 +71,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     runner,
     floating,
     offset: i + 1,
+    containerImageIndex: i < args.length ? i : undefined,
   }
 }
 
