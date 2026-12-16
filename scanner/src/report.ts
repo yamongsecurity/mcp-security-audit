@@ -1,4 +1,5 @@
 import type { ScanError, WalkLimit } from './inputs'
+import type { InventoryEntry } from './inventory'
 import type { Finding, Severity } from './model'
 
 const statuses = {
@@ -15,6 +16,7 @@ export interface Scan {
   servers: number
   counts: Record<Severity, number>
   findings: Finding[]
+  inventory?: InventoryEntry[]
   errors: ScanError[]
   coverage: {
     empty: string[]
@@ -58,6 +60,14 @@ export function render(report: ReturnType<typeof finish>) {
   for (const source of coverage.empty) output.push('[EMPTY] ' + source + ' | Empty server list.')
   for (const { source, code } of coverage.limits) {
     output.push('[' + code + '] ' + source + ' | Scan omitted subdirectories separately with --workspace.')
+  }
+  for (const entry of report.inventory ?? []) {
+    const { location, client, scope, transport, runner, declaredVersion, enabled, findingCount } = entry
+    const target = entry.package && declaredVersion ? entry.package + '@' + declaredVersion : entry.package
+    output.push([
+      '[SERVER] ' + location, client, 'scope=' + scope, transport, runner, target,
+      'enabled=' + (enabled ?? 'unknown'), 'findings=' + findingCount,
+    ].filter(Boolean).join(' | '))
   }
   for (const f of findings) {
     const detail = f.keys

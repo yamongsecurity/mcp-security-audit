@@ -1,22 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Environment } from './model'
+import { parse as parseToml } from 'smol-toml'
+import type { Environment, Origin } from './model'
 
-export type Input = [source: string, file: string]
+export interface Input {
+  source: string
+  file: string
+  origin: Origin
+  shared?: boolean
+}
 export type ScanError = { source: string, code: string, message: string }
 export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const MAX_WALK_DIRS = 2000
 const MAX_WALK_DEPTH = 5
-export const sharedSettingsSources = new Set([
-  'VS Code settings',
-  'VS Code workspace settings',
-  'Zed',
-  'Continue',
-  'Gemini CLI user',
-  'Gemini CLI project',
-])
 const skippedWalkDirs = new Set([
   '.git',
   'node_modules',
@@ -32,9 +30,28 @@ const skippedWalkDirs = new Set([
 ])
 
 // Keep public client labels separate from private filesystem paths.
-export function locations(platform: string, home: string, cwd: string, env: Environment = {}): Input[] {
+function projectInputs(root: string, join: typeof path.join) {
+  const project = (source: string, client: string, file: string, shared = false): Input =>
+    ({ source, file, origin: { client, scope: 'project' }, shared })
+  return {
+    root: project('Claude Code project', 'Claude Code / VS Code', join(root, '.mcp.json')),
+    cursor: project('Cursor project', 'Cursor', join(root, '.cursor', 'mcp.json')),
+    vscode: project('VS Code project', 'VS Code', join(root, '.vscode', 'mcp.json')),
+    codex: project('Codex project', 'Codex', join(root, '.codex', 'config.toml'), true),
+  }
+}
+
+export function explicitInput(source: string, file: string): Input {
+  const client = file.toLowerCase().endsWith('.toml') ? 'Codex' : null
+  return { source, file, origin: { client, scope: 'unknown' } }
+}
+
+export function automaticInputs(platform: string, home: string, cwd: string, env: Environment): Input[] {
   const win = platform === 'win32'
-  const { join } = win ? path.win32 : path.posix
+  const paths = win ? path.win32 : path.posix
+  // Preserve network prefixes for rejection before path normalization.
+  const join = (base: string, ...parts: string[]) =>
+    /^[\\/]{2}/.test(base) ? base : paths.join(base, ...parts)
   const app = win
     ? env.APPDATA || join(home, 'AppData', 'Roaming')
     : platform === 'darwin'
@@ -46,47 +63,39 @@ export function locations(platform: string, home: string, cwd: string, env: Envi
     : platform === 'darwin'
       ? '/Library/Application Support/ClaudeCode'
       : '/etc/claude-code'
+  const user = (source: string, file: string, client = source, shared = false): Input =>
+    ({ source, file, origin: { client, scope: 'user' }, shared })
+  const extension = (id: string, name: string) =>
+    join(app, 'Code', 'User', 'globalStorage', id, 'settings', name)
+  const { root, cursor, vscode, codex } = projectInputs(cwd, join)
   return [
-    ['Claude Desktop', join(app, 'Claude', 'claude_desktop_config.json')],
-    ['Cursor user', join(home, '.cursor', 'mcp.json')],
-    ['Cursor project', join(cwd, '.cursor', 'mcp.json')],
-    ['Claude Code user', join(home, '.claude.json')],
-    ['Claude Code project', join(cwd, '.mcp.json')],
-    ['Claude Code managed', join(managed, 'managed-mcp.json')],
-    ['Windsurf', join(home, '.codeium', 'windsurf', 'mcp_config.json')],
-    ['VS Code project', join(cwd, '.vscode', 'mcp.json')],
-    ['VS Code user', join(app, 'Code', 'User', 'mcp.json')],
-    ['VS Code settings', join(app, 'Code', 'User', 'settings.json')],
-    ['VS Code workspace settings', join(cwd, '.vscode', 'settings.json')],
-    [
-      'Cline',
-      join(
-        app,
-        'Code',
-        'User',
-        'globalStorage',
-        'saoudrizwan.claude-dev',
-        'settings',
-        'cline_mcp_settings.json',
-      ),
-    ],
-    [
-      'Roo Code',
-      join(
-        app,
-        'Code',
-        'User',
-        'globalStorage',
-        'rooveterinaryinc.roo-cline',
-        'settings',
-        'mcp_settings.json',
-      ),
-    ],
-    ['Zed', join(win ? app : xdg, win ? 'Zed' : 'zed', 'settings.json')],
-    ['Continue', join(home, '.continue', 'config.json')],
-    ['Gemini CLI user', join(home, '.gemini', 'settings.json')],
-    ['Gemini CLI project', join(cwd, '.gemini', 'settings.json')],
+    user('Claude Desktop', join(app, 'Claude', 'claude_desktop_config.json')),
+    user('Cursor user', join(home, '.cursor', 'mcp.json'), 'Cursor'),
+    cursor,
+    user('Claude Code user', join(home, '.claude.json'), 'Claude Code', true),
+    root,
+    { source: 'Claude Code managed', file: join(managed, 'managed-mcp.json'), origin: { client: 'Claude Code', scope: 'managed' } },
+    user('Windsurf', join(home, '.codeium', 'windsurf', 'mcp_config.json')),
+    vscode,
+    user('VS Code user', join(app, 'Code', 'User', 'mcp.json'), 'VS Code'),
+    user('VS Code settings', join(app, 'Code', 'User', 'settings.json'), 'VS Code', true),
+    { source: 'VS Code workspace settings', file: join(cwd, '.vscode', 'settings.json'), origin: vscode.origin, shared: true },
+    user('Cline', extension('saoudrizwan.claude-dev', 'cline_mcp_settings.json')),
+    user('Roo Code', extension('rooveterinaryinc.roo-cline', 'mcp_settings.json')),
+    user('Zed', join(win ? app : xdg, win ? 'Zed' : 'zed', 'settings.json'), 'Zed', true),
+    user('Continue', join(home, '.continue', 'config.json'), 'Continue', true),
+    user('Gemini CLI user', join(home, '.gemini', 'settings.json'), 'Gemini CLI', true),
+    { source: 'Gemini CLI project', file: join(cwd, '.gemini', 'settings.json'), origin: { client: 'Gemini CLI', scope: 'project' }, shared: true },
+    user('Codex user', join(env.CODEX_HOME || join(home, '.codex'), 'config.toml'), 'Codex', true),
+    codex,
+    user('VS Code Copilot', join(env.COPILOT_HOME || join(home, '.copilot'), 'mcp-config.json'), 'VS Code'),
+    user('Cline CLI', env.CLINE_MCP_SETTINGS_PATH || join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json'), 'Cline'),
   ]
+}
+
+// Preserve the exported label/path tuples for callers that enumerate locations.
+export function locations(platform: string, home: string, cwd: string, env: Environment = {}) {
+  return automaticInputs(platform, home, cwd, env).map(({ source, file }) => [source, file] as const)
 }
 
 // JSONC support for editor settings. Skip quoted strings before stripping comments or trailing commas.
@@ -108,6 +117,7 @@ const inputMessages = {
   NOT_DIRECTORY: 'Expected a workspace directory.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
+  INVALID_TOML: 'Invalid or unsupported TOML.',
   INVALID_JSON: 'Invalid JSON or JSONC.',
   INVALID_CONFIG: 'Expected a configuration object.',
   NOT_FOUND: 'Local file or directory not found.',
@@ -125,14 +135,14 @@ function knownError(code: string): code is keyof typeof inputMessages {
   return Object.hasOwn(inputMessages, code)
 }
 
-export function reportError(source: string, error: unknown): ScanError {
+export function reportError(source: string, error: unknown, shared = false): ScanError {
   let code = errorCode(error)
   if (code === 'EACCES' || code === 'EPERM') code = 'PERMISSION_DENIED'
   if (code === 'ENOENT' || code === 'ENOTDIR') code = 'NOT_FOUND'
   if (code === 'ELOOP') code = 'SYMLINK'
   if (error instanceof SyntaxError) code = 'INVALID_JSON'
   if (!knownError(code)) return { source, code: 'READ_FAILED', message: inputMessages.READ_FAILED }
-  if (code === 'SYMLINK' && sharedSettingsSources.has(source)) {
+  if (code === 'SYMLINK' && shared) {
     return {
       source,
       code,
@@ -164,7 +174,7 @@ function assertSafeChain(full: string, expectDir = false) {
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
 }
 
-export function readLocal(full: string) {
+export function readLocal(full: string, codex: boolean) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
   const fd = fs.openSync(
@@ -183,7 +193,14 @@ export function readLocal(full: string) {
       bytes += n
     }
     if (bytes !== stat.size) inputError('CHANGED')
-    return parseConfig(buf.toString('utf8', 0, bytes))
+    const text = buf.toString('utf8', 0, bytes)
+    if (!codex) return parseConfig(text)
+    try {
+      return parseToml(text.replace(/^\uFEFF/, ''), { maxDepth: 64, unsafeKeyBehaviour: 'throw' })
+    } catch {
+      // Parser errors include excerpts of unrelated settings and credentials.
+      inputError('INVALID_TOML')
+    }
   } finally {
     fs.closeSync(fd)
   }
@@ -192,21 +209,16 @@ export function readLocal(full: string) {
 export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unknown) => void) {
   const fullRoot = resolveLocalPath(rootDir)
   assertSafeChain(fullRoot, true)
-  const found: string[] = []
+  const found: Input[] = []
   const limits = new Set<WalkLimit>()
   let visited = 0
   function walk(dir: string, depth: number) {
     visited++
-    for (const rel of [
-      '.mcp.json',
-      path.join('.cursor', 'mcp.json'),
-      path.join('.vscode', 'mcp.json'),
-    ]) {
-      const candidate = path.join(dir, rel)
+    for (const input of Object.values(projectInputs(dir, path.join))) {
       try {
-        // Check parent directories before looking up a file under .cursor or .vscode.
-        assertSafeChain(candidate)
-        found.push(candidate)
+        // Check parent directories before looking up a file inside a project settings directory.
+        assertSafeChain(input.file)
+        found.push(input)
       } catch (error) {
         if (!['ENOENT', 'ENOTDIR', 'SYMLINK'].includes(errorCode(error))) onError(error)
       }

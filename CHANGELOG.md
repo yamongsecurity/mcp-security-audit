@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `--inventory` for a redacted list of all inspected servers, including those with no findings. Report declared versions and explicit enablement when available.
+- Scan Codex user and project TOML settings, including static HTTP headers and OAuth client secrets. Bundle the TOML parser in the standalone script.
+- Discover VS Code Copilot and Cline CLI settings. Ignore shared Claude Code settings without MCP lists during discovery.
+
 - Report coverage separately from findings in text and JSON. Distinguish empty lists, no inputs, unrecognized configurations, incomplete scans and input failures. Preserve the existing exit codes for findings and input errors.
 - Report workspace limits when they skip a subtree, distinguish files across workspace roots and count overlapping paths once. Treat whitespace-only launch targets as invalid entries.
 - Build the standalone scanner from strict TypeScript. The checked-in script still runs with Node.js alone.

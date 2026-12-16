@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import {
-  discoverWorkspaceConfigs, errorCode, locations, readLocal, reportError, resolveLocalPath, sharedSettingsSources,
+  automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, readLocal, reportError, resolveLocalPath,
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
@@ -13,15 +13,16 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--json] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json] [--help]'
 const help = [
   usage,
   '',
   'Read local MCP settings without starting servers or sending network requests.',
   'With no paths, check user, managed and current project settings.',
-  '  --path FILE       Inspect a local JSON or JSONC file. Repeat for more files.',
+  '  --path FILE       Inspect a JSON, JSONC or Codex TOML file. Repeat for more files.',
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
+  '  --inventory       List all recognized servers, including those without findings.',
   '  --json            Print a machine-readable report with redacted values.',
   '',
   'Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.',
@@ -31,16 +32,17 @@ const help = [
 function main(argv: string[]) {
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
+  const inventory = argv.includes('--inventory')
   const custom: Input[] = []
   const workspaces = []
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--json' || argv[i] === '--require-proxy') continue
+    if (argv[i] === '--json' || argv[i] === '--require-proxy' || argv[i] === '--inventory') continue
     if (argv[i] === '--help' || argv[i] === '-h') {
       console.log(help)
       return
     }
     if (argv[i] === '--path' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
-      custom.push(['Custom #' + (custom.length + 1), argv[++i]])
+      custom.push(explicitInput('Custom #' + (custom.length + 1), argv[++i]))
       continue
     }
     if (argv[i] === '--workspace' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
@@ -56,6 +58,7 @@ function main(argv: string[]) {
     files: 0, servers: 0, counts: { HIGH: 0, WARN: 0, INFO: 0 }, findings: [], errors: [],
     coverage: { empty: [], unsupported: [], limits: [] },
   }
+  if (inventory) scan.inventory = []
   const paths: Input[] = []
 
   const automatic = !custom.length && !workspaces.length
@@ -66,30 +69,32 @@ function main(argv: string[]) {
       const onError = (error: unknown) => scan.errors.push(reportError(source, error))
       try {
         const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError)
-        found.forEach((file, i) => paths.push([source + ' file #' + (i + 1), file]))
+        found.forEach((input, i) => paths.push({ ...input, source: source + ' file #' + (i + 1) }))
         for (const code of limits) scan.coverage.limits.push({ source, code })
       } catch (error) {
         onError(error)
       }
     }
   } else {
-    paths.push(...locations(process.platform, os.homedir(), process.cwd(), process.env))
+    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env))
   }
 
   const seen = new Set<string>()
-  for (const [source, file] of paths) {
+  for (const { source, file, origin, shared } of paths) {
     try {
       const full = resolveLocalPath(file)
       if (seen.has(full)) continue
       seen.add(full)
-      const result = inspect(readLocal(full), source, process.env, os.homedir(), { requireProxy })
-      if (automatic && sharedSettingsSources.has(source) && !result.matchedContainer) {
+      const doc = readLocal(full, origin.client === 'Codex')
+      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin })
+      if (shared && !result.matchedContainer) {
         continue
       }
       scan.files++
       if (!result.matchedContainer) scan.coverage.unsupported.push(source)
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source)
       scan.servers += result.servers
+      if (result.inventory) for (const entry of result.inventory) scan.inventory?.push(entry)
       if (result.invalid)
         scan.errors.push({ source, code: 'INVALID_ENTRY', message: 'Some server entries have an invalid shape.' })
       for (const f of result.findings) {
@@ -98,7 +103,7 @@ function main(argv: string[]) {
       }
     } catch (e) {
       if (automatic && ['ENOENT', 'ENOTDIR'].includes(errorCode(e))) continue
-      scan.errors.push(reportError(source, e))
+      scan.errors.push(reportError(source, e, shared))
     }
   }
   const report = finish(scan)

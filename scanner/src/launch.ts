@@ -5,6 +5,7 @@ import type { Environment } from './model'
 export interface Launch {
   name: string
   runner: string
+  version?: string
   floating: boolean
   offset: number
   useEnvProxy?: boolean
@@ -96,6 +97,19 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
 
 const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
 const shellBins = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'cmd', 'powershell', 'pwsh'])
+const launchers = new Set([
+  'npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'node', 'python', 'python3',
+  'uvx', 'uv', 'pipx', 'docker', 'podman', 'deno', 'go',
+])
+
+// A basename may still contain private identifiers. Only report recognized runners.
+export function publicRunner(runner: string) {
+  if (!runner) return null
+  if (pythonBin.test(runner)) return 'python'
+  return launchers.has(runner) || shellBins.has(runner) || runner === 'tsx' || runner === 'ts-node'
+    ? runner : 'custom'
+}
+
 const nodeValueFlags = new Set([
   '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file',
   '--env-file-if-exists', '--conditions', '-C', '--inspect-port', '--title',
@@ -207,27 +221,7 @@ export function launch(command: string, args: string[], start: number): Launch {
   let bin = basename(command)
   if (bin.toLowerCase() === 'cmd' && args[start]?.toLowerCase() === '/c' && args[start + 1]) {
     const nextBin = basename(args[start + 1]).toLowerCase()
-    if (
-      [
-        'npx',
-        'npm',
-        'pnpm',
-        'pnpx',
-        'yarn',
-        'bunx',
-        'bun',
-        'node',
-        'python',
-        'python3',
-        'uvx',
-        'uv',
-        'pipx',
-        'docker',
-        'podman',
-        'deno',
-        'go',
-      ].includes(nextBin)
-    ) {
+    if (launchers.has(nextBin)) {
       bin = basename(args[start + 1])
       start += 2
     }
@@ -256,7 +250,7 @@ export function launch(command: string, args: string[], start: number): Launch {
     const ver = atIdx > 0 ? target.slice(atIdx + 1) : ''
     const localTarget = pkg.startsWith('.') || pkg.startsWith('/') || /^[a-z]:[\\/]/i.test(pkg)
     const floating = Boolean(pkg) && !localTarget && !exact.test(ver)
-    return { name: pkg || 'go', runner, floating, offset: i + 1, scriptIndex: i }
+    return { name: pkg || 'go', runner, version: ver, floating, offset: i + 1, scriptIndex: i }
   }
   if (runner === 'deno' && args[start] === 'run') {
     let i = start + 1
@@ -266,7 +260,7 @@ export function launch(command: string, args: string[], start: number): Launch {
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
-    return { name: parsed.name || 'deno', runner, floating, offset: i + 1, scriptIndex: i }
+    return { name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1, scriptIndex: i }
   }
 
   const uvTool = runner === 'uv' && args[start] === 'tool' && args[start + 1] === 'run'
@@ -323,7 +317,7 @@ export function launch(command: string, args: string[], start: number): Launch {
   }
   const source = specs.length ? specs : args[i] && shellCommand === undefined ? [args[i]] : []
   const parsed = source.map(specOf)
-  const { name = '' } = parsed.find((p) => known.has(p.name)) || parsed[0] || {}
+  const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0]
   const floating = parsed.some((p) => !exact.test(version || p.version))
-  return { name, runner, floating, offset: i + 1, shellCommand }
+  return { name: selected?.name ?? '', runner, version: version || selected?.version, floating, offset: i + 1, shellCommand }
 }

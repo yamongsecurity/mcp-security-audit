@@ -6,14 +6,14 @@
 [![Node.js 18 or newer](https://img.shields.io/badge/Node.js-18%2B-356427)](package.json)
 [![MIT license](https://img.shields.io/badge/license-MIT-365681)](LICENSE)
 
-Our goal is to help developers catch risky Model Context Protocol (MCP) settings before starting a server. The [scanner](scanner/check-mcp-posture.mjs) checks local JSON and JSONC files for exposed credentials, broad permissions and risky launch options.
+Our goal is to help developers catch risky Model Context Protocol (MCP) settings before starting a server. The [scanner](scanner/check-mcp-posture.mjs) checks local JSON, JSONC and Codex TOML files for exposed credentials, broad permissions and risky launch options.
 
 - **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
 - **Redacted reports.** Reports mask secret values and omit private paths, server aliases and URLs.
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
 - **One file, 24 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -67,7 +67,8 @@ node scanner/check-mcp-posture.mjs
 
 | Task | Arguments to append |
 | --- | --- |
-| Inspect one file | `--path ./example.json` |
+| Inspect one file | `--path ./example.json` or `--path ./config.toml` |
+| List every server inspected | `--inventory` |
 | Search a workspace for project settings | `--workspace .` |
 | Review missing proxy settings for selected launchers | `--require-proxy` |
 | Produce a machine-readable report | `--json` |
@@ -75,31 +76,60 @@ node scanner/check-mcp-posture.mjs
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
+### Server inventory
+
+Use `--inventory` to see which servers the scanner inspected, including those with zero findings. Try the [synthetic Codex configuration](tests/fixtures/codex.toml).
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/codex.toml --inventory
+```
+
+```text
+MCP posture | offline configuration review
+1 file, 2 servers | HIGH 0  WARN 0  INFO 0
+Coverage: COMPLETE | Inspected all recognized entries in scope.
+[SERVER] Custom #1 mcp_servers[1] | Codex | scope=unknown | stdio | npx | @modelcontextprotocol/server-filesystem@2.4.3 | enabled=true | findings=0
+[SERVER] Custom #1 mcp_servers[2] | Codex | scope=unknown | http | enabled=false | findings=0
+```
+
+Add `--json` to include an `inventory` array. Without `--inventory`, the report omits this array.
+
+| Field | Interpretation |
+| --- | --- |
+| `location`, `findingCount` | Match the location to the start of a finding's location in this report. Positions can change when you edit a configuration. |
+| `client`, `scope` | Discovery uses file conventions and recognized containers. Scope can be `user`, `project`, `managed` or `unknown`. An explicit `--path` usually leaves scope unknown. The client is `null` for explicit JSON files. |
+| `transport`, `runner` | Local commands use `stdio`. URL entries use `http` or `sse` where identifiable, otherwise `remote`. Mixed endpoints can be `unknown`. Unrecognized commands appear as `custom`. |
+| `package`, `declaredVersion` | The scanner reports recognized package names and simple numeric versions from launch arguments. Private names, free-form tags, image tags and unavailable versions are omitted or `null`. The scanner never looks up installed versions. |
+| `enabled` | Explicit `enabled` or inverted `disabled` boolean. Missing or conflicting settings give `null`. Disabled entries still receive the same checks and can affect the exit code. |
+
 ### Auto-discovered client locations
 
-With no explicit input, the scanner checks known user, managed and current-project locations for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue and Gemini CLI**.
+With no explicit input, the scanner checks known user, managed and current-project locations for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI and Codex**.
 
 <details>
-<summary>Show configuration paths for all 10 clients</summary>
+<summary>Show configuration paths for all 11 clients</summary>
 
 | Client | Discovered paths |
 | --- | --- |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
 | Claude Code | `~/.claude.json` (global and per-project `mcpServers`), `./.mcp.json`, and system `managed-mcp.json` |
 | Cursor | `~/.cursor/mcp.json` and `./.cursor/mcp.json` |
-| VS Code | User `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
+| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` overrides `~/.copilot`), `./.mcp.json`, user `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
-| Cline | `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
+| [Cline](https://github.com/cline/cline/blob/main/docs/mcp/mcp-overview.mdx) | CLI `~/.cline/data/settings/cline_mcp_settings.json` (override with `CLINE_MCP_SETTINGS_PATH`) and extension `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | Roo Code | `Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` |
 | Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
 | Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) |
 | Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
+| [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml` ([`CODEX_HOME`](https://developers.openai.com/codex/config-advanced/) overrides `~/.codex`) and `./.codex/config.toml` |
 
 The scanner uses the platform's application settings directory for paths starting with `Code/`. On Linux, it respects `XDG_CONFIG_HOME` for application settings.
 
 </details>
 
-**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files. Excluded directories and links are outside the workspace search scope.
+**Codex TOML.** The scanner reads top-level `[mcp_servers.<name>]` declarations with a `command` or `url`. Each file is inspected independently. It does not merge layers, infer project trust, resolve credential references, run header helpers or check whether a server is running. A partial declaration without a launch target produces `INVALID_ENTRY`. Discovery skips valid shared settings without an MCP list. Passing such a file directly with `--path` reports `UNSUPPORTED`.
+
+**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` and `.codex/config.toml` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files. Excluded directories and links are outside the workspace search scope.
 
 The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if that directory might be empty. This tells you where discovery stopped. The scanner cannot tell whether the skipped directory contains MCP settings.
 
@@ -120,7 +150,7 @@ node /path/to/check-mcp-posture.mjs --path ./config/zed/settings.json --json
 
 This checks only the file you specify. Repeat `--path` to include other files. During a recursive `--workspace` scan, the scanner skips linked entries.
 
-In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
+In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON`, `INVALID_TOML` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
 
 </details>
 
@@ -153,7 +183,7 @@ Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliase
 | `HIGH` | `DB_PASSWORD` | Universal | Embedded database or broker passwords in connection URIs (`postgres://`, `mysql://`, `mongodb+srv://`, `redis://`, `amqp://`, etc.) or `?password=` query strings in `command`/`args`. |
 | `HIGH` | `ARG_SECRET` | Universal | API keys, tokens, bearer headers, secret assignments, or recognizable credential prefixes (`sk-ant-`, `sk-proj-`, `ghp_`, `github_pat_`, `xoxb-`, `AKIA`, `glpat-`, JWTs) exposed in `argv` (`ps aux` / `/proc/<pid>/cmdline`). |
 | `HIGH` | `INSECURE_REMOTE_URL` | Universal | Non-loopback `http://` or `ws://` remote MCP endpoints (`url`, `serverUrl`, `httpUrl`, or bridge URLs) transmitting prompts, auth headers, and tool outputs in cleartext. |
-| `HIGH` | `REMOTE_SECRET` | Universal | Credentials embedded in remote MCP URLs (userinfo or `?token=` / `?api_key=` params) or hardcoded literal tokens in `headers` instead of `${ENV_VAR}` references. |
+| `HIGH` | `REMOTE_SECRET` | Universal | Credentials embedded in remote MCP URLs (userinfo or `?token=` / `?api_key=` params) or literal credentials in `headers`, Codex `http_headers` or Codex `oauth.client_secret`. |
 | `HIGH` | `FILESYSTEM_SCOPE` | Universal | Root (`/` or `C:\`), full home directory (`~`, `$HOME`, `%USERPROFILE%`), or credential stores (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gcloud`, `~/.azure`, `/etc`, `docker.sock`) passed to any server's `args` or scope `env` vars. |
 | `HIGH` | `DOCKER_PRIVILEGED` | Universal | `docker run` / `podman run` MCP containers using `--privileged`, `--pid=host`, `--cap-add=ALL` / `SYS_ADMIN`, or bind-mounting `docker.sock`, host root, home, or credential directories. |
 | `HIGH` | `REMOTE_CODE_PIPE` | Universal | Shell commands piping remote downloads directly into an interpreter (`curl ... \| sh`, `wget ... \| bash`, `iwr ... \| iex`). |
@@ -202,10 +232,10 @@ The example inspects six servers. Its coverage section looks like this.
 | --- | --- |
 | `COMPLETE` | At least one server inspected, with no reported gaps in the selected scope. |
 | `NO_SERVERS` | Recognized MCP lists were empty. |
-| `NO_INPUTS` | Discovery found no applicable inputs. Shared editor settings without MCP entries are ignored during automatic discovery. |
-| `UNSUPPORTED` | Parsed JSON objects contained no recognized MCP lists. For example, try `--path package.json`. |
+| `NO_INPUTS` | Discovery found no applicable inputs. Discovery ignores shared settings without MCP entries. |
+| `UNSUPPORTED` | Parsed configurations contained no recognized MCP lists. For example, try `--path package.json`. |
 | `PARTIAL` | A workspace limit omitted a subtree, or some recognized inputs were usable alongside unsupported or failed inputs. Review retained findings. |
-| `ERROR` | Input errors prevented inspection of any valid list. A missing explicit file or malformed JSON produces this status when scanned alone. |
+| `ERROR` | Input errors prevented inspection of any valid list. A missing explicit file or malformed JSON or TOML produces this status when scanned alone. |
 
 `coverage.empty` and `coverage.unsupported` contain file labels. `coverage.limits` lists workspace labels and `DEPTH_LIMIT` or `DIRECTORY_LIMIT` codes. Workspace and file numbers start at 1. Files with the same resolved path are counted once. See `errors` for invalid entries and read failures. Invalid CLI arguments produce a usage error before scanning.
 
@@ -216,7 +246,7 @@ The example inspects six servers. Its coverage section looks like this.
 | `2` | Usage or input error | Resolve the error first. It takes precedence over findings from readable files. |
 
 > [!IMPORTANT]
-> **Empty or incomplete scans can exit with code 0.** Unrecognized JSON objects and workspace limits alone do not change the exit code.
+> **Empty or incomplete scans can exit with code 0.** Unrecognized configurations and workspace limits alone do not change the exit code.
 
 ## Container measurements
 
@@ -287,7 +317,7 @@ npm run build
 npm test
 ```
 
-The build type-checks the sources and bundles them into one ES module. CI checks that the committed file matches the build. Only contributors rebuilding the scanner need the development packages. You can still copy the script and run it offline with Node.js 18+ alone.
+The build type-checks the sources and bundles them into one ES module. The script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) and its BSD-3-Clause notice. CI checks that the committed file matches the build. Only contributors rebuilding the scanner need the development packages. You can still copy the script and run it offline with Node.js 18+ alone.
 
 [Changelog](CHANGELOG.md) · [Pull request template](.github/pull_request_template.md)
 

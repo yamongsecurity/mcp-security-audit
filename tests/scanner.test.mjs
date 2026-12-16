@@ -10,6 +10,7 @@ import { inspect, locations, parseConfig } from '../scanner/check-mcp-posture.mj
 const file = (s) => fileURLToPath(new URL(s, import.meta.url))
 const cli = file('../scanner/check-mcp-posture.mjs')
 const fixture = (name) => file('./fixtures/' + name + '.json')
+const codex = file('./fixtures/codex.toml')
 const rules = (command, args = [], env = {}, host = {}, home = '', options = {}) =>
   inspect({ mcpServers: { test: { command, args, env } } }, 'Test', host, home, options).findings.map(
     (x) => x.rule,
@@ -31,7 +32,7 @@ function execute(args, cwd = path.dirname(cli), env = {}, entry = cli) {
   return p
 }
 
-test('macOS user, system and project locations cover 10 MCP clients', () => {
+test('macOS user, system and project locations cover 11 MCP clients', () => {
   const paths = locations('darwin', '/profiles/demo', '/work').map((x) => x[1])
   assert.deepEqual(paths, [
     '/profiles/demo/Library/Application Support/Claude/claude_desktop_config.json',
@@ -51,6 +52,10 @@ test('macOS user, system and project locations cover 10 MCP clients', () => {
     '/profiles/demo/.continue/config.json',
     '/profiles/demo/.gemini/settings.json',
     '/work/.gemini/settings.json',
+    '/profiles/demo/.codex/config.toml',
+    '/work/.codex/config.toml',
+    '/profiles/demo/.copilot/mcp-config.json',
+    '/profiles/demo/.cline/data/settings/cline_mcp_settings.json',
   ])
 })
 test('Windows paths use roaming AppData and the configured Program Files directory', () => {
@@ -65,6 +70,8 @@ test('Windows paths use roaming AppData and the configured Program Files directo
   assert.equal(paths[7], 'D:\\work\\.vscode\\mcp.json')
   assert.equal(paths[8], 'D:\\Roaming\\Code\\User\\mcp.json')
   assert.equal(paths[13], 'D:\\Roaming\\Zed\\settings.json')
+  assert.equal(paths[17], 'C:\\Users\\Test\\.codex\\config.toml')
+  assert.equal(paths[18], 'D:\\work\\.codex\\config.toml')
   assert.ok(locations('win32', 'C:\\Users\\Test', 'D:\\work')[0][1].includes('AppData\\Roaming'))
 })
 test('Linux paths include Claude Desktop, XDG Zed settings and managed policy', () => {
@@ -72,6 +79,12 @@ test('Linux paths include Claude Desktop, XDG Zed settings and managed policy', 
   assert.equal(paths[0], '/profiles/demo/.config/Claude/claude_desktop_config.json')
   assert.equal(paths[5], '/etc/claude-code/managed-mcp.json')
   assert.equal(paths[13], '/profiles/demo/.config/zed/settings.json')
+  const overrides = new Map(locations('linux', '/profiles/demo', '/work', {
+    CODEX_HOME: '/local/codex', COPILOT_HOME: '/local/copilot', CLINE_MCP_SETTINGS_PATH: '/local/cline.json',
+  }))
+  assert.equal(overrides.get('Codex user'), '/local/codex/config.toml')
+  assert.equal(overrides.get('VS Code Copilot'), '/local/copilot/mcp-config.json')
+  assert.equal(overrides.get('Cline CLI'), '/local/cline.json')
 })
 test('default discovery reads project and user files without launching commands or counting non-MCP editor settings', (t) => {
   const dir = temp(t)
@@ -139,13 +152,18 @@ test('linked CLI and linked parent run the same inspection as the original file'
 })
 test('mixed config hides project paths and aliases in text and JSON', () => {
   for (const opts of [[], ['--json']]) {
-    const p = execute(['--path', fixture('mixed'), ...opts])
+    const p = execute(['--path', fixture('mixed'), '--inventory', ...opts])
     assert.equal(p.status, 1)
     assert.match(p.stdout, /projects\[1\]\.mcpServers\[1\]/)
     assert.match(p.stdout, /ARG_SECRET/)
     assert.match(p.stdout, /<redacted>/)
     if (opts.length) {
-      const info = JSON.parse(p.stdout).findings.find((x) => x.rule === 'ENV_CREDENTIALS')
+      const { inventory, findings } = JSON.parse(p.stdout)
+      assert.equal(inventory[0].scope, 'project')
+      assert.equal(inventory[0].runner, 'npx')
+      assert.equal(inventory[0].declaredVersion, null)
+      assert.equal(inventory[0].findingCount, findings.filter(f => f.location.startsWith(inventory[0].location)).length)
+      const info = findings.find((x) => x.rule === 'ENV_CREDENTIALS')
       assert.equal(info.count, 2)
       assert.equal(info.literalCount, 1)
     }
@@ -154,7 +172,150 @@ test('mixed config hides project paths and aliases in text and JSON', () => {
 test('pinned hardened fixture has zero findings', () => {
   const p = execute(['--path', fixture('hardened'), '--json'])
   assert.equal(p.status, 0)
-  assert.deepEqual(JSON.parse(p.stdout).findings, [])
+  const baseline = JSON.parse(p.stdout)
+  assert.deepEqual(baseline.findings, [])
+  assert.ok(!Object.hasOwn(baseline, 'inventory'))
+  const { inventory, ...report } = JSON.parse(execute(['--path', fixture('hardened'), '--inventory', '--json']).stdout)
+  assert.deepEqual(report, baseline)
+  assert.equal(inventory.length, baseline.servers)
+  assert.ok(inventory.every(entry => entry.findingCount === 0 && entry.enabled === null && entry.client === null))
+  assert.deepEqual(inventory.map(entry => entry.declaredVersion),
+    ['0.18.3', '2.4.3', '2.2.3', '2026.12.11', '2026.12.11', '4.8.0'])
+})
+test('inventory hides unknown names, paths and free-form labels and keeps declarations separate', (t) => {
+  const config = path.join(temp(t), 'DEMO_FILE_PRIVATE.json')
+  fs.writeFileSync(config, JSON.stringify({
+    managedMcpServers: {
+      DEMO_NAME_PRIVATE: { command: '/opt/DEMO_BIN_PRIVATE', disabled: true },
+      hidden: { command: 'npx', args: ['DEMO_PACKAGE_PRIVATE@1.0.0'], enabled: true, disabled: true },
+      label: { command: 'npx', args: ['--package=@playwright/mcp@1.0.0-DEMO_TAG_PRIVATE', 'playwright'] },
+      wrapped: { command: 'env', args: ['npx', '--package=unrelated@3.2.1', '-p', '@playwright/mcp@1.0.0'] },
+      remote: { type: 'DEMO_TYPE_PRIVATE', url: 'https://DEMO_URL_PRIVATE.invalid' },
+    },
+    mcp: { servers: { x: { command: 'python3.12' } } },
+    'mcp.servers': { y: { command: 'node' } },
+  }))
+  const p = execute(['--path', config, '--inventory', '--json'])
+  assert.equal(p.status, 0)
+  const { inventory } = JSON.parse(p.stdout)
+  assert.equal(new Set(inventory.map(entry => entry.location)).size, 7)
+  assert.deepEqual(inventory[0], {
+    location: 'Custom #1 managedMcpServers[1]', scope: 'managed', client: null, transport: 'stdio',
+    runner: 'custom', package: null, declaredVersion: null, enabled: false, findingCount: 0,
+  })
+  assert.equal(inventory[1].enabled, null)
+  assert.equal(inventory[1].package, null)
+  assert.equal(inventory[1].declaredVersion, null)
+  assert.equal(inventory[2].declaredVersion, null)
+  assert.equal(inventory[3].declaredVersion, '1.0.0')
+  assert.equal(inventory[3].package, '@playwright/mcp')
+  assert.equal(inventory[4].transport, 'remote')
+  assert.equal(inventory[5].runner, 'python')
+  assert.match(execute(['--path', config, '--inventory']).stdout, /\[SERVER\] Custom #1 managedMcpServers\[1\]/)
+})
+test('Codex TOML inventory includes disabled and finding-free servers without resolving variables', () => {
+  const args = ['--path', codex, '--inventory']
+  const p = execute([...args, '--json'], undefined, { EXAMPLE_BEARER: 'DEMO_VALUE_PRIVATE' })
+  assert.equal(p.status, 0)
+  const report = JSON.parse(p.stdout)
+  assert.equal(report.coverage.status, 'COMPLETE')
+  assert.deepEqual(report.findings, [])
+  assert.deepEqual(report.inventory, [
+    { location: 'Custom #1 mcp_servers[1]', client: 'Codex', scope: 'unknown', enabled: true,
+      transport: 'stdio', runner: 'npx', package: '@modelcontextprotocol/server-filesystem',
+      declaredVersion: '2.4.3', findingCount: 0 },
+    { location: 'Custom #1 mcp_servers[2]', client: 'Codex', scope: 'unknown', enabled: false,
+      transport: 'http', runner: null, package: null, declaredVersion: null, findingCount: 0 },
+  ])
+  const text = execute(args).stdout
+  assert.match(text, /\[SERVER\] Custom #1 mcp_servers\[2\].*http.*enabled=false.*findings=0/)
+  assert.doesNotMatch(text + p.stdout, /EXAMPLE_|example\.invalid|example\.files|documents/)
+})
+test('Codex static credentials and disabled launches are checked without running commands or exposing values', (t) => {
+  const dir = temp(t)
+  const config = path.join(dir, 'DEMO_CONFIG_PRIVATE.toml')
+  const before = [
+    '[mcp_servers.DEMO_ALIAS_PRIVATE]',
+    'command = "node"',
+    'args = ["-e", "require(\'fs\').writeFileSync(\'ran\', \'x\')"]',
+    'env = { SERVICE_TOKEN = "DEMO_ENV_PRIVATE" }',
+    'enabled = false',
+    '[mcp_servers.remote]',
+    'url = "http://DEMO_URL_PRIVATE.invalid/mcp"',
+    'http_headers = { Authorization = "Bearer DEMO_HEADER_PRIVATE" }',
+    'oauth.client_id = "DEMO_ID_PRIVATE"',
+    'oauth.client_secret = "DEMO_SECRET_PRIVATE"',
+    '[servers.unrelated]',
+    'command = "DEMO_COMMAND_PRIVATE"',
+  ].join('\n')
+  fs.writeFileSync(config, before)
+  const p = execute(['--path', config, '--inventory', '--json'], dir)
+  assert.equal(p.status, 1)
+  const r = JSON.parse(p.stdout)
+  assert.equal(r.servers, 2)
+  assert.deepEqual(r.inventory.map(entry => entry.findingCount), [2, 3])
+  assert.deepEqual(r.findings.filter(f => f.rule === 'REMOTE_SECRET').map(f => f.location).sort(),
+    ['Custom #1 mcp_servers[2].http_headers', 'Custom #1 mcp_servers[2].oauth.client_secret'])
+  assert.deepEqual(r.counts, { HIGH: 3, WARN: 1, INFO: 1 })
+  assert.equal(execute(['--path', config], dir).status, 1)
+  assert.equal(fs.existsSync(path.join(dir, 'ran')), false)
+  assert.equal(fs.readFileSync(config, 'utf8'), before)
+})
+test('Codex discovery separates files by scope, skips shared non-MCP settings and deduplicates paths', (t) => {
+  const dir = temp(t)
+  const home = temp(t)
+  const user = path.join(home, 'DEMO_HOME_PRIVATE')
+  const project = path.join(dir, '.codex')
+  fs.mkdirSync(user)
+  fs.mkdirSync(project)
+  const env = { HOME: home, USERPROFILE: home, CODEX_HOME: user }
+  fs.writeFileSync(path.join(user, 'config.toml'), '[mcp_servers.docs]\ncommand = "python"')
+  const config = path.join(project, 'config.toml')
+  fs.copyFileSync(codex, config)
+  const read = (...args) => JSON.parse(execute([...args, '--inventory', '--json'], dir, env).stdout)
+  const combined = read()
+  assert.equal(combined.files, 2)
+  assert.deepEqual(combined.inventory.map(entry => entry.scope), ['user', 'project', 'project'])
+  const workspace = read('--workspace', dir, '--workspace', dir)
+  assert.equal(workspace.servers, 2)
+  assert.equal(workspace.inventory[0].location, 'Workspace #1 file #1 mcp_servers[1]')
+  assert.equal(workspace.inventory[0].scope, 'project')
+  assert.equal(read('--path', config, '--workspace', dir).files, 1)
+  fs.writeFileSync(config, '[servers.unrelated]\ncommand = "DEMO_COMMAND_PRIVATE"')
+  assert.equal(read().files, 1)
+  assert.equal(read('--workspace', dir).coverage.status, 'NO_INPUTS')
+  assert.equal(read('--path', config).coverage.status, 'UNSUPPORTED')
+  fs.writeFileSync(config, '[mcp_servers]')
+  assert.equal(read('--workspace', dir).coverage.status, 'NO_SERVERS')
+})
+test('TOML errors are redacted and valid siblings survive malformed Codex entries', (t) => {
+  const dir = temp(t)
+  const config = path.join(dir, 'DEMO_PATH_PRIVATE.toml')
+  const read = (content) => {
+    fs.writeFileSync(config, content)
+    const p = execute(['--path', config, '--inventory', '--json'], dir)
+    assert.equal(p.status, 2)
+    return JSON.parse(p.stdout)
+  }
+  for (const invalid of ['[mcp_servers.DEMO_KEY_PRIVATE', 'bad = ' + '['.repeat(80) + ']'.repeat(80)]) {
+    const failed = read(invalid)
+    assert.equal(failed.errors[0].code, 'INVALID_TOML')
+    assert.equal(failed.coverage.status, 'ERROR')
+    assert.deepEqual(failed.inventory, [])
+  }
+  assert.equal(read('mcp_servers = 2026-01-01').errors[0].code, 'INVALID_ENTRY')
+  for (const invalid of [
+    'enabled = false', 'command = "node"\nurl = "https://example.invalid"',
+    'command = "node"\nargs = [1]', 'command = "node"\nenabled = "false"',
+    'url = "https://example.invalid"\nhttp_headers = { Authorization = 1 }',
+    'command = "node"\nenv_vars = [{ name = 42 }]',
+  ]) {
+    const r = read('[mcp_servers.DEMO_ALIAS_PRIVATE]\n' + invalid + '\n[mcp_servers.good]\ncommand = "node"')
+    assert.equal(r.errors[0].code, 'INVALID_ENTRY')
+    assert.equal(r.coverage.status, 'PARTIAL')
+    assert.equal(r.inventory.length, 1)
+    assert.equal(r.inventory[0].location, 'Custom #1 mcp_servers[2]')
+  }
 })
 test('coverage distinguishes empty, unsupported and failed inputs independently of severity', (t) => {
   const root = temp(t)
@@ -604,6 +765,7 @@ test('VS Code settings.json, Zed context_servers, Continue config and --workspac
   const zedDoc = {
     context_servers: {
       zedServer: {
+        enabled: false,
         command: {
           path: 'npx',
           args: ['@stripe/mcp@0.3.4'],
@@ -633,6 +795,10 @@ test('VS Code settings.json, Zed context_servers, Continue config and --workspac
     inspect(continueDoc, 'Continue').findings.map((f) => f.rule),
     ['INSECURE_REMOTE_URL'],
   )
+
+  const { inventory } = inspect({ ...zedDoc, ...continueDoc }, 'Test', {}, '', { inventory: true })
+  assert.deepEqual(inventory.map(({ enabled, transport, runner }) => [enabled, transport, runner]),
+    [[false, 'stdio', 'npx'], [null, 'sse', null]])
 
   const root = temp(t)
   fs.mkdirSync(path.join(root, 'apps', 'alpha', '.cursor'), { recursive: true })
@@ -783,6 +949,9 @@ test('required proxy checks distinguish missing variables from a missing opt-in'
 
 test('local inputs reject UNC paths and symlinked config directories', (t) => {
   assert.equal(execute(['--path', '//host.invalid/share/config.json']).status, 2)
+  const unsafe = execute(['--json'], temp(t), { CODEX_HOME: '//host.invalid/share' })
+  assert.equal(unsafe.status, 2)
+  assert.equal(JSON.parse(unsafe.stdout).errors[0].code, 'UNSAFE_PATH')
   if (process.platform === 'win32') return
   const root = temp(t)
   const other = temp(t)

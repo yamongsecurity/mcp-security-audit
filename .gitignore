@@ -8,6 +8,7 @@ audit/tools/*
 .DS_Store
 .mcp.json
 .claude.json
+.codex/config.toml
 .cursor/
 .vscode/
 
