@@ -1,0 +1,19 @@
+# Synthetic declarations. No installation or network access is needed.
+[mcp_servers."example.files"]
+command = "npx"
+args = [
+  "-y", "@modelcontextprotocol/server-filesystem@2.4.3",
+  "./documents",
+]
+enabled = true
+env_vars = ["EXAMPLE_TOKEN", { name = "EXAMPLE_KEY", source = "local" }]
+
+[mcp_servers.docs]
+url = "https://example.invalid/mcp"
+bearer_token_env_var = "EXAMPLE_BEARER"
+env_http_headers = { "X-Workspace" = "EXAMPLE_WORKSPACE" }
+enabled_tools = ["read"]
+enabled = false
+
+[mcp_servers.docs.http_headers]
+Accept = "application/json"

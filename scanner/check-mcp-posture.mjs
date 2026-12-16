@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no runtime packages.
+// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no packages to install.
 
 // scanner/src/cli.ts
 import fs2 from "node:fs";
@@ -9,17 +9,769 @@ import { pathToFileURL } from "node:url";
 // scanner/src/inputs.ts
 import fs from "node:fs";
 import path from "node:path";
+
+// node_modules/smol-toml/dist/error.js
+function getLineColFromPtr(string, ptr) {
+  let lines = string.slice(0, ptr).split(/\r?\n/);
+  return [lines.length, lines.pop().length + 1];
+}
+function makeCodeBlock(string, line, column) {
+  let lines = string.split(/\r?\n/);
+  let codeblock = "";
+  let numberLen = (Math.log10(line + 1) | 0) + 1;
+  for (let i = line - 1; i <= line + 1; i++) {
+    let l = lines[i - 1];
+    if (!l)
+      continue;
+    codeblock += i.toString().padEnd(numberLen, " ");
+    codeblock += ":  ";
+    codeblock += l;
+    codeblock += "\n";
+    if (i === line) {
+      codeblock += " ".repeat(numberLen + column + 2);
+      codeblock += "^\n";
+    }
+  }
+  return codeblock;
+}
+var TomlError = class _TomlError extends Error {
+  line;
+  column;
+  codeblock;
+  constructor(message, options) {
+    const [line, column] = getLineColFromPtr(options.toml, options.ptr);
+    const codeblock = makeCodeBlock(options.toml, line, column);
+    super(`Invalid TOML document: ${message}
+
+${codeblock}`, options);
+    this.line = line;
+    this.column = column;
+    this.codeblock = codeblock;
+  }
+  /** @internal */
+  static x(message, ctx, ptr) {
+    throw new _TomlError(message, { toml: ctx.s, ptr: ptr ?? ctx.p });
+  }
+};
+
+// node_modules/smol-toml/dist/primitive.js
+function parseString(ctx) {
+  let startPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p++);
+  let first = c;
+  let isLiteral = c === 39;
+  let isMultiline = c === ctx.s.charCodeAt(ctx.p) && c === ctx.s.charCodeAt(ctx.p + 1);
+  if (isMultiline) {
+    if ((c = ctx.s.charCodeAt(ctx.p += 2)) === 10)
+      ctx.p++;
+    else if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)
+      ctx.p += 2;
+  }
+  let parsed = "";
+  let sliceStart = ctx.p;
+  let state = 0;
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    c = ctx.s.charCodeAt(ctx.p);
+    if (isMultiline && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)) {
+      state = state && 3;
+    } else if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in strings", ctx);
+    } else if ((!state || state === 3) && c === first && (!isMultiline || ctx.s.charCodeAt(ctx.p + 1) === first && ctx.s.charCodeAt(ctx.p + 2) === first)) {
+      if (isMultiline) {
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+      }
+      if (!state) {
+        let s = ctx.s.slice(sliceStart, ctx.p);
+        parsed = parsed ? parsed + s : s;
+      }
+      ctx.p += isMultiline ? 3 : 1;
+      return parsed;
+    } else if (!state) {
+      if (!isLiteral && c === 92) {
+        parsed += ctx.s.slice(sliceStart, sliceStart = ctx.p);
+        state = 1;
+      }
+    } else if (state === 1) {
+      if (c === 120 || c === 117 || c === 85) {
+        let errPtr = ctx.p++ - 1;
+        let value = 0;
+        let len = c === 120 ? 2 : c === 117 ? 4 : 8;
+        for (let j = 0; j < len; j++, ctx.p++) {
+          let hex = ctx.s.charCodeAt(ctx.p);
+          let digit = (
+            /* 0-9 */
+            hex >= 48 && hex <= 57 ? hex - 48 : (
+              /* A-F */
+              hex >= 65 && hex <= 70 ? hex - 65 + 10 : (
+                /* a-f */
+                hex >= 97 && hex <= 102 ? hex - 97 + 10 : -1
+              )
+            )
+          );
+          if (digit < 0)
+            TomlError.x("invalid non-hex character in unicode escape", ctx);
+          value = value << 4 | digit;
+        }
+        if (value < 0 || value > 1114111 || value >= 55296 && value <= 57343) {
+          TomlError.x("invalid unicode escape", ctx, errPtr);
+        }
+        parsed += String.fromCodePoint(value);
+        sliceStart = ctx.p--;
+        state = 0;
+      } else if (isMultiline && (c === 32 || c === 9)) {
+        state = 2;
+      } else {
+        if (c === 98)
+          parsed += "\b";
+        else if (c === 116)
+          parsed += "	";
+        else if (c === 110)
+          parsed += "\n";
+        else if (c === 102)
+          parsed += "\f";
+        else if (c === 114)
+          parsed += "\r";
+        else if (c === 101)
+          parsed += "\x1B";
+        else if (c === 34)
+          parsed += '"';
+        else if (c === 92)
+          parsed += "\\";
+        else
+          TomlError.x("unrecognised escape sequence", ctx);
+        sliceStart = ctx.p + 1;
+        state = 0;
+      }
+    } else if (c !== 32 && c !== 9) {
+      if (state === 2)
+        TomlError.x("invalid escape: only line-ending whitespace may be escaped", ctx, sliceStart);
+      state = !isLiteral && c === 92 ? 1 : 0;
+      sliceStart = ctx.p;
+    }
+  }
+  TomlError.x("unfinished string", ctx, startPtr);
+}
+
+// node_modules/smol-toml/dist/date.js
+var DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})?[Tt ]?(?:(\d{2}):\d{2}(?::\d{2}(?:\.\d+)?)?)?(Z|z|[-+]\d{2}:\d{2})?$/i;
+var TomlDate = class _TomlDate extends Date {
+  #hasDate = false;
+  #hasTime = false;
+  #offset = null;
+  constructor(date, fasttype, unsafeDelim) {
+    let hasDate = true;
+    let hasTime = true;
+    let offset = "Z";
+    let c;
+    if (typeof date === "string") {
+      if (fasttype)
+        prep: {
+          if (fasttype < 3) {
+            if (+date.slice(11, 13) > 23) {
+              date = "";
+              break prep;
+            }
+            if (fasttype === 2) {
+              offset = null;
+              date += "Z";
+            } else if ((c = date.charCodeAt(date.length - 1)) !== 90 && c !== 122) {
+              offset = date.slice(date.length - 6);
+            }
+            if (unsafeDelim)
+              date = date.slice(0, 10) + "T" + date.slice(11);
+          } else if (fasttype === 4) {
+            date = +date.slice(0, 2) > 23 ? "" : `0000-01-01T${date}Z`;
+          }
+          hasDate = fasttype !== 4;
+          hasTime = fasttype !== 3;
+        }
+      else {
+        let match = date.match(DATE_TIME_RE);
+        if (match) {
+          if (!match[1]) {
+            hasDate = false;
+            date = `0000-01-01T${date}`;
+          }
+          hasTime = !!match[2];
+          hasTime && date[10] === " " && (date = date.replace(" ", "T"));
+          if (match[2] && +match[2] > 23) {
+            date = "";
+          } else {
+            offset = match[3] || null;
+            if (!offset && hasTime)
+              date += "Z";
+          }
+        } else {
+          date = "";
+        }
+      }
+    }
+    super(date);
+    if (!isNaN(this.getTime())) {
+      this.#hasDate = hasDate;
+      this.#hasTime = hasTime;
+      this.#offset = offset;
+    }
+  }
+  isDateTime() {
+    return this.#hasDate && this.#hasTime;
+  }
+  isLocal() {
+    return !this.#hasDate || !this.#hasTime || !this.#offset;
+  }
+  isDate() {
+    return this.#hasDate && !this.#hasTime;
+  }
+  isTime() {
+    return this.#hasTime && !this.#hasDate;
+  }
+  isValid() {
+    return this.#hasDate || this.#hasTime;
+  }
+  toISOString() {
+    let iso = super.toISOString();
+    if (this.isDate())
+      return iso.slice(0, 10);
+    if (this.isTime())
+      return iso.slice(11, 23);
+    if (this.#offset === null)
+      return iso.slice(0, -1);
+    if (this.#offset === "Z" || this.#offset === "z")
+      return iso;
+    let offset = +this.#offset.slice(1, 3) * 60 + +this.#offset.slice(4, 6);
+    offset = this.#offset[0] === "-" ? offset : -offset;
+    let offsetDate = new Date(this.getTime() - offset * 6e4);
+    return offsetDate.toISOString().slice(0, -1) + this.#offset;
+  }
+  static wrapAsOffsetDateTime(jsDate, offset = "Z") {
+    let date = new _TomlDate(jsDate);
+    date.#offset = offset;
+    return date;
+  }
+  static wrapAsLocalDateTime(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#offset = null;
+    return date;
+  }
+  static wrapAsLocalDate(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#hasTime = false;
+    date.#offset = null;
+    return date;
+  }
+  static wrapAsLocalTime(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#hasDate = false;
+    date.#offset = null;
+    return date;
+  }
+};
+
+// node_modules/smol-toml/dist/extract.js
+function isDigit(char, base = 10) {
+  return base === 16 ? char > 47 && char < 58 || char > 64 && char < 71 || char > 96 && char < 103 : char > 47 && char < 48 + base;
+}
+function isEndOfValue(char, delim) {
+  return char === 32 || char === 9 || char === 10 || char === 13 || // Structure end or next value delimiter
+  delim && (char === delim || char === 44) || // Comment
+  char === 35;
+}
+function extractValue(ctx, end) {
+  let errPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p);
+  if (c === 91 || c === 123) {
+    ctx.d-- || TomlError.x("document contains excessively nested structures. aborting.", ctx);
+    let value = c === 91 ? parseArray(ctx) : parseInlineTable(ctx);
+    ctx.d++;
+    return value;
+  }
+  if (c === 34 || c === 39) {
+    return parseString(ctx);
+  }
+  if (c === 116) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 114 || ctx.s.charCodeAt(++ctx.p) !== 117 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, true;
+  }
+  if (c === 102) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 108 || ctx.s.charCodeAt(++ctx.p) !== 115 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, false;
+  }
+  if (c === 43 || c === 45) {
+    return parseNumber(ctx, ctx.p, ctx.s.charCodeAt(++ctx.p), 44 - c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 4) === 45 && ctx.s.charCodeAt(ctx.p + 7) === 45) {
+    return parseDate(ctx, c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 2) === 58) {
+    return parseTime(ctx, c, end);
+  }
+  return parseNumber(ctx, ctx.p, c, 0, end);
+}
+function parseNumber(ctx, startPtr, startChr, sign, endChr) {
+  let c = startChr;
+  let state = 0;
+  let hasUnderscores = false;
+  if (c === 105) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 110 || ctx.s.charCodeAt(++ctx.p) !== 102)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, (sign || 1) / 0;
+  }
+  if (c === 110) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 110)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, NaN;
+  }
+  if (c === 48) {
+    if (++ctx.p >= ctx.s.length || isEndOfValue(c = ctx.s.charCodeAt(ctx.p), endChr))
+      return ctx.bi === true ? 0n : 0;
+    if (!sign) {
+      if (c === 120)
+        return parseIntegerBaseN(ctx, startPtr, 16, endChr);
+      else if (c === 98)
+        return parseIntegerBaseN(ctx, startPtr, 2, endChr);
+      else if (c === 111)
+        return parseIntegerBaseN(ctx, startPtr, 8, endChr);
+    }
+    if (c === 46)
+      state = 2;
+    else if (c === 101 || c === 69)
+      state = 4;
+    else
+      TomlError.x("illegal leading zero", ctx, startPtr);
+  } else if (!isDigit(c))
+    TomlError.x("invalid value", ctx, startPtr);
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (!state)
+      state = 1;
+    if (c === 95) {
+      if (!(state & 1))
+        TomlError.x("illegal underscore", ctx);
+      state += 11;
+      hasUnderscores = true;
+    } else if (state === 1 && c === 46)
+      state = 2;
+    else if ((state === 1 || state === 3) && (c === 101 || c === 69))
+      state = 4;
+    else if (state === 4 && (c === 43 || c === 45)) {
+      state = 6;
+    } else if (!isDigit(c))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (state > 9)
+      state -= 11;
+    else if (!(state & 1))
+      state++;
+  }
+  if (!state) {
+    let val = (startChr - 48) * (sign || 1);
+    return ctx.bi === true ? BigInt(val) : val;
+  }
+  if (!(state & 1))
+    TomlError.x("unfinished numeric value", ctx, startPtr);
+  let str = ctx.s.slice(startPtr, ctx.p);
+  if (hasUnderscores)
+    str = str.replaceAll("_", "");
+  return state > 1 ? parseFloat(str) : parseInteger(ctx, str, 10, startPtr);
+}
+function parseIntegerBaseN(ctx, startPtr, base, endChr) {
+  let c, underscore = 1;
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (c === 95) {
+      if (underscore & 1)
+        TomlError.x("illegal underscore", ctx);
+      underscore = 3;
+    } else if (!isDigit(c, base))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (underscore & 1)
+      underscore--;
+  }
+  if (underscore & 1)
+    TomlError.x("unfinished numeric value", ctx);
+  let str = ctx.s.slice(startPtr + 2, ctx.p);
+  if (underscore)
+    str = str.replaceAll("_", "");
+  return parseInteger(ctx, str, base, startPtr);
+}
+function parseInteger(ctx, str, base, startPtr) {
+  if (ctx.bi !== true)
+    int: {
+      let val = parseInt(str, base);
+      if (!Number.isSafeInteger(val)) {
+        if (ctx.bi)
+          break int;
+        TomlError.x("integer value cannot be represented losslessly", ctx, startPtr);
+      }
+      return val;
+    }
+  return base === 10 ? BigInt(str) : BigInt((base === 2 ? "0b" : base === 8 ? "0o" : "0x") + str);
+}
+function parseDate(ctx, c, endChr) {
+  let startPtr = ctx.p++, unsafeSeparator;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++))) {
+    return parseNumber(ctx, ctx.p = startPtr, c, 0, endChr);
+  }
+  ctx.p += 5;
+  if (!isDigit(ctx.s.charCodeAt(ctx.p++)))
+    TomlError.x("invalid date-time: date part is malformed", ctx, startPtr);
+  if (ctx.p >= ctx.s.length || ((c = ctx.s.charCodeAt(ctx.p)) !== 32 || (unsafeSeparator = true, !isDigit(ctx.s.charCodeAt(ctx.p + 1)))) && c !== 84 && c !== 116) {
+    let t2 = ctx.s.slice(startPtr, ctx.p);
+    return readDate(ctx, t2, 3, false, startPtr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 3) !== 58)
+    TomlError.x("invalid date-time: time part is malformed", ctx, startPtr);
+  if (ctx.s.charCodeAt(ctx.p += 3) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  if (c = ctx.s.charCodeAt(ctx.p)) {
+    if (c === 90 || c === 122) {
+      let t2 = ctx.s.slice(startPtr, ++ctx.p);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, "[+00:00]");
+    }
+    if (c === 43 || c === 45) {
+      let t2 = ctx.s.slice(startPtr, ctx.p += 6);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, !ctx.ld && "[" + ctx.s.slice(ctx.p - 6, ctx.p) + "]");
+    }
+  }
+  let t = ctx.s.slice(startPtr, ctx.p);
+  return readDate(ctx, t, 2, unsafeSeparator, startPtr);
+}
+function parseTime(ctx, c, endChr) {
+  let start = ctx.p;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(++ctx.p))) {
+    return parseNumber(ctx, --ctx.p, c, 0, endChr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 4) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  let t = ctx.s.slice(start, ctx.p);
+  return readDate(ctx, t, 4, false, start);
+}
+function readDate(ctx, str, type, unsafeDelim, errPtr, temporalSuffix) {
+  if (ctx.ld) {
+    let date = new TomlDate(str, type, unsafeDelim);
+    if (!date.isValid())
+      TomlError.x("invalid date", ctx, errPtr);
+    return date;
+  }
+  try {
+    if (temporalSuffix)
+      str += temporalSuffix;
+    switch (type) {
+      case 1:
+        return Temporal.ZonedDateTime.from(str);
+      case 2:
+        return Temporal.PlainDateTime.from(str);
+      case 3:
+        return Temporal.PlainDate.from(str);
+      case 4:
+        return Temporal.PlainTime.from(str);
+    }
+  } catch (e) {
+    TomlError.x(e instanceof Error ? e.message : "" + e, ctx, errPtr);
+  }
+}
+
+// node_modules/smol-toml/dist/util.js
+function skipComment(ctx) {
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    let c = ctx.s.charCodeAt(ctx.p);
+    if (c === 10)
+      break;
+    if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10) {
+      ctx.p++;
+      break;
+    }
+    if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in comments", ctx);
+    }
+  }
+}
+function skipVoid(ctx, banNewLines, banComments) {
+  let c;
+  while (ctx.p < ctx.s.length) {
+    while (ctx.p < ctx.s.length && ((c = ctx.s.charCodeAt(ctx.p)) === 32 || c === 9 || !banNewLines && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)))
+      ctx.p++;
+    if (banComments || c !== 35)
+      break;
+    skipComment(ctx);
+  }
+}
+
+// node_modules/smol-toml/dist/struct.js
+function parseKey(ctx, end = 61) {
+  let startPtr;
+  let state = 0;
+  let parsed = [];
+  let sliceStart;
+  let c = ctx.s.charCodeAt(startPtr = ctx.p);
+  do {
+    if (c === end) {
+      if (!state)
+        TomlError.x("unexpected end of key", ctx);
+      if (state === 1)
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+      return ctx.p++, parsed;
+    } else if (c === 46) {
+      if (!state)
+        TomlError.x("illegal empty bare key", ctx);
+      if (state === 1)
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+      state = 0;
+    } else if (!state && (c === 34 || c === 39)) {
+      if (c === ctx.s.charCodeAt(ctx.p + 1) && c === ctx.s.charCodeAt(ctx.p + 2))
+        TomlError.x("illegal quoted key: multiline strings are not allowed", ctx);
+      parsed.push(parseString(ctx));
+      state = 2;
+      ctx.p--;
+    } else if (c === 32 || c === 9) {
+      if (state === 1) {
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+        state = 2;
+      }
+    } else if (state === 2 || c < 48 && c !== 45 || c > 57 && c < 65 || c > 90 && c < 97 && c !== 95 || c > 122) {
+      TomlError.x("illegal character in key", ctx);
+    } else if (!state) {
+      state = 1;
+      sliceStart = ctx.p;
+    }
+  } while (c = ctx.s.charCodeAt(++ctx.p));
+  TomlError.x("incomplete key-value: cannot find end of key", ctx, startPtr);
+}
+function parseInlineTable(ctx) {
+  let startPtr = ctx.p++;
+  let res = /* @__PURE__ */ Object.create(null);
+  let seen = /* @__PURE__ */ new Set();
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 125) {
+      ctx.p++;
+      return res;
+    }
+    let k;
+    let t = res;
+    let hasOwn = false;
+    let errPtr = ctx.p;
+    let key = parseKey(ctx);
+    for (let i = 0; i < key.length; i++) {
+      if (i)
+        t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      k = key[i];
+      if ((hasOwn = Object.hasOwn(t, k)) && (typeof t[k] !== "object" || seen.has(t[k]))) {
+        TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+      }
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor")) {
+        t = ctx.uk !== 1 && TomlError.x("document contains an unsafe property", ctx, errPtr);
+        break;
+      }
+      if (!hasOwn && unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+      }
+    }
+    if (hasOwn) {
+      TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+    }
+    skipVoid(ctx, true, true);
+    let value = extractValue(
+      ctx,
+      125
+      /* } */
+    );
+    if (t && typeof (t[k] = value) === "object")
+      seen.add(value);
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 125) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished table", ctx, startPtr);
+}
+function parseArray(ctx) {
+  let startPtr = ctx.p++;
+  let res = [];
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 93) {
+      ctx.p++;
+      return res;
+    }
+    res.push(extractValue(
+      ctx,
+      93
+      /* ] */
+    ));
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 93) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished array", ctx, startPtr);
+}
+
+// node_modules/smol-toml/dist/parse.js
+function peekTable(ctx, key, table, meta, type) {
+  let t = table;
+  let m = meta;
+  let k;
+  let hasOwn = false;
+  let state;
+  for (let i = 0; i < key.length; i++) {
+    if (i) {
+      t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      m = (state = m[k]).c;
+      if (type === 0 && (state.t === 1 || state.t === 2)) {
+        return null;
+      }
+      if (state.t === 2) {
+        let l = t.length - 1;
+        t = t[l];
+        m = m[l].c;
+      }
+    }
+    k = key[i];
+    if ((hasOwn = Object.hasOwn(t, k)) && m[k]?.t === 0 && m[k]?.d) {
+      return null;
+    }
+    if (!hasOwn) {
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor"))
+        return false;
+      if (unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+        Object.defineProperty(m, k, { enumerable: true, configurable: true, writable: true });
+      }
+      m[k] = {
+        t: i < key.length - 1 && type === 2 ? 3 : type,
+        d: false,
+        i: 0,
+        c: /* @__PURE__ */ Object.create(null)
+      };
+    }
+  }
+  state = m[k];
+  if (state.t !== type && !(type === 1 && state.t === 3)) {
+    return null;
+  }
+  if (type === 2) {
+    if (!state.d) {
+      state.d = true;
+      t[k] = [];
+    }
+    t[k].push(t = /* @__PURE__ */ Object.create(null));
+    state.c[state.i++] = state = { t: 1, d: false, i: 0, c: /* @__PURE__ */ Object.create(null) };
+  }
+  if (state.d) {
+    return null;
+  }
+  state.d = true;
+  if (type === 1) {
+    t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+  } else if (type === 0 && hasOwn) {
+    return null;
+  }
+  return [k, t, state.c];
+}
+function validateTablePeek(ctx, peek, ptr) {
+  if (peek === null || ctx.uk === 2)
+    TomlError.x(peek === null ? "trying to redefine an already defined table or value" : "document contains an unsafe property", ctx, ptr);
+}
+function parse(toml, options = {}) {
+  let ctx = {
+    s: toml,
+    p: 0,
+    d: options.maxDepth ?? 1e3,
+    bi: options.integersAsBigInt ?? false,
+    ld: options.useLegacyDate ?? true,
+    uk: options.unsafeKeyBehaviour === "throw" ? 2 : options.unsafeKeyBehaviour === "drop" ? 1 : 0
+  };
+  let res = /* @__PURE__ */ Object.create(null);
+  let meta = /* @__PURE__ */ Object.create(null);
+  let tmp;
+  let skipping = false;
+  let tbl = res;
+  let m = meta;
+  if (toml.charCodeAt(0) === 65279)
+    ctx.p++;
+  skipVoid(ctx);
+  while (ctx.p < toml.length) {
+    if (toml.charCodeAt(ctx.p) === 91) {
+      let isTableArray = toml.charCodeAt(++ctx.p) === 91;
+      tmp = ctx.p += +isTableArray;
+      skipping = false;
+      let k = parseKey(
+        ctx,
+        93
+        /* ] */
+      );
+      if (isTableArray) {
+        if (toml.charCodeAt(ctx.p) !== 93) {
+          TomlError.x("expected end of table array declaration", ctx);
+        }
+        ctx.p++;
+      }
+      let p = peekTable(
+        ctx,
+        k,
+        res,
+        meta,
+        isTableArray ? 2 : 1
+        /* Type.EXPLICIT */
+      );
+      if (!p) {
+        validateTablePeek(ctx, p, tmp);
+        skipping = true;
+      } else {
+        m = p[2];
+        tbl = p[1];
+      }
+    } else {
+      tmp = ctx.p;
+      let k = parseKey(ctx);
+      let p = peekTable(
+        ctx,
+        k,
+        tbl,
+        m,
+        0
+        /* Type.DOTTED */
+      );
+      if (!p && !skipping)
+        validateTablePeek(ctx, p, tmp);
+      skipVoid(ctx, true, true);
+      let v = extractValue(ctx, void 0);
+      if (p && !skipping)
+        p[1][p[0]] = v;
+    }
+    skipVoid(ctx, true);
+    if (ctx.p < toml.length && (tmp = toml.charCodeAt(ctx.p)) !== 10 && (tmp !== 13 || toml.charCodeAt(ctx.p + 1) !== 10)) {
+      TomlError.x("each key-value declaration must be followed by an end-of-line", ctx);
+    }
+    skipVoid(ctx);
+  }
+  return res;
+}
+
+// node_modules/smol-toml/dist/stringify.js
+var HAS_WELLFORMED = !!"".isWellFormed;
+
+// scanner/src/inputs.ts
 var MAX_BYTES = 8 * 1024 * 1024;
 var MAX_WALK_DIRS = 2e3;
 var MAX_WALK_DEPTH = 5;
-var sharedSettingsSources = /* @__PURE__ */ new Set([
-  "VS Code settings",
-  "VS Code workspace settings",
-  "Zed",
-  "Continue",
-  "Gemini CLI user",
-  "Gemini CLI project"
-]);
 var skippedWalkDirs = /* @__PURE__ */ new Set([
   ".git",
   "node_modules",
@@ -33,53 +785,55 @@ var skippedWalkDirs = /* @__PURE__ */ new Set([
   "venv",
   "__pycache__"
 ]);
-function locations(platform, home, cwd, env = {}) {
+function projectInputs(root, join) {
+  const project = (source, client, file, shared = false) => ({ source, file, origin: { client, scope: "project" }, shared });
+  return {
+    root: project("Claude Code project", "Claude Code / VS Code", join(root, ".mcp.json")),
+    cursor: project("Cursor project", "Cursor", join(root, ".cursor", "mcp.json")),
+    vscode: project("VS Code project", "VS Code", join(root, ".vscode", "mcp.json")),
+    codex: project("Codex project", "Codex", join(root, ".codex", "config.toml"), true)
+  };
+}
+function explicitInput(source, file) {
+  const client = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
+  return { source, file, origin: { client, scope: "unknown" } };
+}
+function automaticInputs(platform, home, cwd, env) {
   const win = platform === "win32";
-  const { join } = win ? path.win32 : path.posix;
+  const paths = win ? path.win32 : path.posix;
+  const join = (base, ...parts) => /^[\\/]{2}/.test(base) ? base : paths.join(base, ...parts);
   const app = win ? env.APPDATA || join(home, "AppData", "Roaming") : platform === "darwin" ? join(home, "Library", "Application Support") : env.XDG_CONFIG_HOME || join(home, ".config");
   const xdg = win ? app : env.XDG_CONFIG_HOME || join(home, ".config");
   const managed = win ? join(env.ProgramFiles || env.PROGRAMFILES || "C:\\Program Files", "ClaudeCode") : platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
+  const user = (source, file, client = source, shared = false) => ({ source, file, origin: { client, scope: "user" }, shared });
+  const extension = (id, name) => join(app, "Code", "User", "globalStorage", id, "settings", name);
+  const { root, cursor, vscode, codex } = projectInputs(cwd, join);
   return [
-    ["Claude Desktop", join(app, "Claude", "claude_desktop_config.json")],
-    ["Cursor user", join(home, ".cursor", "mcp.json")],
-    ["Cursor project", join(cwd, ".cursor", "mcp.json")],
-    ["Claude Code user", join(home, ".claude.json")],
-    ["Claude Code project", join(cwd, ".mcp.json")],
-    ["Claude Code managed", join(managed, "managed-mcp.json")],
-    ["Windsurf", join(home, ".codeium", "windsurf", "mcp_config.json")],
-    ["VS Code project", join(cwd, ".vscode", "mcp.json")],
-    ["VS Code user", join(app, "Code", "User", "mcp.json")],
-    ["VS Code settings", join(app, "Code", "User", "settings.json")],
-    ["VS Code workspace settings", join(cwd, ".vscode", "settings.json")],
-    [
-      "Cline",
-      join(
-        app,
-        "Code",
-        "User",
-        "globalStorage",
-        "saoudrizwan.claude-dev",
-        "settings",
-        "cline_mcp_settings.json"
-      )
-    ],
-    [
-      "Roo Code",
-      join(
-        app,
-        "Code",
-        "User",
-        "globalStorage",
-        "rooveterinaryinc.roo-cline",
-        "settings",
-        "mcp_settings.json"
-      )
-    ],
-    ["Zed", join(win ? app : xdg, win ? "Zed" : "zed", "settings.json")],
-    ["Continue", join(home, ".continue", "config.json")],
-    ["Gemini CLI user", join(home, ".gemini", "settings.json")],
-    ["Gemini CLI project", join(cwd, ".gemini", "settings.json")]
+    user("Claude Desktop", join(app, "Claude", "claude_desktop_config.json")),
+    user("Cursor user", join(home, ".cursor", "mcp.json"), "Cursor"),
+    cursor,
+    user("Claude Code user", join(home, ".claude.json"), "Claude Code", true),
+    root,
+    { source: "Claude Code managed", file: join(managed, "managed-mcp.json"), origin: { client: "Claude Code", scope: "managed" } },
+    user("Windsurf", join(home, ".codeium", "windsurf", "mcp_config.json")),
+    vscode,
+    user("VS Code user", join(app, "Code", "User", "mcp.json"), "VS Code"),
+    user("VS Code settings", join(app, "Code", "User", "settings.json"), "VS Code", true),
+    { source: "VS Code workspace settings", file: join(cwd, ".vscode", "settings.json"), origin: vscode.origin, shared: true },
+    user("Cline", extension("saoudrizwan.claude-dev", "cline_mcp_settings.json")),
+    user("Roo Code", extension("rooveterinaryinc.roo-cline", "mcp_settings.json")),
+    user("Zed", join(win ? app : xdg, win ? "Zed" : "zed", "settings.json"), "Zed", true),
+    user("Continue", join(home, ".continue", "config.json"), "Continue", true),
+    user("Gemini CLI user", join(home, ".gemini", "settings.json"), "Gemini CLI", true),
+    { source: "Gemini CLI project", file: join(cwd, ".gemini", "settings.json"), origin: { client: "Gemini CLI", scope: "project" }, shared: true },
+    user("Codex user", join(env.CODEX_HOME || join(home, ".codex"), "config.toml"), "Codex", true),
+    codex,
+    user("VS Code Copilot", join(env.COPILOT_HOME || join(home, ".copilot"), "mcp-config.json"), "VS Code"),
+    user("Cline CLI", env.CLINE_MCP_SETTINGS_PATH || join(home, ".cline", "data", "settings", "cline_mcp_settings.json"), "Cline")
   ];
+}
+function locations(platform, home, cwd, env = {}) {
+  return automaticInputs(platform, home, cwd, env).map(({ source, file }) => [source, file]);
 }
 function parseConfig(text) {
   const cleaned = text.replace(/^\uFEFF/, "").replace(
@@ -95,6 +849,7 @@ var inputMessages = {
   NOT_DIRECTORY: "Expected a workspace directory.",
   TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
   CHANGED: "File size changed during the scan. Retry after saving.",
+  INVALID_TOML: "Invalid or unsupported TOML.",
   INVALID_JSON: "Invalid JSON or JSONC.",
   INVALID_CONFIG: "Expected a configuration object.",
   NOT_FOUND: "Local file or directory not found.",
@@ -110,14 +865,14 @@ function errorCode(error) {
 function knownError(code) {
   return Object.hasOwn(inputMessages, code);
 }
-function reportError(source, error) {
+function reportError(source, error, shared = false) {
   let code = errorCode(error);
   if (code === "EACCES" || code === "EPERM") code = "PERMISSION_DENIED";
   if (code === "ENOENT" || code === "ENOTDIR") code = "NOT_FOUND";
   if (code === "ELOOP") code = "SYMLINK";
   if (error instanceof SyntaxError) code = "INVALID_JSON";
   if (!knownError(code)) return { source, code: "READ_FAILED", message: inputMessages.READ_FAILED };
-  if (code === "SYMLINK" && sharedSettingsSources.has(source)) {
+  if (code === "SYMLINK" && shared) {
     return {
       source,
       code,
@@ -145,7 +900,7 @@ function assertSafeChain(full, expectDir = false) {
   if (st.isSymbolicLink()) inputError("SYMLINK");
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? "NOT_DIRECTORY" : "NOT_FILE");
 }
-function readLocal(full) {
+function readLocal(full, codex) {
   assertSafeChain(full);
   const fd = fs.openSync(
     full,
@@ -163,7 +918,13 @@ function readLocal(full) {
       bytes += n;
     }
     if (bytes !== stat.size) inputError("CHANGED");
-    return parseConfig(buf.toString("utf8", 0, bytes));
+    const text = buf.toString("utf8", 0, bytes);
+    if (!codex) return parseConfig(text);
+    try {
+      return parse(text.replace(/^\uFEFF/, ""), { maxDepth: 64, unsafeKeyBehaviour: "throw" });
+    } catch {
+      inputError("INVALID_TOML");
+    }
   } finally {
     fs.closeSync(fd);
   }
@@ -176,15 +937,10 @@ function discoverWorkspaceConfigs(rootDir, onError) {
   let visited = 0;
   function walk(dir, depth) {
     visited++;
-    for (const rel of [
-      ".mcp.json",
-      path.join(".cursor", "mcp.json"),
-      path.join(".vscode", "mcp.json")
-    ]) {
-      const candidate = path.join(dir, rel);
+    for (const input of Object.values(projectInputs(dir, path.join))) {
       try {
-        assertSafeChain(candidate);
-        found.push(candidate);
+        assertSafeChain(input.file);
+        found.push(input);
       } catch (error) {
         if (!["ENOENT", "ENOTDIR", "SYMLINK"].includes(errorCode(error))) onError(error);
       }
@@ -214,12 +970,6 @@ function discoverWorkspaceConfigs(rootDir, onError) {
   walk(fullRoot, 0);
   return { found, limits };
 }
-
-// scanner/src/model.ts
-var isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-
-// scanner/src/rules.ts
-import path3 from "node:path";
 
 // scanner/src/launch.ts
 import path2 from "node:path";
@@ -338,6 +1088,30 @@ function parseContainerLaunch(runner, args, start) {
 }
 var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
 var shellBins = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "ksh", "cmd", "powershell", "pwsh"]);
+var launchers = /* @__PURE__ */ new Set([
+  "npx",
+  "npm",
+  "pnpm",
+  "pnpx",
+  "yarn",
+  "bunx",
+  "bun",
+  "node",
+  "python",
+  "python3",
+  "uvx",
+  "uv",
+  "pipx",
+  "docker",
+  "podman",
+  "deno",
+  "go"
+]);
+function publicRunner(runner) {
+  if (!runner) return null;
+  if (pythonBin.test(runner)) return "python";
+  return launchers.has(runner) || shellBins.has(runner) || runner === "tsx" || runner === "ts-node" ? runner : "custom";
+}
 var nodeValueFlags = /* @__PURE__ */ new Set([
   "-r",
   "--require",
@@ -452,25 +1226,7 @@ function launch(command, args, start) {
   let bin = basename(command);
   if (bin.toLowerCase() === "cmd" && args[start]?.toLowerCase() === "/c" && args[start + 1]) {
     const nextBin = basename(args[start + 1]).toLowerCase();
-    if ([
-      "npx",
-      "npm",
-      "pnpm",
-      "pnpx",
-      "yarn",
-      "bunx",
-      "bun",
-      "node",
-      "python",
-      "python3",
-      "uvx",
-      "uv",
-      "pipx",
-      "docker",
-      "podman",
-      "deno",
-      "go"
-    ].includes(nextBin)) {
+    if (launchers.has(nextBin)) {
       bin = basename(args[start + 1]);
       start += 2;
     }
@@ -499,7 +1255,7 @@ function launch(command, args, start) {
     const ver = atIdx > 0 ? target.slice(atIdx + 1) : "";
     const localTarget = pkg.startsWith(".") || pkg.startsWith("/") || /^[a-z]:[\\/]/i.test(pkg);
     const floating2 = Boolean(pkg) && !localTarget && !exact.test(ver);
-    return { name: pkg || "go", runner, floating: floating2, offset: i2 + 1, scriptIndex: i2 };
+    return { name: pkg || "go", runner, version: ver, floating: floating2, offset: i2 + 1, scriptIndex: i2 };
   }
   if (runner === "deno" && args[start] === "run") {
     let i2 = start + 1;
@@ -508,7 +1264,7 @@ function launch(command, args, start) {
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target);
     const parsed2 = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: "", version: "" };
     const floating2 = /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed2.version);
-    return { name: parsed2.name || "deno", runner, floating: floating2, offset: i2 + 1, scriptIndex: i2 };
+    return { name: parsed2.name || "deno", runner, version: parsed2.version, floating: floating2, offset: i2 + 1, scriptIndex: i2 };
   }
   const uvTool = runner === "uv" && args[start] === "tool" && args[start + 1] === "run";
   const pipxRun = runner === "pipx" && args[start] === "run";
@@ -519,8 +1275,8 @@ function launch(command, args, start) {
   const bunX = runner === "bun" && args[start] === "x";
   const npm = runner === "npx" || runner === "pnpx" || runner === "bunx" || npmExec || pnpmDlx || yarnDlx || bunX;
   if (!python && !npm) {
-    const name2 = known.has(command) ? command : binaries.get(bin) || bin;
-    return { name: name2, runner, floating: false, offset: start };
+    const name = known.has(command) ? command : binaries.get(bin) || bin;
+    return { name, runner, floating: false, offset: start };
   }
   if (uvTool) start += 2;
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++;
@@ -555,12 +1311,46 @@ function launch(command, args, start) {
   }
   const source = specs.length ? specs : args[i] && shellCommand === void 0 ? [args[i]] : [];
   const parsed = source.map(specOf);
-  const { name = "" } = parsed.find((p) => known.has(p.name)) || parsed[0] || {};
+  const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0];
   const floating = parsed.some((p) => !exact.test(version || p.version));
-  return { name, runner, floating, offset: i + 1, shellCommand };
+  return { name: selected?.name ?? "", runner, version: version || selected?.version, floating, offset: i + 1, shellCommand };
 }
 
+// scanner/src/inventory.ts
+function transportOf(server, client) {
+  const remote = server.url?.trim() || server.serverUrl?.trim() || server.httpUrl?.trim();
+  if (server.command?.trim()) return remote ? "unknown" : "stdio";
+  if (server.type === "sse") return "sse";
+  if (client === "Codex" || server.httpUrl?.trim() || server.type === "http" || server.type === "streamable-http")
+    return "http";
+  return "remote";
+}
+function declaredEnabled({ enabled, disabled }) {
+  if (disabled === void 0) return typeof enabled === "boolean" ? enabled : null;
+  if (typeof disabled !== "boolean" || enabled !== void 0 && enabled !== !disabled) return null;
+  return !disabled;
+}
+function inventoryEntry(server, launch2, location, origin, findingCount) {
+  const name = known.has(launch2.name) ? launch2.name : null;
+  const version = name && launch2.version && /^v?\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(launch2.version) ? launch2.version : null;
+  return {
+    location,
+    client: origin.client,
+    scope: origin.scope,
+    transport: transportOf(server, origin.client),
+    runner: publicRunner(launch2.runner),
+    package: name,
+    declaredVersion: version,
+    enabled: declaredEnabled(server),
+    findingCount
+  };
+}
+
+// scanner/src/model.ts
+var isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
+
 // scanner/src/rules.ts
+import path3 from "node:path";
 var MASK = "<redacted>";
 function normalizePosixPath(input) {
   return path3.posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
@@ -803,6 +1593,16 @@ function checkServer(server, location, inherited, home, findings, options) {
       inspectRemoteUrl(server[urlField].trim(), "." + urlField, add);
     }
   }
+  const codex = options.origin?.client === "Codex";
+  if (codex && typeof server.oauthClientSecret === "string" && server.oauthClientSecret.trim() && !reference.test(server.oauthClientSecret.trim())) {
+    add(
+      "HIGH",
+      "REMOTE_SECRET",
+      ".oauth.client_secret",
+      "OAuth client secret stored in configuration. Keep this file private and out of version control.",
+      { value: MASK }
+    );
+  }
   for (const [hk, hv] of Object.entries(headers)) {
     if (typeof hv !== "string" || !hv.trim()) continue;
     const trimmedVal = hv.trim();
@@ -811,7 +1611,7 @@ function checkServer(server, location, inherited, home, findings, options) {
       add(
         "HIGH",
         "REMOTE_SECRET",
-        ".headers",
+        codex ? ".http_headers" : ".headers",
         "Literal credential in remote headers. Reference an environment or input variable instead.",
         { value: MASK }
       );
@@ -997,6 +1797,7 @@ function checkServer(server, location, inherited, home, findings, options) {
       value: MASK
     });
   }
+  return launchInfo;
 }
 
 // scanner/src/inspect.ts
@@ -1013,6 +1814,7 @@ function normalizeServerEntry(raw) {
   if (isMap(raw.transport)) {
     return {
       ...raw,
+      type: raw.transport.type ?? raw.type,
       command: raw.transport.command ?? raw.command,
       args: raw.transport.args ?? raw.args,
       env: raw.transport.env ?? raw.env,
@@ -1025,6 +1827,29 @@ function normalizeServerEntry(raw) {
 function isStringMap(value) {
   return isMap(value) && Object.values(value).every((item) => typeof item === "string");
 }
+function isForwardedVariable(value) {
+  if (typeof value === "string") return Boolean(value.trim());
+  return isMap(value) && typeof value.name === "string" && Boolean(value.name.trim()) && (value.source === "local" || value.source === "remote");
+}
+function normalizeCodex(raw) {
+  if (!isMap(raw) || raw.command === void 0 === (raw.url === void 0)) return null;
+  if (raw.enabled !== void 0 && typeof raw.enabled !== "boolean") return null;
+  if (raw.env_vars !== void 0 && (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null;
+  if (raw.env_http_headers !== void 0 && !isStringMap(raw.env_http_headers)) return null;
+  if (raw.bearer_token_env_var !== void 0 && typeof raw.bearer_token_env_var !== "string") return null;
+  if (raw.oauth !== void 0 && !isMap(raw.oauth)) return null;
+  const oauthClientSecret = raw.oauth?.client_secret;
+  if (oauthClientSecret !== void 0 && typeof oauthClientSecret !== "string") return null;
+  return {
+    command: raw.command,
+    args: raw.args,
+    env: raw.env,
+    url: raw.url,
+    headers: raw.http_headers,
+    oauthClientSecret,
+    enabled: raw.enabled
+  };
+}
 function isServer(value) {
   if (!isMap(value)) return false;
   const endpoints = [value.command, value.url, value.serverUrl, value.httpUrl];
@@ -1035,52 +1860,52 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   let servers = 0;
   let invalid = 0;
   let matchedContainer = false;
-  const validateAndCheck = (rawEntry, loc) => {
-    const server = normalizeServerEntry(rawEntry);
-    if (!isServer(server)) {
+  const inventory = options.inventory ? [] : void 0;
+  const origin = options.origin ?? { client: null, scope: "unknown" };
+  const codex = origin.client === "Codex";
+  const scanList = (list, prefix, scope = origin.scope) => {
+    matchedContainer = true;
+    if (!isMap(list) && !(Array.isArray(list) && prefix === "experimental.modelContextProtocolServers")) {
       invalid++;
       return;
     }
-    servers++;
-    checkServer(server, loc, host, home, findings, options);
-  };
-  const scanMap = (map, prefix) => {
-    matchedContainer = true;
-    if (!isMap(map)) {
-      invalid++;
-      return;
-    }
-    Object.values(map).forEach((entry, index) => {
-      validateAndCheck(entry, source + " " + prefix + "[" + (index + 1) + "]");
-    });
-  };
-  const scanArray = (arr, prefix) => {
-    matchedContainer = true;
-    arr.forEach((entry, index) => {
-      validateAndCheck(entry, source + " " + prefix + "[" + (index + 1) + "]");
+    Object.values(list).forEach((entry, index) => {
+      const server = codex ? normalizeCodex(entry) : normalizeServerEntry(entry);
+      if (!isServer(server)) {
+        invalid++;
+        return;
+      }
+      const location = source + " " + prefix + "[" + (index + 1) + "]";
+      servers++;
+      const before = findings.length;
+      const launch2 = checkServer(server, location, host, home, findings, options);
+      if (inventory)
+        inventory.push(inventoryEntry(server, launch2, location, { ...origin, scope }, findings.length - before));
     });
   };
   if (!isMap(doc)) inputError("INVALID_CONFIG");
-  for (const key of ["mcpServers", "servers", "managedMcpServers", "context_servers"]) {
-    if (Object.hasOwn(doc, key)) scanMap(doc[key], key);
+  if (codex) {
+    if (Object.hasOwn(doc, "mcp_servers")) scanList(doc.mcp_servers, "mcp_servers");
+  } else {
+    for (const key of ["mcpServers", "servers", "managedMcpServers", "context_servers"]) {
+      if (Object.hasOwn(doc, key)) scanList(doc[key], key, key === "managedMcpServers" ? "managed" : origin.scope);
+    }
+    const mcp = doc.mcp;
+    const nested = isMap(mcp) && Object.hasOwn(mcp, "servers");
+    if (nested) scanList(mcp.servers, "mcp.servers");
+    if (Object.hasOwn(doc, "mcp.servers")) {
+      scanList(doc["mcp.servers"], nested ? '["mcp.servers"]' : "mcp.servers");
+    }
+    if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, "modelContextProtocolServers")) {
+      scanList(doc.experimental.modelContextProtocolServers, "experimental.modelContextProtocolServers");
+    }
+    if (isMap(doc.projects))
+      Object.values(doc.projects).forEach((project, i) => {
+        if (isMap(project) && Object.hasOwn(project, "mcpServers"))
+          scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project");
+      });
   }
-  if (isMap(doc.mcp) && Object.hasOwn(doc.mcp, "servers")) {
-    scanMap(doc.mcp.servers, "mcp.servers");
-  }
-  if (Object.hasOwn(doc, "mcp.servers")) {
-    scanMap(doc["mcp.servers"], "mcp.servers");
-  }
-  if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, "modelContextProtocolServers")) {
-    const ext = doc.experimental.modelContextProtocolServers;
-    if (Array.isArray(ext)) scanArray(ext, "experimental.modelContextProtocolServers");
-    else scanMap(ext, "experimental.modelContextProtocolServers");
-  }
-  if (isMap(doc.projects))
-    Object.values(doc.projects).forEach((project, i) => {
-      if (isMap(project) && Object.hasOwn(project, "mcpServers"))
-        scanMap(project.mcpServers, "projects[" + (i + 1) + "].mcpServers");
-    });
-  return { findings, servers, invalid, matchedContainer };
+  return { findings, servers, invalid, matchedContainer, ...inventory && { inventory } };
 }
 
 // scanner/src/report.ts
@@ -1116,6 +1941,20 @@ function render(report) {
   for (const { source, code } of coverage.limits) {
     output.push("[" + code + "] " + source + " | Scan omitted subdirectories separately with --workspace.");
   }
+  for (const entry of report.inventory ?? []) {
+    const { location, client, scope, transport, runner, declaredVersion, enabled, findingCount } = entry;
+    const target = entry.package && declaredVersion ? entry.package + "@" + declaredVersion : entry.package;
+    output.push([
+      "[SERVER] " + location,
+      client,
+      "scope=" + scope,
+      transport,
+      runner,
+      target,
+      "enabled=" + (enabled ?? "unknown"),
+      "findings=" + findingCount
+    ].filter(Boolean).join(" | "));
+  }
   for (const f of findings) {
     const detail = f.keys ? " Keys: " + f.count + ", possible literals: " + f.literalCount + ". " + f.keys.join(", ") : "";
     output.push(
@@ -1126,15 +1965,16 @@ function render(report) {
 }
 
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--json] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json] [--help]";
 var help = [
   usage,
   "",
   "Read local MCP settings without starting servers or sending network requests.",
   "With no paths, check user, managed and current project settings.",
-  "  --path FILE       Inspect a local JSON or JSONC file. Repeat for more files.",
+  "  --path FILE       Inspect a JSON, JSONC or Codex TOML file. Repeat for more files.",
   "  --workspace DIR   Search for project configs up to five levels deep.",
   "  --require-proxy   Warn about missing proxy settings on selected launchers.",
+  "  --inventory       List all recognized servers, including those without findings.",
   "  --json            Print a machine-readable report with redacted values.",
   "",
   "Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.",
@@ -1143,16 +1983,17 @@ var help = [
 function main(argv) {
   const json = argv.includes("--json");
   const requireProxy = argv.includes("--require-proxy");
+  const inventory = argv.includes("--inventory");
   const custom = [];
   const workspaces = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--json" || argv[i] === "--require-proxy") continue;
+    if (argv[i] === "--json" || argv[i] === "--require-proxy" || argv[i] === "--inventory") continue;
     if (argv[i] === "--help" || argv[i] === "-h") {
       console.log(help);
       return;
     }
     if (argv[i] === "--path" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
-      custom.push(["Custom #" + (custom.length + 1), argv[++i]]);
+      custom.push(explicitInput("Custom #" + (custom.length + 1), argv[++i]));
       continue;
     }
     if (argv[i] === "--workspace" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
@@ -1171,6 +2012,7 @@ function main(argv) {
     errors: [],
     coverage: { empty: [], unsupported: [], limits: [] }
   };
+  if (inventory) scan.inventory = [];
   const paths = [];
   const automatic = !custom.length && !workspaces.length;
   if (!automatic) {
@@ -1180,29 +2022,31 @@ function main(argv) {
       const onError = (error) => scan.errors.push(reportError(source, error));
       try {
         const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError);
-        found.forEach((file, i) => paths.push([source + " file #" + (i + 1), file]));
+        found.forEach((input, i) => paths.push({ ...input, source: source + " file #" + (i + 1) }));
         for (const code of limits) scan.coverage.limits.push({ source, code });
       } catch (error) {
         onError(error);
       }
     }
   } else {
-    paths.push(...locations(process.platform, os.homedir(), process.cwd(), process.env));
+    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env));
   }
   const seen = /* @__PURE__ */ new Set();
-  for (const [source, file] of paths) {
+  for (const { source, file, origin, shared } of paths) {
     try {
       const full = resolveLocalPath(file);
       if (seen.has(full)) continue;
       seen.add(full);
-      const result = inspect(readLocal(full), source, process.env, os.homedir(), { requireProxy });
-      if (automatic && sharedSettingsSources.has(source) && !result.matchedContainer) {
+      const doc = readLocal(full, origin.client === "Codex");
+      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin });
+      if (shared && !result.matchedContainer) {
         continue;
       }
       scan.files++;
       if (!result.matchedContainer) scan.coverage.unsupported.push(source);
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source);
       scan.servers += result.servers;
+      if (result.inventory) for (const entry of result.inventory) scan.inventory?.push(entry);
       if (result.invalid)
         scan.errors.push({ source, code: "INVALID_ENTRY", message: "Some server entries have an invalid shape." });
       for (const f of result.findings) {
@@ -1211,7 +2055,7 @@ function main(argv) {
       }
     } catch (e) {
       if (automatic && ["ENOENT", "ENOTDIR"].includes(errorCode(e))) continue;
-      scan.errors.push(reportError(source, e));
+      scan.errors.push(reportError(source, e, shared));
     }
   }
   const report = finish(scan);
@@ -1243,3 +2087,42 @@ export {
   locations,
   parseConfig
 };
+/*! Bundled license information:
+
+smol-toml/dist/error.js:
+smol-toml/dist/primitive.js:
+smol-toml/dist/date.js:
+smol-toml/dist/extract.js:
+smol-toml/dist/util.js:
+smol-toml/dist/struct.js:
+smol-toml/dist/parse.js:
+smol-toml/dist/stringify.js:
+smol-toml/dist/index.js:
+  (*!
+   * Copyright (c) Squirrel Chat et al., All rights reserved.
+   * SPDX-License-Identifier: BSD-3-Clause
+   *
+   * Redistribution and use in source and binary forms, with or without
+   * modification, are permitted provided that the following conditions are met:
+   *
+   * 1. Redistributions of source code must retain the above copyright notice, this
+   *    list of conditions and the following disclaimer.
+   * 2. Redistributions in binary form must reproduce the above copyright notice,
+   *    this list of conditions and the following disclaimer in the
+   *    documentation and/or other materials provided with the distribution.
+   * 3. Neither the name of the copyright holder nor the names of its contributors
+   *    may be used to endorse or promote products derived from this software without
+   *    specific prior written permission.
+   *
+   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+   * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+   * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+   * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+   * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+   * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+   *)
+*/

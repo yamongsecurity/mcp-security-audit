@@ -1,5 +1,6 @@
 import { inputError } from './inputs'
-import { isMap, type Environment, type Finding, type Options, type Server } from './model'
+import { inventoryEntry, type InventoryEntry } from './inventory'
+import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
 import { checkServer } from './rules'
 
 function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
@@ -17,6 +18,7 @@ function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
   if (isMap(raw.transport)) {
     return {
       ...raw,
+      type: raw.transport.type ?? raw.type,
       command: raw.transport.command ?? raw.command,
       args: raw.transport.args ?? raw.args,
       env: raw.transport.env ?? raw.env,
@@ -29,6 +31,35 @@ function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
 
 function isStringMap(value: unknown): value is Record<string, string> {
   return isMap(value) && Object.values(value).every((item) => typeof item === 'string')
+}
+
+function isForwardedVariable(value: unknown) {
+  if (typeof value === 'string') return Boolean(value.trim())
+  return isMap(value) && typeof value.name === 'string' && Boolean(value.name.trim()) &&
+    (value.source === 'local' || value.source === 'remote')
+}
+
+// Codex config.toml also contains unrelated settings. Only project MCP fields
+// into the common model. Never resolve variable references or header helpers.
+function normalizeCodex(raw: unknown) {
+  if (!isMap(raw) || (raw.command === undefined) === (raw.url === undefined)) return null
+  if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') return null
+  if (raw.env_vars !== undefined &&
+    (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null
+  if (raw.env_http_headers !== undefined && !isStringMap(raw.env_http_headers)) return null
+  if (raw.bearer_token_env_var !== undefined && typeof raw.bearer_token_env_var !== 'string') return null
+  if (raw.oauth !== undefined && !isMap(raw.oauth)) return null
+  const oauthClientSecret = raw.oauth?.client_secret
+  if (oauthClientSecret !== undefined && typeof oauthClientSecret !== 'string') return null
+  return {
+    command: raw.command,
+    args: raw.args,
+    env: raw.env,
+    url: raw.url,
+    headers: raw.http_headers,
+    oauthClientSecret,
+    enabled: raw.enabled,
+  }
 }
 
 function isServer(value: unknown): value is Server {
@@ -47,56 +78,52 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   let invalid = 0
   let matchedContainer = false
 
-  const validateAndCheck = (rawEntry: unknown, loc: string) => {
-    const server = normalizeServerEntry(rawEntry)
-    if (!isServer(server)) {
+  const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
+  const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
+  const codex = origin.client === 'Codex'
+
+  const scanList = (list: unknown, prefix: string, scope = origin.scope) => {
+    matchedContainer = true
+    if (!isMap(list) && !(Array.isArray(list) && prefix === 'experimental.modelContextProtocolServers')) {
       invalid++
       return
     }
-    servers++
-    checkServer(server, loc, host, home, findings, options)
-  }
-
-  const scanMap = (map: unknown, prefix: string) => {
-    matchedContainer = true
-    if (!isMap(map)) {
-      invalid++
-      return
-    }
-    Object.values(map).forEach((entry, index) => {
-      validateAndCheck(entry, source + ' ' + prefix + '[' + (index + 1) + ']')
-    })
-  }
-
-  const scanArray = (arr: unknown[], prefix: string) => {
-    matchedContainer = true
-    arr.forEach((entry, index) => {
-      validateAndCheck(entry, source + ' ' + prefix + '[' + (index + 1) + ']')
+    Object.values(list).forEach((entry, index) => {
+      const server = codex ? normalizeCodex(entry) : normalizeServerEntry(entry)
+      if (!isServer(server)) {
+        invalid++
+        return
+      }
+      const location = source + ' ' + prefix + '[' + (index + 1) + ']'
+      servers++
+      const before = findings.length
+      const launch = checkServer(server, location, host, home, findings, options)
+      if (inventory)
+        inventory.push(inventoryEntry(server, launch, location, { ...origin, scope }, findings.length - before))
     })
   }
 
   if (!isMap(doc)) inputError('INVALID_CONFIG')
-  for (const key of ['mcpServers', 'servers', 'managedMcpServers', 'context_servers']) {
-    if (Object.hasOwn(doc, key)) scanMap(doc[key], key)
+  if (codex) {
+    if (Object.hasOwn(doc, 'mcp_servers')) scanList(doc.mcp_servers, 'mcp_servers')
+  } else {
+    for (const key of ['mcpServers', 'servers', 'managedMcpServers', 'context_servers']) {
+      if (Object.hasOwn(doc, key)) scanList(doc[key], key, key === 'managedMcpServers' ? 'managed' : origin.scope)
+    }
+    const mcp = doc.mcp
+    const nested = isMap(mcp) && Object.hasOwn(mcp, 'servers')
+    if (nested) scanList(mcp.servers, 'mcp.servers')
+    if (Object.hasOwn(doc, 'mcp.servers')) {
+      scanList(doc['mcp.servers'], nested ? '["mcp.servers"]' : 'mcp.servers')
+    }
+    if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, 'modelContextProtocolServers')) {
+      scanList(doc.experimental.modelContextProtocolServers, 'experimental.modelContextProtocolServers')
+    }
+    if (isMap(doc.projects))
+      Object.values(doc.projects).forEach((project, i) => {
+        if (isMap(project) && Object.hasOwn(project, 'mcpServers'))
+          scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project')
+      })
   }
-  if (isMap(doc.mcp) && Object.hasOwn(doc.mcp, 'servers')) {
-    scanMap(doc.mcp.servers, 'mcp.servers')
-  }
-  if (Object.hasOwn(doc, 'mcp.servers')) {
-    scanMap(doc['mcp.servers'], 'mcp.servers')
-  }
-  if (
-    isMap(doc.experimental) &&
-    Object.hasOwn(doc.experimental, 'modelContextProtocolServers')
-  ) {
-    const ext = doc.experimental.modelContextProtocolServers
-    if (Array.isArray(ext)) scanArray(ext, 'experimental.modelContextProtocolServers')
-    else scanMap(ext, 'experimental.modelContextProtocolServers')
-  }
-  if (isMap(doc.projects))
-    Object.values(doc.projects).forEach((project, i) => {
-      if (isMap(project) && Object.hasOwn(project, 'mcpServers'))
-        scanMap(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers')
-    })
-  return { findings, servers, invalid, matchedContainer }
+  return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }) }
 }

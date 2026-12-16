@@ -296,7 +296,7 @@ export function checkServer(
     const index = key === undefined ? context.reset : positions.get(key)
     return index === undefined ? '.env' : '.args[' + index + ']'
   }
-  const launchInfo = command && unresolved === undefined
+  const launchInfo: Launch = command && unresolved === undefined
     ? launch(context.command, args, start)
     : { name: '', runner: '', floating: false, offset: 0 }
   const { name, runner, floating, offset } = launchInfo
@@ -331,6 +331,18 @@ export function checkServer(
     }
   }
 
+  const codex = options.origin?.client === 'Codex'
+  if (codex && typeof server.oauthClientSecret === 'string' && server.oauthClientSecret.trim() &&
+    !reference.test(server.oauthClientSecret.trim())) {
+    add(
+      'HIGH',
+      'REMOTE_SECRET',
+      '.oauth.client_secret',
+      'OAuth client secret stored in configuration. Keep this file private and out of version control.',
+      { value: MASK },
+    )
+  }
+
   for (const [hk, hv] of Object.entries(headers)) {
     if (typeof hv !== 'string' || !hv.trim()) continue
     const trimmedVal = hv.trim()
@@ -339,7 +351,7 @@ export function checkServer(
       add(
         'HIGH',
         'REMOTE_SECRET',
-        '.headers',
+        codex ? '.http_headers' : '.headers',
         'Literal credential in remote headers. Reference an environment or input variable instead.',
         { value: MASK },
       )
@@ -548,7 +560,7 @@ export function checkServer(
       'HTML parsing may launch npm install. Review --no-readability-js.',
     )
 
-  // Wrapper assignments are process arguments. Only summarize keys from the JSON env block.
+  // Wrapper assignments are process arguments. Only summarize keys from the configured env block.
   const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim())
   if (vars.length) {
     const values = new Set([...Object.values(configured), ...Object.values(env), ...args, command])
@@ -563,4 +575,5 @@ export function checkServer(
       value: MASK,
     })
   }
+  return launchInfo
 }
