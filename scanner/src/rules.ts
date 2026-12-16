@@ -1,11 +1,9 @@
 import path from 'node:path'
 import { launch, unwrapEnv, type Context, type Launch } from './launch'
-import type { Environment, Finding, FindingDetails, Options, Server, Severity } from './model'
+import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
+import type { AddFinding as Add, Environment, Finding, Options, Server } from './model'
 import { direct, known, retired } from './packages'
 
-type Add = (severity: Severity, rule: string, field: string, message: string, details?: FindingDetails) => void
-
-const MASK = '<redacted>'
 function normalizePosixPath(input: string) {
   return path.posix.normalize(input.replaceAll('\\', '/')).replace(/\/+$/, '')
 }
@@ -77,77 +75,32 @@ function isTempOrDownloadsPath(value: string, home: string) {
 }
 
 function optionValue(args: string[], opt: string) {
-  const i = args.findIndex((s) => s === opt || s.startsWith(opt + '='))
-  if (i < 0) return ''
+  const i = args.findIndex((s) => s === '--' || s === opt || s.startsWith(opt + '='))
+  if (i < 0 || args[i] === '--') return ''
   const val = args[i] === opt ? args[i + 1] : args[i].slice(opt.length + 1)
   return val && !val.startsWith('-') ? val.trim() : ''
 }
 
-const sensitive =
-  /token$|password$|passwd$|secret$|auth(?:orization|_header)?$|credentials?$|private[_-]?key$|api[_-]?key$|access[_-]?key$|(^|_)key$|^DATABASE_URL$|_DSN$|^COOKIE$|^(?:TOKEN|SECRET|PASSWORD|API_KEY)_/i
-const reference = /^(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/
-const bearerReference = /^(?:Bearer|Basic|Token)\s+(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/i
-const secretFlag =
-  /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)[-_]?key|token|pat|secret|password|passwd|credential|authorization|bearer))(?:=(.*))?$/i
-const dbPassword =
-  /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:[^/@\s]+@/i
-const knownTokenLiteral =
-  /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/
 const scopeEnvKey = /^(?:ALLOWED_(?:DIRECTORIES|PATHS|ROOTS)|ROOT_(?:DIR|PATH)|WORKSPACE(?:_DIR|_ROOT)?|BASE_DIR)$/i
+function splitScopePaths(value: string): string[] {
+  const paths: string[] = []
+  let start = 0
+  for (let i = 0; i < value.length; i++) {
+    if (!',;:'.includes(value[i])) continue
+    const part = value.slice(start, i).trim()
+    // Drive letters and client variable references contain literal colons.
+    if (value[i] === ':' && (
+      (/^[a-z]$/i.test(part) && /[\\/]/.test(value[i + 1] || '')) || /^\$\{?env$/i.test(part)
+    )) continue
+    paths.push(part)
+    start = i + 1
+  }
+  paths.push(value.slice(start).trim())
+  return paths.filter(Boolean)
+}
+
 const destructiveToolName =
-  /(?:^|[_.:-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:-])/i
-
-function isLoopbackHost(hostname: string) {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  // URL normalizes IPv4 literals. A DNS name starting with "127." can still be remote.
-  return h === 'localhost' || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h)
-}
-
-function literalUserInfo(value: string) {
-  if (!value) return false
-  try {
-    return !reference.test(decodeURIComponent(value))
-  } catch {
-    // A stray percent sign in a credential must not abort the rest of the file.
-    return true
-  }
-}
-
-function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
-  let parsed
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
-    return
-  }
-  const proto = parsed.protocol.toLowerCase()
-  if ((proto === 'http:' || proto === 'ws:') && !isLoopbackHost(parsed.hostname)) {
-    add(
-      'HIGH',
-      'INSECURE_REMOTE_URL',
-      field,
-      'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.',
-    )
-  }
-  if (
-    literalUserInfo(parsed.password) ||
-    (!parsed.password && literalUserInfo(parsed.username)) ||
-    Array.from(parsed.searchParams.entries()).some(
-      ([k, v]) =>
-        /(?:token|api[_-]?key|key|secret|password|passwd|auth|sig|signature)/i.test(k) &&
-        v &&
-        !reference.test(v),
-    )
-  ) {
-    add(
-      'HIGH',
-      'REMOTE_SECRET',
-      field,
-      'Credential embedded in remote endpoint URL. Move authentication to variable-backed headers.',
-      { value: MASK },
-    )
-  }
-}
+  /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i
 
 function inspectShellAndContainer(
   command: string, args: string[], launchInfo: Launch, context: Context, home: string, add: Add,
@@ -211,69 +164,38 @@ function inspectShellAndContainer(
     }
   }
 
-  if (runner === 'docker' || runner === 'podman') {
-    for (let i = context.start; i < args.length; i++) {
-      const a = args[i]
-      if (a === '--') break
-      const lower = a.toLowerCase()
-      if (
-        lower === '--privileged' ||
-        lower === '--pid=host' ||
-        (lower === '--pid' && args[i + 1]?.toLowerCase() === 'host') ||
-        /^--cap-add=(?:all|sys_admin)$/i.test(a) ||
-        (lower === '--cap-add' && /^(?:all|sys_admin)$/i.test(args[i + 1] || ''))
-      ) {
-        add(
-          'HIGH',
-          'DOCKER_PRIVILEGED',
-          '.args[' + i + ']',
-          'Privileged container flag weakens host isolation.',
-        )
-      } else if (
-        lower === '--network=host' ||
-        lower === '--net=host' ||
-        ((lower === '--network' || lower === '--net') && args[i + 1]?.toLowerCase() === 'host')
-      ) {
-        add(
-          'WARN',
-          'DOCKER_HOST_NET',
-          '.args[' + i + ']',
-          'Container shares the host network namespace.',
-        )
-      } else if (
-        lower === '-v' ||
-        lower === '--volume' ||
-        lower.startsWith('-v=') ||
-        lower.startsWith('--volume=') ||
-        lower === '--mount' ||
-        lower.startsWith('--mount=')
-      ) {
-        const spec = a.includes('=') ? a.slice(a.indexOf('=') + 1) : args[i + 1] || ''
-        const pos = a.includes('=') ? '.args[' + i + ']' : '.args[' + Math.min(i + 1, args.length - 1) + ']'
-        let hostSide = ''
-        if (lower.startsWith('--mount')) {
-          const m = /(?:^|,)(?:source|src)=([^,]+)/i.exec(spec)
-          hostSide = m?.[1] || ''
-        } else {
-          const winDrive = /^[a-z]:[\\/]/i.test(spec)
-          const sepIdx = spec.indexOf(':', winDrive ? 2 : 0)
-          hostSide = sepIdx >= 0 ? spec.slice(0, sepIdx) : ''
-        }
-        if (
-          /docker\.sock$/i.test(hostSide) ||
-          broadDirectory(hostSide, home) ||
-          sensitiveHostPath(hostSide, home)
-        ) {
-          add(
-            'HIGH',
-            'DOCKER_PRIVILEGED',
-            pos,
-            'Container mounts the Docker socket, host root, home directory, or a credential store.',
-          )
-        }
+  for (const { index, key, value, valueIndex } of launchInfo.containerOptions ?? []) {
+    if (
+      (key === '--privileged' && /^(?:true|1|t)?$/i.test(value)) ||
+      (key === '--pid' && value.toLowerCase() === 'host') ||
+      (key === '--cap-add' && /^(?:all|(?:cap_)?sys_admin)$/i.test(value))
+    ) {
+      add('HIGH', 'DOCKER_PRIVILEGED', '.args[' + index + ']',
+        'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.')
+    } else if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') {
+      add('WARN', 'DOCKER_HOST_NET', '.args[' + index + ']',
+        'The container shares the host network. Use an isolated network if possible.')
+    } else if (key === '--mount' || key === '--volume' || key === '-v') {
+      const source = mountSource(key, value)
+      if (broadDirectory(source, home) ||
+        (/[\\/]/.test(source) && (/(?:^|[\\/])docker\.sock$/i.test(source) || sensitiveHostPath(source, home)))) {
+        add('HIGH', 'DOCKER_PRIVILEGED', '.args[' + valueIndex + ']',
+          'A bind mount exposes a sensitive host path. Mount only a dedicated project directory.')
       }
     }
   }
+}
+
+function mountSource(key: string, spec: string) {
+  if (key === '--mount') {
+    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
+    if (type && type !== 'bind') return ''
+    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? ''
+  }
+  // The drive letter or variable prefix can have its own colon.
+  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? ''
+  const separator = spec.indexOf(':', prefix.length)
+  return separator < 0 ? '' : spec.slice(0, separator)
 }
 
 // Only constants, ordinal locations and conservative variable names can reach a report.
@@ -288,7 +210,6 @@ export function checkServer(
   const configured = server.env || {}
   const args = server.args || []
   const command = server.command || ''
-  const headers = server.headers ?? {}
   const context = unwrapEnv(command, args, configured, inherited)
   const { start, env, host, positions, unresolved } = context
   const envLocation = (...keys: (string | undefined)[]) => {
@@ -325,94 +246,21 @@ export function checkServer(
   if (name === '@notionhq/notion-mcp-server')
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  for (const urlField of ['url', 'serverUrl', 'httpUrl'] as const) {
-    if (typeof server[urlField] === 'string' && server[urlField].trim()) {
-      inspectRemoteUrl(server[urlField].trim(), '.' + urlField, add)
-    }
-  }
-
-  const codex = options.origin?.client === 'Codex'
-  if (codex && typeof server.oauthClientSecret === 'string' && server.oauthClientSecret.trim() &&
-    !reference.test(server.oauthClientSecret.trim())) {
-    add(
-      'HIGH',
-      'REMOTE_SECRET',
-      '.oauth.client_secret',
-      'OAuth client secret stored in configuration. Keep this file private and out of version control.',
-      { value: MASK },
-    )
-  }
-
-  for (const [hk, hv] of Object.entries(headers)) {
-    if (typeof hv !== 'string' || !hv.trim()) continue
-    const trimmedVal = hv.trim()
-    const isRef = reference.test(trimmedVal) || bearerReference.test(trimmedVal)
-    if (!isRef && (sensitive.test(hk) || /^(?:Bearer|Basic|Token)\s+\S+/i.test(trimmedVal) || knownTokenLiteral.test(trimmedVal))) {
-      add(
-        'HIGH',
-        'REMOTE_SECRET',
-        codex ? '.http_headers' : '.headers',
-        'Literal credential in remote headers. Reference an environment or input variable instead.',
-        { value: MASK },
-      )
-      break
-    }
-  }
-
+  checkEndpoints(server, options.origin?.client === 'Codex', add)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
 
-  for (let i = -1; i < args.length; i++) {
-    const a = i === -1 ? command : args[i]
-    if (!a) continue
-    const at = i === -1 ? '.command' : '.args[' + i + ']'
-    if (i >= 0 && /^(?:https?|wss?):\/\//i.test(a)) {
-      inspectRemoteUrl(a, at, add)
-    }
-    if (dbPassword.test(a) || /[?&](?:password|passwd)=[^&\s]+/i.test(a)) {
-      add(
-        'HIGH',
-        'DB_PASSWORD',
-        at,
-        'Database password in process arguments. Use a credential provider.',
-        { value: MASK },
-      )
-    } else {
-      const match = secretFlag.exec(a)
-      const header =
-        /^(?:authorization|x-api-key|proxy-authorization)\s*:\s*\S+/i.test(a) &&
-        !reference.test(a.slice(a.indexOf(':') + 1).trim()) &&
-        !bearerReference.test(a.slice(a.indexOf(':') + 1).trim())
-      const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=.+/i.test(a)
-      const inline = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))\S/i.test(
-        a,
-      )
-      const rawToken = knownTokenLiteral.test(a)
-      const nextVal = match && match[1] === undefined ? args[i + 1] : match?.[1]
-      const flagHasSecret =
-        match && nextVal && (match[1] !== undefined || !/^--?[\w-]+(?:=|$)/.test(nextVal))
-      if (header || assignment || inline || rawToken || flagHasSecret) {
-        const pos = match && match[1] === undefined && i >= 0 ? '.args[' + (i + 1) + ']' : at
-        add(
-          'HIGH',
-          'ARG_SECRET',
-          pos,
-          'A secret argument can appear in process listings. Move it out of argv.',
-          { value: MASK },
-        )
-      }
-    }
-  }
+  checkArguments(command, args, add)
 
-  // Universal filesystem & credential-directory scope checks across all MCP servers
+  const unsafeScope = (value: string) =>
+    broadDirectory(value, home) || sensitiveHostPath(value, home) ||
+    (env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME)))
   if (runner !== 'docker' && runner !== 'podman') {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, '')
       if (!a || a.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return
-      const isBroad = broadDirectory(a, home) || (env.HOME && broadDirectory(a, env.HOME))
-      const isSens = sensitiveHostPath(a, home) || (env.HOME && sensitiveHostPath(a, env.HOME))
-      if (isBroad || isSens) {
+      if (unsafeScope(a)) {
         add(
           'HIGH',
           'FILESYSTEM_SCOPE',
@@ -424,13 +272,13 @@ export function checkServer(
   }
   for (const [ek, ev] of Object.entries(env)) {
     if (!scopeEnvKey.test(ek) || !ev.trim()) continue
-    const parts = ev.split(/[,;:]/).map((s) => s.trim()).filter(Boolean)
-    if (parts.some((p) => broadDirectory(p, home) || sensitiveHostPath(p, home))) {
+    const parts = splitScopePaths(ev)
+    if (parts.some(unsafeScope)) {
       add(
         'HIGH',
         'FILESYSTEM_SCOPE',
         envLocation(ek),
-        'Directory scope variable includes a root, home, system or credential path.',
+        'Directory scope includes a root, home, system or credential path. Restrict the variable to project paths.',
       )
       break
     }
@@ -461,57 +309,52 @@ export function checkServer(
       'Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory.',
     )
 
-  // Universal TLS verification checks
+  // Keep the original argument indexes, including any env wrapper.
+  const tlsIndex = args.findIndex(a => a === '--insecure' || a === '--no-check-certificate')
   const tlsKey = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY'].find(
     (key) => key === 'GIT_SSL_NO_VERIFY' ? /^(?:1|true)$/i.test(env[key] || '') : env[key] === '0',
   )
-  if (tlsKey || args.some((a) => a === '--insecure' || a === '--no-check-certificate')) {
+  if (tlsKey || tlsIndex !== -1) {
     add(
       'HIGH',
       'TLS_DISABLED',
-      tlsKey ? envLocation(tlsKey) : '.args',
-      'TLS certificate verification is disabled.',
+      tlsKey ? envLocation(tlsKey) : '.args[' + tlsIndex + ']',
+      'A setting disables TLS verification. Remove the override and configure trusted certificates.',
     )
   }
 
-  // Universal dangerous runtime & capability flags
-  if (
-    (runner === 'deno' && args.some((a) => a === '-A' || a === '--allow-all')) ||
-    args.some((a) =>
-      ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(a.toLowerCase()),
-    )
-  ) {
+  const unrestricted = launchInfo.denoAllIndex ?? args.findIndex(a =>
+    ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(a.toLowerCase()))
+  const broad = launchInfo.denoWriteIndex ?? args.findIndex(a =>
+    a.toLowerCase() === '--allow-private-ips' || (runner !== 'deno' && a.toLowerCase() === '--allow-write'))
+  if (unrestricted !== -1 || broad !== -1) {
     add(
-      'HIGH',
+      unrestricted !== -1 ? 'HIGH' : 'WARN',
       'UNSAFE_CAPABILITY',
-      '.args',
-      'Unrestricted runtime permission or sandbox-disable flag enabled.',
-    )
-  } else if (
-    args.some((a) => ['--allow-private-ips', '--allow-write'].includes(a.toLowerCase()))
-  ) {
-    add(
-      'WARN',
-      'UNSAFE_CAPABILITY',
-      '.args',
-      'Broad network or write capability flag enabled. Confirm least-privilege scope.',
+      '.args[' + (unrestricted !== -1 ? unrestricted : broad) + ']',
+      unrestricted !== -1
+        ? 'Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access.'
+        : 'Broad network or write capability. Restrict access to the required destinations or directories.',
     )
   }
 
   // Universal client tool auto-approval checks
   for (const field of ['autoApprove', 'alwaysAllow'] as const) {
     const list = server[field]
-    if (!Array.isArray(list) || !list.length) continue
-    const highRisk = list.some(
-      (item) => typeof item === 'string' && (item.trim() === '*' || destructiveToolName.test(item)),
-    )
+    if (!Array.isArray(list)) continue
+    const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+    if (!names.length) continue
+    const highRisk = names.some((name) => {
+      const words = name.trim().replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      return words === '*' || destructiveToolName.test(words)
+    })
     add(
       highRisk ? 'HIGH' : 'WARN',
       'AUTO_APPROVE',
       '.' + field,
       highRisk
-        ? 'Wildcard or write/exec tool auto-approval allows silent execution on prompt injection.'
-        : 'Static tool auto-approval bypasses interactive confirmation.',
+        ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
+        : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
     )
   }
 
@@ -560,20 +403,6 @@ export function checkServer(
       'HTML parsing may launch npm install. Review --no-readability-js.',
     )
 
-  // Wrapper assignments are process arguments. Only summarize keys from the configured env block.
-  const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim())
-  if (vars.length) {
-    const values = new Set([...Object.values(configured), ...Object.values(env), ...args, command])
-    const keys = vars.map((k) =>
-      !values.has(k) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k) ? k : MASK,
-    )
-    const literalCount = vars.filter((k) => !reference.test(configured[k].trim())).length
-    add('INFO', 'ENV_CREDENTIALS', '.env', 'Review credential lifetime and storage.', {
-      count: keys.length,
-      keys,
-      literalCount,
-      value: MASK,
-    })
-  }
+  checkEnvironment(configured, env, args, command, add)
   return launchInfo
 }

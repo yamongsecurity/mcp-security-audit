@@ -167,8 +167,12 @@ In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `T
 
 A finding describes a configuration risk. Static checks cannot establish which files a process actually reads, where it connects or whether the installed package contains vulnerable code.
 
+The **[guide to all 24 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
+
+A credential reference can have different consequences depending on where it appears. For example, `Bearer ${env:TOKEN}` in an authorization header is a reference. A reference supplied to `--token` can expand into process arguments, so the scanner still reports `ARG_SECRET` and explains why. The scanner never expands either form.
+
 <details>
-<summary>All 24 rule IDs, severities and detection criteria</summary>
+<summary>How the scanner interprets launchers and paths</summary>
 
 Universal checks apply to custom servers as well as published packages. Package advisories reflect the versions and behavior we reviewed. Treat findings as prompts for review.
 
@@ -178,30 +182,7 @@ For Unix `env` launches, the scanner follows literal arguments to the underlying
 
 Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliases for `/tmp`, `/var/tmp` and `/var/run/docker.sock`. Granting access to all of `/private`, `/var` or `/var/db` also triggers a scope finding. A project directory below one of these paths is assessed separately. These comparisons use the configuration text and require no access to the referenced paths.
 
-| Severity | Rule | Scope | What it detects |
-| --- | --- | --- | --- |
-| `HIGH` | `DB_PASSWORD` | Universal | Embedded database or broker passwords in connection URIs (`postgres://`, `mysql://`, `mongodb+srv://`, `redis://`, `amqp://`, etc.) or `?password=` query strings in `command`/`args`. |
-| `HIGH` | `ARG_SECRET` | Universal | API keys, tokens, bearer headers, secret assignments, or recognizable credential prefixes (`sk-ant-`, `sk-proj-`, `ghp_`, `github_pat_`, `xoxb-`, `AKIA`, `glpat-`, JWTs) exposed in `argv` (`ps aux` / `/proc/<pid>/cmdline`). |
-| `HIGH` | `INSECURE_REMOTE_URL` | Universal | Non-loopback `http://` or `ws://` remote MCP endpoints (`url`, `serverUrl`, `httpUrl`, or bridge URLs) transmitting prompts, auth headers, and tool outputs in cleartext. |
-| `HIGH` | `REMOTE_SECRET` | Universal | Credentials embedded in remote MCP URLs (userinfo or `?token=` / `?api_key=` params) or literal credentials in `headers`, Codex `http_headers` or Codex `oauth.client_secret`. |
-| `HIGH` | `FILESYSTEM_SCOPE` | Universal | Root (`/` or `C:\`), full home directory (`~`, `$HOME`, `%USERPROFILE%`), or credential stores (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gcloud`, `~/.azure`, `/etc`, `docker.sock`) passed to any server's `args` or scope `env` vars. |
-| `HIGH` | `DOCKER_PRIVILEGED` | Universal | `docker run` / `podman run` MCP containers using `--privileged`, `--pid=host`, `--cap-add=ALL` / `SYS_ADMIN`, or bind-mounting `docker.sock`, host root, home, or credential directories. |
-| `HIGH` | `REMOTE_CODE_PIPE` | Universal | Shell commands piping remote downloads directly into an interpreter (`curl ... \| sh`, `wget ... \| bash`, `iwr ... \| iex`). |
-| `HIGH` | `TEMP_EXECUTABLE` | Universal | Executables or entry scripts launched directly from `/tmp`, `/var/tmp`, `%TEMP%`, or `~/Downloads`. Data and output path arguments are not treated as executables. |
-| `HIGH` | `TLS_DISABLED` | Universal | Disabled TLS verification (`NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY=1`, `--insecure`). |
-| `HIGH` / `WARN` | `AUTO_APPROVE` | Universal | Client `autoApprove` or `alwaysAllow` lists (`HIGH` on `"*"` or write/exec/SQL/eval tool names, `WARN` on static read-only auto-approval). |
-| `HIGH` / `WARN` | `UNSAFE_CAPABILITY` | Universal | Unrestricted runtime flags (`deno run -A`, `--dangerously-skip-permissions`, `--no-sandbox`, `--unsafe` as `HIGH`, `--allow-private-ips`, `--allow-write` as `WARN`). |
-| `HIGH` | `RETIRED` | Advisory | Archived or deprecated packages (`@modelcontextprotocol/server-github`, `server-slack`, `server-postgres`, `server-puppeteer`, `@stripe/mcp`, `mcp-server-sqlite`). |
-| `HIGH` | `GIT_SCOPE`, `MEMORY_PATH` | Advisory | `mcp-server-git` without a repository limit or `server-memory` without a configured `MEMORY_FILE_PATH`. |
-| `WARN` | `BROWSER_SCOPE` | Advisory | Review the browser profile, exposed tools and plaintext snapshots for `@playwright/mcp`. An explicit `--no-sandbox` flag independently triggers `HIGH` under `UNSAFE_CAPABILITY`. |
-| `WARN` | `UNPINNED` | Universal | Floating or unpinned versions across `npx`, `npm exec`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bunx`, `uvx`, `uv tool run`, `pipx run`, `go run`, `deno run npm:/jsr:`, and `:latest` or untagged `docker`/`podman` images. |
-| `WARN` | `PROXY_REVIEW` | Universal | Checks for `NO_PROXY=*`, missing proxy opt-in on selected packages and bridges, and unrecognized Node launches when proxy variables or `--require-proxy` apply. Recognizes `NODE_USE_ENV_PROXY=1`, `--use-env-proxy` and bridge `--enable-proxy` flags. |
-| `WARN` | `DOCKER_HOST_NET` | Universal | Containerized MCP servers running with `--network=host`. |
-| `WARN` | `INLINE_CODE` | Universal | Node.js or Python evaluates code supplied on the command line, such as `node -e`, `node --eval`, `node --print` or `python3 -c`. The report identifies the flag and omits the code. |
-| `WARN` | `ENV_WRAPPER` | Universal | The scanner cannot identify the command inside `env`, for example when `env -S` would have to split a string. Review the command manually. |
-| `WARN` | `SHELL_WRAPPER` | Universal | Inline shell wrappers (`sh -c`, `bash -c`, `powershell -Command`, `npx -c`, `npm exec --call`) obscuring executed binaries and arguments. |
-| `WARN` | `UNMAINTAINED`, `RUNTIME_INSTALL` | Advisory | Local `@notionhq/notion-mcp-server` maintenance notice, and `mcp-server-fetch` first-use `npm install` when `--no-readability-js` is omitted. |
-| `INFO` | `ENV_CREDENTIALS` | Universal | Counts credential-shaped `env` variable names and distinguishes literal strings from `${...}` variable references without printing values. |
+The scanner interprets options in their launch context. For example, `-p` selects a Python interpreter in [uv tool run](https://docs.astral.sh/uv/reference/cli/#uv-tool-run) and a package in [npx](https://docs.npmjs.com/cli/v11/commands/npm-exec/). For Docker and Podman, the scanner checks host options before the image. A server argument following the image cannot grant the container host network access.
 
 </details>
 
@@ -309,7 +290,9 @@ Found a false positive or a configuration the scanner missed? Include a minimal 
 
 ### Build the scanner
 
-The [TypeScript source](scanner/src/) is the source of truth. Edit it and commit the rebuilt [standalone script](scanner/check-mcp-posture.mjs) with your changes. To rebuild locally with the same tools as CI, use Node.js 24 and run the following from the repository root.
+Write scanner logic in [strict TypeScript](scanner/src/) and commit the rebuilt [standalone script](scanner/check-mcp-posture.mjs). The [JavaScript tests](tests/scanner.test.mjs) import and run that exact file on every supported Node.js version. Keep the [research harness](audit/) separate from the scanner.
+
+For a rule change, include a synthetic case that triggers it, a similar case that should pass and the expected severity and location. Check redaction and update the [rule guide](docs/rules.md). To rebuild with the same tools as CI, use Node.js 24 from the repository root.
 
 ```sh
 npm ci --ignore-scripts
