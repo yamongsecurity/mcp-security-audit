@@ -36,10 +36,16 @@ function statusOf({ servers, errors, coverage }: Scan): keyof typeof statuses {
 }
 
 export function finish(scan: Scan) {
-  return { ...scan, coverage: { status: statusOf(scan), ...scan.coverage } }
+  return { schemaVersion: 1 as const, ...scan, coverage: { status: statusOf(scan), ...scan.coverage } }
 }
 
-export function render(report: ReturnType<typeof finish>) {
+export type Report = ReturnType<typeof finish>
+
+export function exitCode(report: Report) {
+  return report.errors.length ? 2 : report.counts.HIGH ? 1 : 0
+}
+
+export function render(report: Report) {
   const { files, servers, counts, errors, findings, coverage } = report
   const output = [
     'MCP posture | offline configuration review',

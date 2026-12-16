@@ -173,6 +173,7 @@ test('pinned hardened fixture has zero findings', () => {
   const p = execute(['--path', fixture('hardened'), '--json'])
   assert.equal(p.status, 0)
   const baseline = JSON.parse(p.stdout)
+  assert.equal(baseline.schemaVersion, 1)
   assert.deepEqual(baseline.findings, [])
   assert.ok(!Object.hasOwn(baseline, 'inventory'))
   const { inventory, ...report } = JSON.parse(execute(['--path', fixture('hardened'), '--inventory', '--json']).stdout)
@@ -334,6 +335,7 @@ test('coverage distinguishes empty, unsupported and failed inputs independently 
   ]) {
     const report = inspectFile(content)
     assert.equal(report.exit, exit)
+    assert.equal(report.schemaVersion, 1)
     assert.equal(report.coverage.status, status)
     assert.equal(report.servers, 0)
     assert.deepEqual(report.coverage.empty, status === 'NO_SERVERS' ? ['Custom #1'] : [])
@@ -360,6 +362,80 @@ test('coverage distinguishes empty, unsupported and failed inputs independently 
   assert.equal(JSON.parse(missing.stdout).coverage.status, 'ERROR')
 })
 
+test('SARIF preserves reported findings and levels using only logical locations', () => {
+  const args = ['--path', fixture('risky'), '--path', fixture('mixed'), '--require-proxy']
+  const json = execute([...args, '--json'])
+  const sarif = execute([...args, '--sarif'])
+  assert.equal(sarif.status, 1)
+  assert.equal(sarif.stderr, '')
+  const report = JSON.parse(json.stdout)
+  const log = JSON.parse(sarif.stdout)
+  assert.equal(log.version, '2.1.0')
+  assert.equal(log.runs.length, 1)
+  const [run] = log.runs
+  const { rules } = run.tool.driver
+  assert.deepEqual(rules.map(rule => rule.id), [...new Set(report.findings.map(f => f.rule))].sort())
+  assert.deepEqual(run.properties.counts, report.counts)
+  assert.deepEqual(run.properties.coverage, report.coverage)
+  assert.equal(run.properties.servers, report.servers)
+  assert.equal(run.invocations[0].executionSuccessful, true)
+  assert.equal(run.invocations[0].exitCode, 1)
+  assert.deepEqual(run.invocations[0].toolExecutionNotifications, [])
+  const level = { HIGH: 'error', WARN: 'warning', INFO: 'note' }
+  assert.equal(run.results.length, report.findings.length)
+  run.results.forEach((result, i) => {
+    const finding = report.findings[i]
+    assert.equal(result.ruleId, finding.rule)
+    assert.equal(rules[result.ruleIndex].id, finding.rule)
+    assert.equal(result.level, level[finding.severity])
+    assert.equal(result.message.text, finding.message)
+    assert.deepEqual(result.locations, [{ logicalLocations: [{ fullyQualifiedName: finding.location }] }])
+  })
+  assert.doesNotMatch(sarif.stdout, /physicalLocation|DEMO_API_KEY|STRIPE_SECRET_KEY|SECOND_TOKEN|risky\.json|proxy\.invalid/)
+})
+
+test('SARIF distinguishes clean scans, gaps and input failures without dropping valid results', (t) => {
+  const root = temp(t)
+  const missing = path.join(root, 'DEMO_MISSING_PRIVATE.json')
+  const clean = ['--path', codex]
+  const malformed = path.join(root, 'DEMO_CONFIG_PRIVATE.toml')
+  fs.writeFileSync(malformed, '[DEMO_SECRET_PRIVATE')
+  const empty = path.join(root, 'DEMO_EMPTY_PRIVATE.json')
+  fs.writeFileSync(empty, '{"servers":{}}')
+  for (const [args, status, code, notifications] of [
+    [clean, 'COMPLETE', 0, []],
+    [['--workspace', root], 'NO_INPUTS', 0, ['NO_INPUTS']],
+    [['--path', empty], 'NO_SERVERS', 0, ['NO_SERVERS']],
+    [['--path', file('../package.json')], 'UNSUPPORTED', 0, ['UNSUPPORTED']],
+    [[...clean, '--path', file('../package.json')], 'PARTIAL', 0, ['PARTIAL']],
+    [['--path', malformed], 'ERROR', 2, ['INVALID_TOML']],
+    [['--path', fixture('risky'), '--path', missing], 'PARTIAL', 2, ['NOT_FOUND', 'PARTIAL']],
+  ]) {
+    const p = execute(['--sarif', ...args], root)
+    assert.equal(p.status, code, status)
+    assert.equal(p.stderr, '')
+    const [run] = JSON.parse(p.stdout).runs
+    assert.equal(run.properties.schemaVersion, 1)
+    assert.equal(run.properties.coverage.status, status)
+    const [invocation] = run.invocations
+    assert.equal(invocation.executionSuccessful, code !== 2)
+    assert.equal(invocation.exitCode, code)
+    assert.deepEqual(invocation.toolExecutionNotifications.map(n => n.descriptor.id), notifications)
+    if (args.includes(missing)) {
+      assert.ok(run.results.some(r => r.ruleId === 'DB_PASSWORD'))
+      assert.equal(invocation.toolExecutionNotifications[0].level, 'error')
+    } else assert.deepEqual(run.results, [])
+  }
+})
+
+test('incompatible reporting flags fail before scanning and leave stdout empty', () => {
+  for (const flags of [['--json', '--sarif'], ['--sarif', '--json'], ['--inventory', '--sarif']]) {
+    const p = execute([...flags, '--path', 'DEMO_INPUT_PRIVATE'])
+    assert.equal(p.status, 2)
+    assert.equal(p.stdout, '')
+    assert.match(p.stderr, /Usage/)
+  }
+})
 test('JSONC leaves URLs, escaped quotes and comment markers in strings intact', () => {
   const expected = { servers: { a: { url: 'https://example.invalid/a,}/*x*/"y' } } }
   const raw = JSON.stringify(expected)

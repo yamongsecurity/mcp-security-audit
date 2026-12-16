@@ -2026,7 +2026,10 @@ function statusOf({ servers, errors, coverage }) {
   return inspected ? "NO_SERVERS" : "NO_INPUTS";
 }
 function finish(scan) {
-  return { ...scan, coverage: { status: statusOf(scan), ...scan.coverage } };
+  return { schemaVersion: 1, ...scan, coverage: { status: statusOf(scan), ...scan.coverage } };
+}
+function exitCode(report) {
+  return report.errors.length ? 2 : report.counts.HIGH ? 1 : 0;
 }
 function render(report) {
   const { files, servers, counts, errors, findings, coverage } = report;
@@ -2064,8 +2067,54 @@ function render(report) {
   return output.join("\n");
 }
 
+// scanner/src/sarif.ts
+var levels = { HIGH: "error", WARN: "warning", INFO: "note" };
+var repository = "https://github.com/yamongsecurity/mcp-security-audit";
+function notifications({ errors, coverage }) {
+  const notes = errors.map(({ code, source, message }) => ({
+    level: "error",
+    descriptor: { id: code },
+    message: { text: source + " | " + message }
+  }));
+  if (coverage.status !== "COMPLETE" && coverage.status !== "ERROR") {
+    notes.push({
+      level: "warning",
+      descriptor: { id: coverage.status },
+      message: { text: "Scan coverage is " + coverage.status + ". Review the selected inputs and workspace limits." }
+    });
+  }
+  return notes;
+}
+function sarif(report) {
+  const { findings, files, servers, counts, coverage, schemaVersion } = report;
+  const ruleIds = [...new Set(findings.map((f) => f.rule))].sort();
+  const rules = ruleIds.map((id) => ({ id, helpUri: repository + "/blob/main/docs/rules.md" }));
+  const code = exitCode(report);
+  const results = findings.map(({ rule, severity, location, message }) => ({
+    ruleId: rule,
+    ruleIndex: ruleIds.indexOf(rule),
+    level: levels[severity],
+    message: { text: message },
+    locations: [{ logicalLocations: [{ fullyQualifiedName: location }] }]
+  }));
+  return {
+    $schema: "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+    version: "2.1.0",
+    runs: [{
+      tool: { driver: { name: "MCP Security Audit", informationUri: repository, rules } },
+      results,
+      invocations: [{
+        exitCode: code,
+        executionSuccessful: code !== 2,
+        toolExecutionNotifications: notifications(report)
+      }],
+      properties: { schemaVersion, files, servers, counts, coverage }
+    }]
+  };
+}
+
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json | --sarif] [--help]";
 var help = [
   usage,
   "",
@@ -2075,19 +2124,26 @@ var help = [
   "  --workspace DIR   Search for project configs up to five levels deep.",
   "  --require-proxy   Warn about missing proxy settings on selected launchers.",
   "  --inventory       List all recognized servers, including those without findings.",
-  "  --json            Print a machine-readable report with redacted values.",
+  "  --json            Print a versioned JSON report with redacted values.",
+  "  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.",
   "",
   "Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.",
   "Check coverage.status and the server count. Exit 0 alone does not guarantee full coverage."
 ].join("\n");
+function usageError(json) {
+  console.error(json ? JSON.stringify({ error: usage }) : usage);
+  process.exitCode = 2;
+}
 function main(argv) {
   const json = argv.includes("--json");
   const requireProxy = argv.includes("--require-proxy");
   const inventory = argv.includes("--inventory");
+  const asSarif = argv.includes("--sarif");
+  if (asSarif && (json || inventory)) return usageError(json);
   const custom = [];
   const workspaces = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--json" || argv[i] === "--require-proxy" || argv[i] === "--inventory") continue;
+    if (["--json", "--sarif", "--require-proxy", "--inventory"].includes(argv[i])) continue;
     if (argv[i] === "--help" || argv[i] === "-h") {
       console.log(help);
       return;
@@ -2100,9 +2156,7 @@ function main(argv) {
       workspaces.push(argv[++i]);
       continue;
     }
-    console.error(json ? JSON.stringify({ error: usage }) : usage);
-    process.exitCode = 2;
-    return;
+    return usageError(json);
   }
   const scan = {
     files: 0,
@@ -2159,8 +2213,9 @@ function main(argv) {
     }
   }
   const report = finish(scan);
-  console.log(json ? JSON.stringify(report, null, 2) : render(report));
-  process.exitCode = scan.errors.length ? 2 : scan.counts.HIGH ? 1 : 0;
+  if (json || asSarif) console.log(JSON.stringify(asSarif ? sarif(report) : report, null, 2));
+  else console.log(render(report));
+  process.exitCode = exitCode(report);
 }
 function isEntryPoint() {
   const meta = import.meta;
