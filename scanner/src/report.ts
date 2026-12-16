@@ -1,0 +1,81 @@
+import type { ScanError, WalkLimit } from './inputs'
+import type { Finding, Severity } from './model'
+
+const statuses = {
+  COMPLETE: 'Inspected all recognized entries in scope.',
+  NO_SERVERS: 'Recognized MCP settings, but the server lists were empty.',
+  NO_INPUTS: 'No configurations found. Check the working directory or pass --path or --workspace.',
+  UNSUPPORTED: 'No recognized MCP server list. Check the input format.',
+  PARTIAL: 'Some inputs or directories could not be fully inspected.',
+  ERROR: 'Input errors prevented inspection of any valid server list.',
+}
+
+export interface Scan {
+  files: number
+  servers: number
+  counts: Record<Severity, number>
+  findings: Finding[]
+  errors: ScanError[]
+  coverage: {
+    empty: string[]
+    unsupported: string[]
+    limits: { source: string, code: WalkLimit }[]
+  }
+}
+
+// Coverage and severity are independent. A partial scan may still find HIGH risks.
+function statusOf({ servers, errors, coverage }: Scan): keyof typeof statuses {
+  const inspected = servers > 0 || coverage.empty.length > 0
+  if (errors.length) return inspected ? 'PARTIAL' : 'ERROR'
+  if (coverage.limits.length) return 'PARTIAL'
+  if (coverage.unsupported.length) return inspected ? 'PARTIAL' : 'UNSUPPORTED'
+  if (servers) return 'COMPLETE'
+  return inspected ? 'NO_SERVERS' : 'NO_INPUTS'
+}
+
+export function finish(scan: Scan) {
+  return { ...scan, coverage: { status: statusOf(scan), ...scan.coverage } }
+}
+
+export function render(report: ReturnType<typeof finish>) {
+  const { files, servers, counts, errors, findings, coverage } = report
+  const output = [
+    'MCP posture | offline configuration review',
+    files +
+      (files === 1 ? ' file, ' : ' files, ') +
+      servers +
+      (servers === 1 ? ' server' : ' servers') +
+      ' | HIGH ' +
+      counts.HIGH +
+      '  WARN ' +
+      counts.WARN +
+      '  INFO ' +
+      counts.INFO,
+    'Coverage: ' + coverage.status + ' | ' + statuses[coverage.status],
+  ]
+  for (const e of errors) output.push('[ERROR] ' + e.source + ' | ' + e.message)
+  for (const source of coverage.unsupported) output.push('[UNSUPPORTED] ' + source + ' | No recognized MCP server list.')
+  for (const source of coverage.empty) output.push('[EMPTY] ' + source + ' | Empty server list.')
+  for (const { source, code } of coverage.limits) {
+    output.push('[' + code + '] ' + source + ' | Scan omitted subdirectories separately with --workspace.')
+  }
+  for (const f of findings) {
+    const detail = f.keys
+      ? ' Keys: ' + f.count + ', possible literals: ' + f.literalCount + '. ' + f.keys.join(', ')
+      : ''
+    output.push(
+      '[' +
+        f.severity +
+        '] ' +
+        f.rule +
+        ' | ' +
+        f.location +
+        (f.package ? ' | ' + f.package : '') +
+        '\n  ' +
+        f.message +
+        detail +
+        (f.value ? ' ' + f.value : ''),
+    )
+  }
+  return output.join('\n')
+}

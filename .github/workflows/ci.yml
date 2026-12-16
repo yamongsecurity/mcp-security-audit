@@ -32,6 +32,12 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
+      - name: Type-check and verify the standalone scanner
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- scanner/check-mcp-posture.mjs
       - name: Test scanner and replay comparison
         run: node --test
       - name: Verify the published measurements

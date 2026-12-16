@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report coverage separately from findings in text and JSON. Distinguish empty lists, no inputs, unrecognized configurations, incomplete scans and input failures. Preserve the existing exit codes for findings and input errors.
+- Report workspace limits when they skip a subtree, distinguish files across workspace roots and count overlapping paths once. Treat whitespace-only launch targets as invalid entries.
+- Build the standalone scanner from strict TypeScript. The checked-in script still runs with Node.js alone.
+
 - Apply package and proxy checks through Unix `env` wrappers. Preserve the original argument indexes and report ambiguous commands as `ENV_WRAPPER`.
 - Recognize macOS paths under `/private` for sensitive directories, the Docker socket and temporary executables.
 - Warn about inline Node.js and Python code without printing or running it.
