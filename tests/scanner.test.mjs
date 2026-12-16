@@ -457,6 +457,53 @@ test('detect database passwords, bearer headers, separate or joined flags and ra
   ])
     assert.deepEqual(rules('local', args), ['ARG_SECRET'])
 })
+test('credential references and literal arguments yield distinct, redacted evidence', () => {
+  for (const args of [
+    ['--token', '${env:DEMO_TOKEN_PRIVATE}'], ['--token=${input:DEMO_TOKEN_PRIVATE}'],
+    ['DEMO_TOKEN=$DEMO_TOKEN_PRIVATE'], ['postgres://user:${env:DEMO_TOKEN_PRIVATE}@db.invalid/db'],
+  ]) {
+    const { findings } = inspect({ servers: { a: { command: 'local', args } } }, 'Test')
+    assert.equal(findings.length, 1)
+    assert.equal(findings[0].severity, 'HIGH')
+    assert.match(findings[0].message, /reference.*expand/i)
+    assert.doesNotMatch(JSON.stringify(findings), /DEMO_|db\.invalid/)
+  }
+  for (const args of [
+    ['--token', 'ghp_' + 'a'.repeat(30)], ['--header=Authorization: Bearer DEMO_AUTH_PRIVATE'],
+    ['--header', 'X-Auth-Token: DEMO_TOKEN_PRIVATE'], ['--header=Cookie: session=DEMO_SESSION_PRIVATE'],
+  ]) {
+    const { findings } = inspect({ servers: { a: { command: 'local', args } } }, 'Test')
+    assert.deepEqual(findings.map(f => [f.rule, f.location, f.value]),
+      [['ARG_SECRET', 'Test servers[1].args[' + (args.length - 1) + ']', '<redacted>']])
+    assert.doesNotMatch(JSON.stringify(findings), /DEMO_|ghp_/)
+  }
+  const env = {
+    AUTH_HEADER: 'Bearer ${env:TOKEN}', SERVICE_PASSWORD: '%PASS%', APP_TOKEN: '$APP_TOKEN',
+    SERVICE_SECRET: 'prefix-${TOKEN}', OTHER_TOKEN: 'DEMO_TOKEN_PRIVATE',
+  }
+  const { findings } = inspect({ servers: { a: { command: 'local', env } } }, 'Test')
+  assert.deepEqual(findings.map(f => [f.rule, f.count, f.literalCount]), [['ENV_CREDENTIALS', 5, 2]])
+  assert.doesNotMatch(JSON.stringify(findings), /DEMO_|prefix-/)
+})
+
+test('remote credentials use complete query names and do not duplicate database findings', () => {
+  for (const query of ['author=name', 'design=dark', 'tokenizer=model', 'monkey=1', 'sort_key=name',
+    'signature_method=demo', 'api_key=${env:TOKEN}', 'key=%24%7Binput%3Akey%7D']) {
+    assert.deepEqual(rules('local', ['https://service.invalid/mcp?' + query]), [], query)
+  }
+  for (const name of ['token', 'accessToken', 'api-key', 'X-Amz-Signature', 'secret', 'password', 'auth', 'sig']) {
+    const url = 'https://service.invalid/mcp?mode=demo&' + name + '=DEMO_QUERY_PRIVATE'
+    for (const arg of [url, '--url=' + url]) {
+      assert.deepEqual(rules('local', [arg]), ['REMOTE_SECRET'], name)
+    }
+  }
+  assert.deepEqual(rules('local', ['--url=http://example.invalid/mcp']), ['INSECURE_REMOTE_URL'])
+  assert.deepEqual(rules('local', ['https://service.invalid/mcp?password=${input:PASS}']), [])
+  assert.deepEqual(rules('local', ['postgres://db.invalid/main?password=DEMO_DB_PRIVATE']), ['DB_PASSWORD'])
+  assert.deepEqual(rules('local', ['--header=Authorization: Bearer ${env:TOKEN}']), [])
+  assert.deepEqual(rules('local', ['--header=X-Request-ID: demo']), [])
+})
+
 test('universal filesystem roots, profile aliases and credential directories on any MCP server', () => {
   const inspectDir = (dir) =>
     rules('python3', ['/opt/custom-mcp/server.py', dir], {}, {}, '/profiles/demo')
@@ -491,6 +538,7 @@ test('universal filesystem roots, profile aliases and credential directories on 
     'C:\\Users\\demo\\work',
     'D:\\projects\\mcp',
     'C:/Users/demo/work;D:/projects/mcp',
+    'C:/etc/work; D:/etc/work',
   ]) {
     assert.deepEqual(
       rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: value }),
@@ -503,6 +551,9 @@ test('universal filesystem roots, profile aliases and credential directories on 
     'D:\\projects\\.aws\\credentials',
     '/opt/work:C:\\Users\\demo\\.kube',
     'C:/Users/demo/work;D:/Users/demo/.azure',
+    'C:/Users/demo/work; D:/Windows/System32',
+    '/opt/work:${env:HOME}',
+    '$env:USERPROFILE',
   ]) {
     assert.deepEqual(
       rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_PATHS: value }),
@@ -513,6 +564,7 @@ test('universal filesystem roots, profile aliases and credential directories on 
 })
 test('scope checks for Git, memory and browser packages', () => {
   assert.deepEqual(rules('mcp-server-git', ['--repository']), ['GIT_SCOPE'])
+  assert.deepEqual(rules('mcp-server-git', ['--', '--repository', './ignored']), ['GIT_SCOPE'])
   assert.deepEqual(rules('mcp-server-git', ['--repository=./scoped']), [])
   assert.deepEqual(rules('mcp-server-git', ['-r', '.']), [])
   assert.deepEqual(rules('mcp-server-git', ['--repository=/']), ['FILESYSTEM_SCOPE'])
@@ -645,6 +697,12 @@ test('local Python runners recognize modules and project commands without assumi
   assert.deepEqual(rules('python3.12', ['-I', '-m', 'mcp_server_fetch']), ['RUNTIME_INSTALL'])
   assert.deepEqual(rules('python', ['app.py', '-m', 'mcp_server_git']), [])
   assert.deepEqual(rules('uv', ['run', 'python', '-m', 'mcp_server_sqlite']), ['RETIRED'])
+  for (const [runner, prefix] of [['uvx', []], ['uv', ['tool', 'run']]]) {
+    const args = [...prefix, '-p', '3.11', 'mcp-server-git==2026.12.11']
+    assert.deepEqual(rules(runner, args), ['GIT_SCOPE'])
+    assert.deepEqual(rules(runner, [...args, '-r', './project']), [])
+  }
+  assert.deepEqual(rules('npm', ['exec', '-p', '--', 'demo@1.0.0']), [])
 })
 test('floating runner specs across npx, bunx, pnpm dlx, pipx, go run, deno and docker', () => {
   for (const arg of ['sample', 'sample@latest', 'sample@^2.1.0', 'sample@1.0', '@team/name@next'])
@@ -768,8 +826,28 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
   assert.deepEqual(rules('node', ['server.js'], { NODE_TLS_REJECT_UNAUTHORIZED: '0' }), [
     'TLS_DISABLED',
   ])
-  assert.deepEqual(rules('deno', ['run', '-A', 'server.ts']), ['UNSAFE_CAPABILITY'])
+  for (const flag of ['-A', '--allow-all', '--allow-write']) {
+    assert.deepEqual(rules('deno', ['run', '--config', './deno.json', flag, 'server.ts']), ['UNSAFE_CAPABILITY'])
+    assert.deepEqual(rules('deno', ['run', 'server.ts', flag]), [])
+  }
+  assert.deepEqual(rules('deno', ['run', '--allow-write=./docs', 'server.ts']), [])
+  assert.deepEqual(rules('deno', ['run', '--config', 'deno.json', 'npm:demo']), ['UNPINNED'])
   assert.deepEqual(rules('node', ['server.js', '--allow-private-ips']), ['UNSAFE_CAPABILITY'])
+})
+test('auto-approval distinguishes destructive tool tokens from partial name matches', () => {
+  for (const [tool, severity] of [
+    ['*', 'HIGH'], ['writeFile', 'HIGH'], ['executeSQL', 'HIGH'], ['db/deleteRow', 'HIGH'],
+    ['readFile', 'WARN'], ['describe', 'WARN'], ['runnerStatus', 'WARN'], ['rewriteGuide', 'WARN'],
+  ]) {
+    for (const field of ['autoApprove', 'alwaysAllow']) {
+      const server = { command: 'local', [field]: [tool] }
+      const r = inspect({ servers: { a: server } }, 'Test')
+      assert.deepEqual(r.findings.map(f => [f.rule, f.severity, f.location]),
+        [['AUTO_APPROVE', severity, 'Test servers[1].' + field]], tool)
+    }
+  }
+  const server = { command: 'local', autoApprove: [], alwaysAllow: ['  '] }
+  assert.deepEqual(inspect({ servers: { a: server } }, 'Test').findings, [])
 })
 test('VS Code settings.json, Zed context_servers, Continue config and --workspace discovery', (t) => {
   const vscodeDoc = {
