@@ -94,6 +94,19 @@ const dbPassword =
 const knownTokenLiteral =
   /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/
 const scopeEnvKey = /^(?:ALLOWED_(?:DIRECTORIES|PATHS|ROOTS)|ROOT_(?:DIR|PATH)|WORKSPACE(?:_DIR|_ROOT)?|BASE_DIR)$/i
+function splitScopePaths(value: string): string[] {
+  const paths: string[] = []
+  let start = 0
+  for (let i = 0; i < value.length; i++) {
+    const delimiter = value[i] === ',' || value[i] === ';' ||
+      (value[i] === ':' && !(i === start + 1 && /^[a-z]$/i.test(value[start]) && /[\\/]/.test(value[i + 1] || '')))
+    if (!delimiter) continue
+    paths.push(value.slice(start, i).trim())
+    start = i + 1
+  }
+  paths.push(value.slice(start).trim())
+  return paths.filter(Boolean)
+}
 const destructiveToolName =
   /(?:^|[_.:-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:-])/i
 
@@ -424,7 +437,7 @@ export function checkServer(
   }
   for (const [ek, ev] of Object.entries(env)) {
     if (!scopeEnvKey.test(ek) || !ev.trim()) continue
-    const parts = ev.split(/[,;:]/).map((s) => s.trim()).filter(Boolean)
+    const parts = splitScopePaths(ev)
     if (parts.some((p) => broadDirectory(p, home) || sensitiveHostPath(p, home))) {
       add(
         'HIGH',

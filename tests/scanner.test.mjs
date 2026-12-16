@@ -487,6 +487,29 @@ test('universal filesystem roots, profile aliases and credential directories on 
     rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: '/opt/work,~/.ssh' }),
     ['FILESYSTEM_SCOPE'],
   )
+  for (const value of [
+    'C:\\Users\\demo\\work',
+    'D:\\projects\\mcp',
+    'C:/Users/demo/work;D:/projects/mcp',
+  ]) {
+    assert.deepEqual(
+      rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: value }),
+      [],
+      value,
+    )
+  }
+  for (const value of [
+    'C:\\Users\\demo\\.ssh',
+    'D:\\projects\\.aws\\credentials',
+    '/opt/work:C:\\Users\\demo\\.kube',
+    'C:/Users/demo/work;D:/Users/demo/.azure',
+  ]) {
+    assert.deepEqual(
+      rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_PATHS: value }),
+      ['FILESYSTEM_SCOPE'],
+      value,
+    )
+  }
 })
 test('scope checks for Git, memory and browser packages', () => {
   assert.deepEqual(rules('mcp-server-git', ['--repository']), ['GIT_SCOPE'])
