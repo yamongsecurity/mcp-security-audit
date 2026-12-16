@@ -1,62 +1,111 @@
 # MCP Security Audit
 
+**See what your MCP clients can launch and which permissions deserve a closer look.**
+
 [![CI](https://github.com/yamongsecurity/mcp-security-audit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yamongsecurity/mcp-security-audit/actions/workflows/ci.yml)
 [![Node.js 18 or newer](https://img.shields.io/badge/Node.js-18%2B-356427)](package.json)
 [![MIT license](https://img.shields.io/badge/license-MIT-365681)](LICENSE)
 
-Check local Model Context Protocol (MCP) settings for exposed credentials, excessive permissions and proxy risks. Then use the container traces to see which connections actually reached a proxy.
+Our goal is to help developers catch risky Model Context Protocol (MCP) settings before starting a server. The [scanner](scanner/check-mcp-posture.mjs) checks local JSON and JSONC files for exposed credentials, broad permissions and risky launch options.
 
-| Start here | Run from the repository root with Node.js 18+ |
-| --- | --- |
-| [Scan local MCP settings](scanner/check-mcp-posture.mjs) across 10 clients on Windows, macOS or Linux | `node scanner/check-mcp-posture.mjs` |
-| [Verify the 77-run dataset](audit/derived/matrix.csv) against recorded socket and proxy events | `node audit/verify.mjs` |
+- **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
+- **Redacted reports.** Reports mask secret values and omit private paths, server aliases and URLs.
+- **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
+- **One file, 24 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-Both commands work offline without installing packages. To compare a new `strace` run with the study, follow the [Docker replay guide](audit/README.md#what-you-can-reproduce). Replays download dependencies with security updates applied since the study.
-
-**What the traces showed.** With `HTTPS_PROXY` set on Node.js 22.24.0, `mcp-remote` completed a Cloudflare Docs search over two direct connections. The proxy saw zero CONNECTs. With `NODE_USE_ENV_PROXY=1`, the search succeeded again, this time with two CONNECTs and zero direct connections. [Compare the two runs](audit/README.md#reading-one-result).
-
-[Read the Yamong Security article](https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace) | [Scanner rules](#scanner-rules) | [14 servers, one bridge and two SDKs](#container-measurements) | [Report a security issue](SECURITY.md) | [Changelog](CHANGELOG.md)
+[Quickstart](#quickstart) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
-The [scanner](scanner/check-mcp-posture.mjs) is one file with zero dependencies. You can review it and copy it to any machine with Node.js 18 or later. It reads local JSON and JSONC files, makes no network requests, writes no files and never starts a configured server.
-
-Reports show positions and credential variable names. The scanner masks values with `<redacted>` and omits paths, aliases and private URLs.
-
 ### Quickstart
 
-Run the scanner from the directory you want to check. It looks for [user, managed and project settings](#auto-discovered-client-locations). Adjust the script path if you copied the file elsewhere.
+From the repository root, try the [synthetic example](tests/fixtures/risky.json). `--path` limits the scan to that file, so you can see the output without reading your own MCP settings.
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json
+```
+
+### Example report
+
+The example intentionally exits with code `1`. Here are the first two findings.
+
+```text
+MCP posture | offline configuration review
+1 file, 2 servers | HIGH 2  WARN 2  INFO 1
+[HIGH] RETIRED | Custom #1 mcpServers[1] | @modelcontextprotocol/server-postgres
+  Archived or retired package. Review a supported replacement.
+[HIGH] DB_PASSWORD | Custom #1 mcpServers[1].args[2] | @modelcontextprotocol/server-postgres
+  Database password in process arguments. Use a credential provider. <redacted>
+```
+
+`mcpServers[1].args[2]` means the **third argument of the first server**. Server positions start at 1 and argument indexes start at 0. In this case, a password in the connection string could appear in a process listing. Move authentication out of the command line and review the server's maintenance status.
+
+<details>
+<summary>See the remaining three findings</summary>
+
+```text
+[WARN] UNPINNED | Custom #1 mcpServers[1].args | @modelcontextprotocol/server-postgres
+  Pin the runner package or image to an exact version.
+[WARN] PROXY_REVIEW | Custom #1 mcpServers[2].env | mcp-remote
+  Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1.
+[INFO] ENV_CREDENTIALS | Custom #1 mcpServers[2].env | mcp-remote
+  Review credential lifetime and storage. Keys: 1, possible literals: 1. DEMO_API_KEY <redacted>
+```
+
+The scanner can include recognized package names and credential variable names. Review these before sharing a report. Proxy findings can vary with the environment inherited by the scanner.
+
+</details>
+
+### Scan your own settings
+
+Run the scanner from the project directory you want to inspect. If you copied the [single script](scanner/check-mcp-posture.mjs) elsewhere, adjust its path.
 
 ```sh
 node scanner/check-mcp-posture.mjs
 ```
 
-To try the scanner without reading your own configuration, use a synthetic fixture. The first example intentionally exits with code 1.
+| Task | Arguments to append |
+| --- | --- |
+| Inspect one file | `--path ./example.json` |
+| Search a workspace for project settings | `--workspace .` |
+| Review missing proxy settings for selected launchers | `--require-proxy` |
+| Produce a machine-readable report | `--json` |
+| Show usage and exit codes | `--help` |
 
-```sh
-node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json
-node scanner/check-mcp-posture.mjs --path tests/fixtures/hardened.json --json
-```
+Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
-To check a monorepo, replace the example directory with your workspace root.
+### Auto-discovered client locations
 
-```sh
-node scanner/check-mcp-posture.mjs --workspace /path/to/repos --require-proxy
-```
+With no explicit input, the scanner checks known user, managed and current-project locations for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue and Gemini CLI**.
 
-- `--path` and `--workspace` replace automatic discovery. The workspace scan looks for `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` up to five levels deep in at most 2,000 directories. It skips symlinks and common build and dependency directories.
-- `--require-proxy` adds warnings for missing proxy settings on recognized bridges and selected launchers. It cannot enforce routing. Check the environment inherited by the actual client.
-- Use local storage. The scanner rejects UNC paths, symlinked config files and files larger than 8 MiB. A mounted network drive can still appear local to the OS.
+<details>
+<summary>Show configuration paths for all 10 clients</summary>
 
-### Interpreting results in CI
+| Client | Discovered paths |
+| --- | --- |
+| Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
+| Claude Code | `~/.claude.json` (global and per-project `mcpServers`), `./.mcp.json`, and system `managed-mcp.json` |
+| Cursor | `~/.cursor/mcp.json` and `./.cursor/mcp.json` |
+| VS Code | User `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
+| Cline | `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
+| Roo Code | `Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` |
+| Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
+| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) |
+| Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
 
-| Exit | Meaning | What to check |
-| --- | --- | --- |
-| `0` | No `HIGH` findings in the inspected entries | Check `files` and `servers`. Both can be zero. Review warnings separately. |
-| `1` | At least one `HIGH` finding | Review the rule and location. Server positions start at 1 and argument indexes start at 0. |
-| `2` | Invalid usage or incomplete scan | Resolve input errors first. This code takes precedence even if other files have findings. |
+The scanner uses the platform's application settings directory for paths starting with `Code/`. On Linux, it respects `XDG_CONFIG_HOME` for application settings.
+
+</details>
+
+**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files.
 
 ### Scanning dotfiles
+
+Use regular files on local storage. The scanner rejects UNC paths and files larger than 8 MiB. A network mount can still appear local to the OS.
+
+<details>
+<summary>Using a dotfile manager or seeing a SYMLINK error?</summary>
 
 You can launch the scanner through a symlink. For configuration files, the scanner rejects links and junctions in the path, except for the standard top-level macOS aliases. A shared settings file can contain MCP entries, so automatic discovery reports `SYMLINK` and exits with code `2` if it cannot inspect that file. Findings from readable files still appear in the report.
 
@@ -70,26 +119,23 @@ This checks only the file you specify. Repeat `--path` to include other files. D
 
 In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
 
-### Example report
-
-The risky fixture produces the following output with default Node settings.
-
-```text
-MCP posture | offline configuration review
-1 file, 2 servers | HIGH 2  WARN 2  INFO 1
-[HIGH] RETIRED | Custom #1 mcpServers[1] | @modelcontextprotocol/server-postgres
-  Archived or retired package. Review a supported replacement.
-[HIGH] DB_PASSWORD | Custom #1 mcpServers[1].args[2] | @modelcontextprotocol/server-postgres
-  Database password in process arguments. Use a credential provider. <redacted>
-[WARN] UNPINNED | Custom #1 mcpServers[1].args | @modelcontextprotocol/server-postgres
-  Pin the runner package or image to an exact version.
-[WARN] PROXY_REVIEW | Custom #1 mcpServers[2].env | mcp-remote
-  Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1.
-[INFO] ENV_CREDENTIALS | Custom #1 mcpServers[2].env | mcp-remote
-  Review credential lifetime and storage. Keys: 1, possible literals: 1. DEMO_API_KEY <redacted>
-```
+</details>
 
 ## Scanner rules
+
+| Review area | Examples of what the scanner flags |
+| --- | --- |
+| Credentials | Passwords in database URLs, tokens in arguments, literal authorization headers |
+| File access | A whole home directory, SSH keys in scope, a missing Git repository limit |
+| Execution | Unpinned packages, inline code, executables launched from temporary directories |
+| Permissions | Automatic approval of write tools, privileged containers, disabled sandboxes |
+| Connections | Cleartext remote endpoints, disabled TLS verification, proxy settings to review |
+| Package advisories | Selected retired packages and package-specific storage or browser settings |
+
+A finding describes a configuration risk. Static checks cannot establish which files a process actually reads, where it connects or whether the installed package contains vulnerable code.
+
+<details>
+<summary>All 24 rule IDs, severities and detection criteria</summary>
 
 Universal checks apply to custom servers as well as published packages. Package advisories reflect the versions and behavior we reviewed. Treat findings as prompts for review.
 
@@ -124,26 +170,33 @@ Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliase
 | `WARN` | `UNMAINTAINED`, `RUNTIME_INSTALL` | Advisory | Local `@notionhq/notion-mcp-server` maintenance notice, and `mcp-server-fetch` first-use `npm install` when `--no-readability-js` is omitted. |
 | `INFO` | `ENV_CREDENTIALS` | Universal | Counts credential-shaped `env` variable names and distinguishes literal strings from `${...}` variable references without printing values. |
 
-Static configuration checks cannot prove live network routes, inspect custom wrapper scripts on disk, or verify the contents of pinned third-party packages. Confirm runtime proxy enforcement with controlled socket and proxy log checks.
+</details>
 
-### Auto-discovered client locations
+### Interpreting results in CI
 
-When `--path` and `--workspace` are omitted, the scanner inspects existing regular files across:
+Use `--json` to capture `files`, `servers`, `counts`, `findings` and `errors`. Try it with the [hardened example](tests/fixtures/hardened.json).
 
-| Client | Discovered paths |
-| --- | --- |
-| Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
-| Claude Code | `~/.claude.json` (global and per-project `mcpServers`), `./.mcp.json`, and system `managed-mcp.json` |
-| Cursor | `~/.cursor/mcp.json` and `./.cursor/mcp.json` |
-| VS Code | User `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
-| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
-| Cline | `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
-| Roo Code | `Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` |
-| Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
-| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) |
-| Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/hardened.json --json
+```
+
+| Exit | Meaning | Action |
+| --- | --- | --- |
+| `0` | No `HIGH` findings or reported errors | Check the number of inspected servers and review `WARN` and `INFO` findings. |
+| `1` | At least one `HIGH` finding | Review the indicated setting and rerun the scan after changes. |
+| `2` | Usage or input error | Resolve the error first. It takes precedence over findings from readable files. |
+
+> [!IMPORTANT]
+> **An empty scan can exit with code 0.** If CI expects a particular configuration, check `files` and `servers` against that expectation. A JSON object with no recognized MCP entries can count as a file with zero servers.
 
 ## Container measurements
+
+**Why does the scanner flag proxy settings for review?** In one [recorded comparison](audit/README.md#reading-one-result), `mcp-remote` completed the same Cloudflare Docs search twice on Node.js 22.24.0. The proxy recorded zero CONNECT requests in one run and two in the other. The socket records show how each request reached the service.
+
+[Read the study](https://yamong.io/blog/we-audited-14-popular-mcp-servers-under-strace) · [Browse 77 runs](audit/derived/matrix.csv) · [Inspect the evidence](audit/README.md#start-with-the-published-records)
+
+<details>
+<summary>Observed routes for 14 servers, one bridge and two SDK clients</summary>
 
 We traced [10 servers](audit/derived/phase1.json) on December 11, 2026. On December 13, we ran [77 isolated container cases](audit/derived/matrix.csv) with `strace` on Node.js 22.24.0. We added four vendor servers, the `mcp-remote` bridge and two SDK clients. The [replay harness](audit/scripts/replay.sh) covers the 77 cases. The first study is available as a summary.
 
@@ -169,6 +222,8 @@ The table shows observed routes with direct egress available. A 401 establishes 
 | `@modelcontextprotocol/sdk` (SDK v1) | 1.32.2 | Direct TCP 443 (`StreamableHTTP` default global `fetch`) | Proxied (`CONNECT`) |
 | `@modelcontextprotocol/client` (SDK v2) | 2.5.0 | Direct TCP 443 (`StreamableHTTP` default global `fetch`) | Proxied (`CONNECT`) |
 
+</details>
+
 ### Verify offline records and run tests
 
 ```sh
@@ -184,23 +239,16 @@ To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from 
 
 ### Replay the Docker experiments
 
-Choose one mode on Linux x86-64 with Docker Engine and Bash. Both modes download dependencies and run third-party code. Only `--live` contacts public services during measurement. Use a disposable host without real credentials.
+> [!WARNING]
+> Docker replay downloads dependencies and runs third-party code. Use a disposable Linux x86-64 host without real credentials or sensitive mounts. Read the [security precautions](SECURITY.md#replay-dependencies) first.
 
-```sh
-# Replay 12 isolated local-TLS control cases (no external traffic during measurement)
-bash audit/scripts/replay.sh --fixture
+The [replay guide](audit/README.md#run-the-extension) covers 12 local controls and the full 77-run experiment. The local controls disable external networking during measurement. The full experiment contacts public services. [Updated replay dependencies](audit/README.md#what-you-can-reproduce) may change results compared with the published study.
 
-# Replay all 77 cases (includes anonymous Cloudflare Docs queries and synthetic auth checks)
-bash audit/scripts/replay.sh --live
-```
+## Contributing
 
-To compare either replay with the published results, replace `REPLAY_DIR` with the directory printed by the script.
+Found a false positive or a configuration the scanner missed? Include a minimal synthetic example, your OS and Node.js version, the expected result and the rule ID if available. Run `npm test` before submitting changes. [Report vulnerabilities privately](SECURITY.md).
 
-```sh
-node audit/verify.mjs REPLAY_DIR/derived/matrix.json
-```
-
-See the [replay guide](audit/README.md) for mode-specific checks, expected variation and the network configuration.
+[Changelog](CHANGELOG.md) · [Pull request template](.github/pull_request_template.md)
 
 ## License
 
