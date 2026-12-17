@@ -68,11 +68,11 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
     for (const group of ['stored', 'plugins', 'examples']) visit(doc[group], 'global=' + global + ' ' + group, true)
     return
   }
-  if (layout === 'deepchat') {
+  if (layout === 'deepchat' || layout === 'ragflow') {
     if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
     return
   }
-  if (layout === 'sim') {
+  if (layout === 'sim' || layout === 'weknora') {
     if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
     if (Object.hasOwn(doc, 'url')) visit([doc], 'server', true)
     return
@@ -134,6 +134,14 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
 function transportType(value: unknown) {
   return value === 'streamable_http' || value === 'streamableHttp' || value === 'streamable'
     ? 'streamable-http' : value
+}
+
+// Keep the common map reader for previously accepted declarations outside
+// these clients' native remote server formats.
+export function entryLayout(layout: Layout | undefined, prefix: string, entry: unknown) {
+  if (layout === 'weknora' && prefix === 'mcpServers') return 'mcpServers'
+  if (layout === 'ragflow' && isMap(entry) && !Object.hasOwn(entry, 'url')) return 'mcpServers'
+  return layout
 }
 
 export function hasLegacyBindings(values: Record<string, unknown>) {
@@ -207,7 +215,7 @@ function chatHeaders(value: unknown) {
 // and repository SARIF both refer to the same field.
 export function profileFields(raw: Record<string, unknown>, layout: Layout) {
   if (layout === 'llama-server' || layout === 'llama-ui' || layout === 'llama-cpp' ||
-    layout === 'huggingchat-ui' || layout === 'sim') {
+    layout === 'huggingchat-ui' || layout === 'sim' || layout === 'weknora' || layout === 'ragflow') {
     return {
       native: false, source: raw, vector: false, headerSource: raw,
       headers: 'headers', env: 'env', url: 'url', command: 'command',
@@ -236,6 +244,20 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
 }
 
 export function profileServer(raw: Record<string, unknown>, layout: Layout) {
+  // RAGFlow flattens substitution variables alongside its connection fields.
+  // A variable named "command" or "env" is not a local launch instruction.
+  if (layout === 'ragflow') {
+    if (raw.authorization_token !== undefined && typeof raw.authorization_token !== 'string') return null
+    return { url: raw.url, type: transportType(raw.type), headers: raw.headers, ragflowVariables: raw }
+  }
+  if (layout === 'weknora') {
+    if (raw.command !== undefined) return null
+    const type = raw.type ?? raw.transport
+    return {
+      url: raw.url, headers: raw.headers,
+      type: type === 'http-streamable' ? 'streamable-http' : transportType(type),
+    }
+  }
   if (layout === 'continue' && (
     (raw.requestOptions !== undefined && !isMap(raw.requestOptions)) ||
     (raw.apiKey !== undefined && typeof raw.apiKey !== 'string')

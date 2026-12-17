@@ -5,7 +5,7 @@ export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
   'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
   'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue' |
-  'deepchat-snapshot' | 'deepchat'
+  'deepchat-snapshot' | 'deepchat' | 'ragflow' | 'weknora'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
 export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw' | 'vscode' | 'continue'
@@ -147,9 +147,9 @@ export const clients: Client[] = [
   client('openmanus', 'OpenManus', 'mcpServers', ['./config/mcp.json']),
   client('owl', 'OWL', 'mcpServers', ['./mcp_servers_config.json']),
   client('qwenpaw', 'QwenPaw (CoPaw)', 'qwenpaw-card', [{ root: '~/.qwenpaw', directory: 'qwenpaw' }]),
-  client('ragflow', 'RAGFlow', 'mcpServers', []),
+  client('ragflow', 'RAGFlow', 'ragflow', []),
   client('reasonix', 'DeepSeek Reasonix', 'mcpServers', '.mcp.json'),
   client('rowboat', 'Rowboat', 'mcpServers', ['~/.rowboat/config/mcp.json']),
   client('sim', 'Sim', 'sim', []),
-  client('weknora', 'WeKnora', 'mcpServers', []),
+  client('weknora', 'WeKnora', 'weknora', []),
 ]

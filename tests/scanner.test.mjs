@@ -496,7 +496,58 @@ test('saved web settings decode only documented MCP fields and retain valid sibl
   }
 })
 
-test('Chat UI custom headers and Sim saved secret references stay scoped to the selected profile', t => {
+test('RAGFlow exports flag stored tokens and local header bindings without exposing names or following references', t => {
+  const dir = temp(t)
+  const endpoint = { type: 'streamable-http', url: 'https://host.invalid/mcp', headers: {} }
+  const token = 'DEMO_TOKEN_PRIVATE'
+  const bound = { ...endpoint, DEMO_VAR_PRIVATE: token, headers: { 'X-Token': '${DEMO_VAR_PRIVATE}' } }
+  const raw = { ...endpoint, authorization_token: token }
+  const entries = {
+    DEMO_ALIAS_PRIVATE: raw,
+    fallback: { ...raw, headers: undefined },
+    shared: { ...raw, headers: { Authorization: 'Bearer ${authorization_token}' } },
+    bound,
+    reused: { ...bound, headers: { 'User-Agent': '$DEMO_VAR_PRIVATE', ...bound.headers } },
+    collision: { ...endpoint, command: token, env: 'value', headers: { 'X-API-Key': '$command' } },
+    custom: { ...bound, headers: { 'X-Custom': 'Bearer $DEMO_VAR_PRIVATE' } },
+    named: { ...endpoint, api_key: token, headers: { 'X-Custom': '${api_key}' } },
+    direct: { ...endpoint, headers: { Authorization: token } },
+    multiple: { ...bound, authorization_token: token },
+    missing: { ...endpoint, headers: bound.headers },
+    external: { ...bound, DEMO_VAR_PRIVATE: '${OTHER}', OTHER: token, authorization_token: '' },
+    environment: { ...endpoint, authorization_token: '$DEMO_VAR_PRIVATE' },
+    ordinary: { ...bound, headers: { 'User-Agent': '$DEMO_VAR_PRIVATE' } },
+    unused: { ...endpoint, api_key: token, headers: { 'User-Agent': '$$api_key' } },
+    inherited: { ...endpoint, headers: { Authorization: '$constructor' } },
+    reserved: { ...endpoint, headers: { Authorization: '$url', 'X-API-Key': '$type' } },
+  }
+  const scan = (client, mcpServers) => {
+    fs.writeFileSync(path.join(dir, 'export.json'), JSON.stringify({ mcpServers }))
+    const p = execute(['--client', client, '--path', 'export.json', '--json', '--inventory'], dir,
+      { DEMO_VAR_PRIVATE: token })
+    return [p.status, JSON.parse(p.stdout)]
+  }
+  const [status, report] = scan('ragflow', entries)
+  assert.equal(status, 1)
+  assert.equal(report.coverage.status, 'COMPLETE')
+  assert.deepEqual(Object.fromEntries(Object.keys(entries).map((k, i) => [k, report.inventory[i].findingCount])), {
+    DEMO_ALIAS_PRIVATE: 1, fallback: 1, shared: 1, bound: 1, reused: 1, collision: 1, custom: 1,
+    named: 1, direct: 1, multiple: 2, missing: 0, external: 0, environment: 0, ordinary: 0,
+    unused: 0, inherited: 0, reserved: 0,
+  })
+  assert.ok(report.inventory.every(s => s.transport === 'http'))
+  assert.ok(report.findings.every(f => f.rule === 'REMOTE_SECRET' && f.severity === 'HIGH' && f.value === '<redacted>'))
+  const [invalid, partial] = scan('ragflow', { bad: { ...endpoint, authorization_token: 42 }, bound })
+  assert.equal(invalid, 2)
+  assert.equal(partial.coverage.status, 'PARTIAL')
+  assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY'])
+  assert.deepEqual(partial.findings.map(f => f.rule), ['REMOTE_SECRET'])
+  assert.equal(scan('weknora', { raw, bound })[0], 0)
+  const legacy = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'] }
+  assert.deepEqual(scan('ragflow', { legacy, bound })[1].findings.map(f => f.rule), ['INLINE_CODE', 'REMOTE_SECRET'])
+})
+
+test('Chat UI, Sim and WeKnora remote entries stay scoped to the selected profile', t => {
   const dir = temp(t)
   const url = 'https://host.invalid/mcp'
   const auth = { key: 'Authorization', value: 'Bearer DEMO_TOKEN_PRIVATE' }
@@ -529,6 +580,10 @@ test('Chat UI custom headers and Sim saved secret references stay scoped to the 
   check('sim', { url: url + '?token=DEMO_KEY_PRIVATE{{API_KEY}}', headers: { Cookie: '{{BAD-KEY}}' } },
     1, 'COMPLETE', 1, ['REMOTE_SECRET', 'REMOTE_SECRET'])
   check('sim', { mcpServers: { a: { command: 'node' } } }, 2, 'ERROR', 0, [])
+  check('weknora', { url, headers: { Authorization: auth.value } }, 1, 'COMPLETE', 1, ['REMOTE_SECRET'])
+  check('weknora', { url, mcpServers: { a: { url } }, headers: { Authorization: auth.value } },
+    0, 'COMPLETE', 1, [])
+  check('weknora', { command: 'node', url }, 2, 'ERROR', 0, [])
   check('huggingchat-ui', [{ name: 'base', ...reference }], 1, 'COMPLETE', 1, ['REMOTE_SECRET', 'REMOTE_SECRET'])
 })
 
@@ -1446,6 +1501,11 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['ragflow', 'json', ['{"mcpServers":{"demo":{"type":"streamable-http","url":"https://host.invalid",',
+      '"authorization_token":"DEMO_TOKEN_PRIVATE",', '"DEMO_VAR_PRIVATE":"DEMO_KEY_PRIVATE",',
+      '"headers":{"X-Token":"${DEMO_VAR_PRIVATE}"}}}}'], [['REMOTE_SECRET', 2], ['REMOTE_SECRET', 3]]],
+    ['weknora', 'json', ['{"url":"https://host.invalid","headers":{',
+      '"Authorization":"DEMO_TOKEN_PRIVATE"}}'], [['REMOTE_SECRET', 2]]],
     ['deepchat', 'json', ['{"mcpServers":{"demo":{"type":"http","baseUrl":"https://host.invalid",',
       '"customHeaders":{', '"Authorization":"DEMO_TOKEN_PRIVATE"}}}}'], [['REMOTE_SECRET', 3]]],
     ['continue', 'yaml', ['mcpServers:', '  - name: demo', '    url: https://host.invalid',

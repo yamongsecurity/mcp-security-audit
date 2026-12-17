@@ -188,9 +188,9 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/common/mcp/config.py) | `maxkb` | Remote server map for a selected app or [workflow node](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/application/workflow/nodes/mcp_node/mcp_node.py#L18-L68). Referenced tools are not resolved. | `bare map` |
 | [mcpo](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/README.md) | `mcpo` | JSON config | `mcpServers` |
 | [Msty Studio](https://msty.ai/resources/blog/tools-calendar-example/) | `msty` | Tool JSON | `one entry` |
-| [RAGFlow](https://github.com/infiniflow/ragflow/blob/fb53dc9b4515fb79956d733e13055fe73e605869/example/mcp/parallel_search.json) | `ragflow` | JSON import | `mcpServers` |
+| [RAGFlow](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/service/mcp_export.go#L24-L86) | `ragflow` | [JSON import or export](scanning.md#ragflow-and-weknora). Exports can contain credentials. | `mcpServers` |
 | [Sim](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx) | `sim` | [Remote JSON](scanning.md#chat-ui-and-sim) | `mcpServers` or one `url` entry |
-| [WeKnora](https://github.com/Tencent/WeKnora/blob/9934eb99935cae283c988a4abb340e0244b4f8a3/website-docs/03-features/08-mcp.md) | `weknora` | JSON import | `mcpServers` |
+| [WeKnora](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/frontend/src/views/settings/components/McpServiceDialog.vue#L487-L607) | `weknora` | [Remote server import](scanning.md#ragflow-and-weknora) | `mcpServers` or one `url` entry |
 
 ## Selection and verification
 

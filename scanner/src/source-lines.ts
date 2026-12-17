@@ -99,6 +99,8 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
       const arg = /^\.args\[(\d+)\]$/.exec(field)
       const name = arg ? 'args' : field.slice(1)
       const item = arg?.[1] ?? member
+      if (layout === 'ragflow' && name === 'variables' && item !== undefined)
+        return lines.get(raw, item) ?? fallback
       if (fields.vector && (name === 'args' || name === 'command')) {
         const index = name === 'args' && item !== undefined ? Number(item) + 1 : 0
         return lines.get(raw.command, index) ?? fallback

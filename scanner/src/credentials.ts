@@ -33,6 +33,34 @@ function literalHeader(key: string, value: string, layout?: Layout) {
     (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v) || knownTokenLiteral.test(v))
 }
 
+// Inspect the stored value once per variable, even when many headers refer
+// to it. Never construct expanded headers or follow a second reference.
+function checkRagflowBindings(variables: Readonly<Record<string, unknown>>, headers: Server['headers'], add: Add) {
+  const token = variables.authorization_token
+  if (typeof token === 'string' && literalHeader('Authorization', token))
+    add('HIGH', 'REMOTE_SECRET', '.authorization_token',
+      'Literal RAGFlow authorization token. Remove the token and keep exports private.', { value: MASK })
+
+  const bindings = new Map<string, boolean>()
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    const match = /^(?:(Bearer|Basic|Token)\s+)?\$(?:([a-z_]\w*)|\{([a-z_]\w*)\})$/i.exec(value.trim())
+    if (!match) continue
+    const name = match[2] ?? match[3]
+    // The importer excludes these fields. The dedicated token is checked above.
+    if (['type', 'url', 'tools', 'headers', 'authorization_token'].includes(name) || !Object.hasOwn(variables, name)) continue
+    bindings.set(name, Boolean(match[1]) || sensitive.test(key) || bindings.get(name) === true)
+  }
+  for (const [name, credentialHeader] of bindings) {
+    const value = variables[name]
+    if (typeof value === 'string' && literalHeader(credentialHeader ? 'Authorization' : name, value)) {
+      add('HIGH', 'REMOTE_SECRET', '.variables',
+        'A RAGFlow header references a credential stored in the same server entry. Remove the literal value.',
+        { value: MASK }, name)
+      break
+    }
+  }
+}
+
 // Avoid matching "auth" in "author" or "sig" in "design".
 function hasSecretQuery(params: URLSearchParams) {
   for (const [key, value] of params) {
@@ -111,6 +139,9 @@ export function checkEndpoints(server: Server, options: Options, add: Add) {
 
   if (layout === 'continue' && server.url && server.apiKey && literalHeader('Authorization', server.apiKey, layout))
     add('HIGH', 'REMOTE_SECRET', '.apiKey', 'Literal API key for a remote MCP server. Use a secret reference.', { value: MASK })
+
+  if (layout === 'ragflow' && server.ragflowVariables)
+    checkRagflowBindings(server.ragflowVariables, server.headers, add)
 
   for (const [hk, hv] of Object.entries(server.headers ?? {})) {
     if (literalHeader(hk, hv, layout)) {

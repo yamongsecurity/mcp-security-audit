@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Detect literal tokens and credentials referenced by headers in [RAGFlow JSON exports](docs/scanning.md#ragflow-and-weknora). The WeKnora profile also accepts a single remote `url` entry. Both profiles continue to use private JSON files.
+
 - Inspect [DeepChat and ChatWise snapshots](docs/scanning.md#sqlite-snapshots) with `--deepchat-snapshot FILE` or `--chatwise-snapshot FILE`. Automatic discovery stays unchanged. DeepChat JSON imports also check `customHeaders`.
 
 - Discover [editor-managed VS Code profiles, Insiders and Continue MCP directories](docs/scanning.md#vs-code-and-continue). `CONTINUE_GLOBAL_DIR` selects the user directory. Check the expanded workspace inventory before comparing with older baselines.

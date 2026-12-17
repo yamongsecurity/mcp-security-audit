@@ -2,7 +2,7 @@ import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
 import { llamaServer } from './clients'
-import { profileServer, selectServers, type EncodedField } from './profiles'
+import { entryLayout, profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
@@ -105,10 +105,11 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     }
     // A Continue import can wrap the same server fields in a single object,
     // a named map or a project map. Keep legacy transport handling separate.
-    const layout = client === 'Continue' && (prefix === 'mcpServers' || project !== undefined || prefix === 'server')
+    const groupLayout = client === 'Continue' && (prefix === 'mcpServers' || project !== undefined || prefix === 'server')
       ? 'continue' : selection
-    const checks = layout === options.layout ? options : { ...options, layout }
     Object.entries(list).forEach(([key, entry], index) => {
+      const layout = entryLayout(groupLayout, prefix, entry)
+      const checks = layout === options.layout ? options : { ...options, layout }
       // Goose also stores its own built-in tools in the extensions map.
       if (layout === 'extensions' && isMap(entry) && typeof entry.type === 'string' &&
         ['builtin', 'platform', 'frontend', 'inline_python'].includes(entry.type)) return

@@ -26,7 +26,7 @@
 |---|---|---|
 | `DB_PASSWORD` | HIGH | 引数中の PostgreSQL などの接続 URI にパスワードが含まれています。引数から除き、利用可能なら認証情報プロバイダーを使用します。 |
 | `ARG_SECRET` | HIGH | `--token demo` など秘密値がプロセス引数に含まれる可能性があります。プロセス一覧に露出しない認証方法を使用します。秘密フラグに環境変数参照を渡す場合も展開後の引数に残る可能性があります。 |
-| `REMOTE_SECRET` | HIGH | URL の資格情報、認証クエリ、リテラルの認証ヘッダー、Continue の `apiKey`、Codex OAuth クライアントシークレットなどを検出します。実値を設定から除き、サポートされる参照方法を確認します。 |
+| `REMOTE_SECRET` | HIGH | URL の資格情報、認証クエリ、リテラルの認証ヘッダー、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダーが参照する変数](../scanning.md#ragflow-and-weknora)、Codex OAuth クライアントシークレットなどを検出します。実値を設定から除き、サポートされる参照方法を確認します。 |
 | `ENV_CREDENTIALS` | INFO | `API_KEY=demo` など、認証情報らしい環境変数名と値を検出します。値は評価しません。クライアントが対応する秘密参照を使い、レポートに残るキー名を確認します。 |
 
 ## アクセス範囲と承認
