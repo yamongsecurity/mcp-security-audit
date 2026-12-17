@@ -14,6 +14,18 @@ inputs:
   lockfile:
     description: A repository-relative npm package-lock.json for package evidence. Requires supply-chain and path.
     required: false
+  annotations:
+    description: Show up to 10 findings as line annotations in the GitHub workflow run.
+    required: false
+    default: 'false'
+  upload-sarif:
+    description: "Upload SARIF to GitHub code scanning. Requires security-events: write in the caller workflow."
+    required: false
+    default: 'false'
+  category:
+    description: Code scanning category used when upload-sarif is true.
+    required: false
+    default: mcp-security-audit
 outputs:
   sarif-file:
     description: Redacted SARIF file in runner temporary storage.
@@ -24,6 +36,9 @@ outputs:
   exit-code:
     description: Scanner exit code before the action's coverage check.
     value: ${{ steps.scan.outputs.exit-code }}
+  sarif-id:
+    description: GitHub code scanning SARIF analysis ID, when uploaded.
+    value: ${{ steps.upload.outputs.sarif-id }}
 runs:
   using: composite
   steps:
@@ -34,6 +49,9 @@ runs:
         MCP_WORKSPACE: ${{ inputs.workspace }}
         MCP_SUPPLY_CHAIN: ${{ inputs.supply-chain }}
         MCP_LOCKFILE: ${{ inputs.lockfile }}
+        MCP_ANNOTATIONS: ${{ inputs.annotations }}
+        MCP_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        MCP_SARIF_CATEGORY: ${{ inputs.category }}
       run: |
         set -euo pipefail
         if [[ -n "$MCP_FILE" && -z "$MCP_WORKSPACE" ]]; then
@@ -46,8 +64,14 @@ runs:
           echo "::error::Choose exactly one path or workspace."
           exit 2
         fi
-        if [[ "$MCP_SUPPLY_CHAIN" != true && "$MCP_SUPPLY_CHAIN" != false ]]; then
-          echo "::error::supply-chain must be true or false."
+        for setting in "$MCP_SUPPLY_CHAIN" "$MCP_ANNOTATIONS" "$MCP_UPLOAD_SARIF"; do
+          if [[ "$setting" != true && "$setting" != false ]]; then
+            echo "::error::supply-chain, annotations and upload-sarif must be true or false."
+            exit 2
+          fi
+        done
+        if [[ "$MCP_UPLOAD_SARIF" == true && ! "$MCP_SARIF_CATEGORY" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+          echo "::error::category must use 1 to 64 letters, digits, dots, underscores or hyphens."
           exit 2
         fi
         if [[ -n "$MCP_LOCKFILE" && ( "$MCP_SUPPLY_CHAIN" != true || -z "$MCP_FILE" ) ]]; then
@@ -65,6 +89,9 @@ runs:
         report="$(mktemp -d "$RUNNER_TEMP/mcp.XXXXXXXX")/report.sarif"
         code=0
         args=("$mode" "./$target" --sarif)
+        if [[ "$MCP_ANNOTATIONS" == true || "$MCP_UPLOAD_SARIF" == true ]]; then
+          args+=(--repository-root "$GITHUB_WORKSPACE")
+        fi
         if [[ "$MCP_SUPPLY_CHAIN" == true ]]; then
           args+=(--supply-chain)
           if [[ -n "$MCP_LOCKFILE" ]]; then
@@ -94,7 +121,49 @@ runs:
           (if (.results | length) > 20 then "See the SARIF file for additional findings." else empty end)
         ' "$report" >> "$GITHUB_STEP_SUMMARY"
 
-        if [[ "$code" == 2 ]]; then
+        if [[ "$MCP_ANNOTATIONS" == true || "$MCP_UPLOAD_SARIF" == true ]]; then
+          node --input-type=module - "$report" "$GITHUB_WORKSPACE" "$MCP_ANNOTATIONS" <<'NODE'
+        import fs from 'node:fs'
+        import path from 'node:path'
+
+        const [reportFile, rootDir, annotations] = process.argv.slice(2)
+        const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'))
+        const results = report.runs?.[0]?.results ?? []
+        const prepared = results.map((result) => {
+          const physical = result.locations?.[0]?.physicalLocation
+          const uri = physical?.artifactLocation?.uri
+          const line = physical?.region?.startLine
+          if (typeof uri !== 'string' || !Number.isInteger(line) || line < 1)
+            throw new Error('A result is missing a repository file location or line.')
+          let decoded
+          try { decoded = decodeURIComponent(uri) } catch { throw new Error('A result has an invalid file URI.') }
+          if (!decoded || decoded.startsWith('/') || decoded.includes('\\') || /[\u0000-\u001f\u007f]/.test(decoded) || decoded.split('/').includes('..') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(decoded))
+            throw new Error('A result has an unsafe repository file URI.')
+          const absolute = path.resolve(rootDir, decoded)
+          const relative = path.relative(rootDir, absolute)
+          if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
+            throw new Error('A result points outside the repository.')
+          return { result, file: relative.split(path.sep).join('/'), line }
+        })
+        if (annotations === 'true') {
+          const priority = { error: 0, warning: 1, note: 2 }
+          prepared.sort((a, b) => (priority[a.result.level] ?? 3) - (priority[b.result.level] ?? 3))
+          const escapeProperty = (value) => String(value).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A').replaceAll(':', '%3A').replaceAll(',', '%2C')
+          const escapeData = (value) => String(value).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+          for (const { result, file, line } of prepared.slice(0, 10)) {
+            const command = result.level === 'error' ? 'error' : result.level === 'warning' ? 'warning' : 'notice'
+            const rule = result.ruleId || 'MCP finding'
+            const title = escapeProperty(rule)
+            const message = escapeData(rule + ': ' + (result.message?.text || 'Review this finding.'))
+            process.stdout.write(`::${command} file=${escapeProperty(file)},line=${line},title=${title}::${message}\n`)
+          }
+        }
+        NODE
+        fi
+
+        # A partial upload could close earlier alerts in this category.
+        # HIGH is a completed analysis. Fail the job only after publishing it.
+        if [[ "$code" != 0 && "$code" != 1 ]]; then
           echo "::error::The scanner reported input errors. Review the job summary."
           exit 2
         fi
@@ -103,10 +172,31 @@ runs:
           exit 2
         fi
         if [[ "$MCP_SUPPLY_CHAIN" == true ]] && ! jq -e '.runs[0].properties.supplyChain.snapshot.status == "FRESH"' "$report" >/dev/null; then
-          echo "::error::Supply chain checks require a current advisory snapshot. Update the pinned scanner."
+          echo "::error::Supply chain checks require a fresh advisory snapshot. Update the pinned scanner."
           exit 2
         fi
-        if [[ "$code" != 0 ]]; then
+
+    - id: upload
+      if: success() && inputs.upload-sarif == 'true' && steps.scan.outcome == 'success'
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: ${{ inputs.category }}
+        wait-for-processing: true
+
+    - id: gate
+      shell: bash
+      env:
+        SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+        MCP_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        SARIF_ID: ${{ steps.upload.outputs.sarif-id }}
+      run: |
+        set -euo pipefail
+        if [[ "$MCP_UPLOAD_SARIF" == true && -z "$SARIF_ID" ]]; then
+          echo "::error::GitHub did not return a Code Scanning upload ID."
+          exit 2
+        fi
+        if [[ "$SCAN_EXIT_CODE" != 0 ]]; then
           echo "::error::The MCP scan failed. Review the job summary for HIGH findings."
-          exit "$code"
+          exit "$SCAN_EXIT_CODE"
         fi

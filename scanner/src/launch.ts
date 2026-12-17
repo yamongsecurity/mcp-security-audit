@@ -9,10 +9,13 @@ interface ContainerOption {
   valueIndex: number
 }
 
-export type PackageSpec = { ecosystem: 'npm' | 'PyPI', name: string, version: string }
+export type PackageSpec = { ecosystem: 'npm' | 'PyPI', name: string, version: string, index: number }
 
 export interface Launch {
   packages?: PackageSpec[]
+  targetIndex?: number
+  floatingIndex?: number
+  shellIndex?: number
   name: string
   runner: string
   version?: string
@@ -49,16 +52,16 @@ function specOf(text: string) {
 
 // Keep ecosystem and package syntax together. A binary, image or similarly
 // named package from another registry is insufficient evidence for a match.
-function packageSpec(text: string, python: boolean, version = '', uvShorthand = false): PackageSpec | null {
+function packageSpec(text: string, index: number, python: boolean, version = '', uvShorthand = false): PackageSpec | null {
   if (python) {
     const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, '$1==') : text
     const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request)
     if (!m) return null
     const name = m[1].toLowerCase().replace(/[-_.]+/g, '-')
-    return { ecosystem: 'PyPI', name, version: version && text !== m[1] ? '' : version || m[2] || '' }
+    return { ecosystem: 'PyPI', index, name, version: version && text !== m[1] ? '' : version || m[2] || '' }
   }
   const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text)
-  return m ? { ecosystem: 'npm', name: m[1], version: m[2] || '' } : null
+  return m ? { ecosystem: 'npm', index, name: m[1], version: m[2] || '' } : null
 }
 
 const containerValueFlags = new Set([
@@ -107,6 +110,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
   const mappedName = binaries.get(baseImage) || baseImage
   return {
     name: mappedName,
+    targetIndex: i,
     runner,
     floating,
     offset: i + 1,
@@ -186,7 +190,7 @@ function scriptLaunch(runner: string, args: string[], start: number): Launch {
     return scriptLaunch('python', args, i + 1)
   const entry = args[i] || ''
   const name = node ? nodePackage(entry) : uv ? basename(entry) : ''
-  return { ...base, name: name || runner, scriptIndex: i, offset: i + 1 }
+  return { ...base, name: name || runner, scriptIndex: i, targetIndex: i, offset: i + 1 }
 }
 
 // Keep argv intact so nested findings point to the original argument positions.
@@ -256,7 +260,7 @@ export function launch(command: string, args: string[], start: number): Launch {
     for (let i = start; i < args.length; i++) {
       if (!args[i].startsWith('-')) return { ...shell, scriptIndex: i }
       if (/^-(?:[a-z]*c|command)$/i.test(args[i]))
-        return { ...shell, shellCommand: args.slice(i + 1).join(' ') }
+        return { ...shell, shellCommand: args.slice(i + 1).join(' '), shellIndex: i + 1 }
     }
     return shell
   }
@@ -272,7 +276,7 @@ export function launch(command: string, args: string[], start: number): Launch {
     const ver = atIdx > 0 ? target.slice(atIdx + 1) : ''
     const localTarget = pkg.startsWith('.') || pkg.startsWith('/') || /^[a-z]:[\\/]/i.test(pkg)
     const floating = Boolean(pkg) && !localTarget && !exact.test(ver)
-    return { name: pkg || 'go', runner, version: ver, floating, offset: i + 1, scriptIndex: i }
+    return { name: pkg || 'go', runner, version: ver, floating, offset: i + 1, scriptIndex: i, targetIndex: i }
   }
   if (runner === 'deno' && (args[start] === 'run' || args[start]?.startsWith('-'))) {
     let i = args[start] === 'run' ? start + 1 : start
@@ -287,14 +291,14 @@ export function launch(command: string, args: string[], start: number): Launch {
       if (denoValueFlags.has(flag)) i++
     }
     const target = args[i] || ''
-    const spec = target.startsWith('npm:') ? packageSpec(target.slice(4), false) : null
+    const spec = target.startsWith('npm:') ? packageSpec(target.slice(4), i, false) : null
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target)
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
     return {
       name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1,
-      scriptIndex: i, denoAllIndex, denoWriteIndex, packages: spec ? [spec] : [],
+      scriptIndex: i, targetIndex: i, denoAllIndex, denoWriteIndex, packages: spec ? [spec] : [],
     }
   }
 
@@ -320,9 +324,10 @@ export function launch(command: string, args: string[], start: number): Launch {
   if (uvTool) start += 2
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++
   let version = ''
+  let versionIndex: number | undefined
   let shellCommand
-  const specs = []
-  const requests: string[] = []
+  let shellIndex: number | undefined
+  const specs: { text: string, index: number, request: boolean }[] = []
   const uv = runner === 'uvx' || uvTool
   let i = start
   for (; i < args.length; i++) {
@@ -334,18 +339,23 @@ export function launch(command: string, args: string[], start: number): Launch {
     }
     const k = arg.split('=')[0]
     const val = () => (arg.includes('=') ? arg.slice(k.length + 1) : args[++i] || '')
-    if ((runner === 'npx' || npmExec) && (k === '-c' || k === '--call')) shellCommand = val()
+    if ((runner === 'npx' || npmExec) && (k === '-c' || k === '--call')) {
+      shellCommand = val()
+      shellIndex = i
+    }
     // -p selects Python for uvx, requests parseable output for npm and selects a package for npx.
     else if (k === '-p' && (runner === 'uvx' || uvTool)) val()
     else if (k === '-p' && npmExec) continue
     else if (['--from', '--package', '-p', '--spec'].includes(k)) {
       const value = val()
-      specs.push(value)
       // Attribute explicit requests only to launchers that own that option.
-      if ((k === '--from' && uv) || (k === '--spec' && pipxRun) || (k === '--package' && npm) ||
-          (k === '-p' && (runner === 'npx' || yarnDlx || bunX || runner === 'bunx'))) requests.push(value)
-    } else if (k === '--version' && python) version = val()
-    else if (
+      const request = (k === '--from' && uv) || (k === '--spec' && pipxRun) || (k === '--package' && npm) ||
+        (k === '-p' && (runner === 'npx' || yarnDlx || bunX || runner === 'bunx'))
+      specs.push({ text: value, index: i, request })
+    } else if (k === '--version' && python) {
+      version = val()
+      versionIndex = i
+    } else if (
       [
         '--with',
         '--with-requirements',
@@ -360,11 +370,16 @@ export function launch(command: string, args: string[], start: number): Launch {
     )
       val()
   }
-  const source = specs.length ? specs : args[i] && shellCommand === undefined ? [args[i]] : []
-  const parsed = source.map(specOf)
-  const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0]
-  const floating = parsed.some((p) => !exact.test(version || p.version))
-  const packages = (specs.length ? requests : source).flatMap(text =>
-    packageSpec(text, python, uv ? version : '', uv && !specs.length) ?? [])
-  return { name: selected?.name ?? '', packages, runner, version: version || selected?.version, floating, offset: i + 1, shellCommand }
+  const source = specs.length ? specs : args[i] && shellCommand === undefined
+    ? [{ text: args[i], index: i, request: true }] : []
+  const parsed = source.map(({ text, index }) => ({ ...specOf(text), index }))
+  const selected = parsed.find(p => known.has(p.name)) ?? parsed[0]
+  const floating = parsed.find(p => !exact.test(version || p.version))
+  const packages = source.flatMap(({ text, index, request }) => request
+    ? packageSpec(text, versionIndex ?? index, python, uv ? version : '', uv && !specs.length) ?? [] : [])
+  return {
+    name: selected?.name ?? '', packages, runner, version: version || selected?.version,
+    targetIndex: selected?.index, floating: Boolean(floating), floatingIndex: floating?.index,
+    offset: i + 1, shellCommand, shellIndex,
+  }
 }

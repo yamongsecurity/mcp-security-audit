@@ -12,6 +12,10 @@ The posture scanner reads local MCP configuration files and, when explicitly sup
 
 The optional [supply chain checks](docs/supply-chain.md) use selected version ranges bundled with the scanner. Verify the scanner's source and review the snapshot date. Its embedded digest checks data consistency. It cannot authenticate a modified executable, verify installed files or detect every vulnerable dependency.
 
+Repository SARIF (`--sarif --repository-root DIR`) and either GitHub reporting input expose relative filenames and line numbers. Choose only project files intended for review. The scanner does not check Git tracking or whether a file has local changes. GitHub can show the referenced source lines to repository readers even though the report omits snippets. Keep credentials out of source control.
+
+For untrusted pull requests, use a [pinned action with read-only permissions](docs/reporting.md#pull-request-annotations). Reserve `security-events: write` for trusted upload jobs. The optional uploader sends SARIF to GitHub and can derive fingerprints from the checkout. No GitHub credentials are needed by the scanner.
+
 The Docker replay harness runs third-party packages. Use synthetic credentials and a disposable test environment, especially for live mode. Report concerns in the harness without attaching private logs or real service credentials.
 
 ## Replay dependencies

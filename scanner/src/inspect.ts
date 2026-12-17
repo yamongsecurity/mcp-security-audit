@@ -1,6 +1,7 @@
 import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
+import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
 
@@ -90,7 +91,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       invalid++
       return
     }
-    Object.values(list).forEach((entry, index) => {
+    Object.entries(list).forEach(([key, entry], index) => {
       const server = codex ? normalizeCodex(entry) : normalizeServerEntry(entry)
       if (!isServer(server)) {
         invalid++
@@ -99,8 +100,14 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
       servers++
       const before = findings.length
-      const launch = checkServer(server, location, host, home, findings, options)
-      if (entries && options.supplyChain) checkSupplyChain(launch, location, options.supplyChain, findings, entries)
+      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex)
+      const launch = checkServer(server, location, host, home, findings, options, locate)
+      if (entries && options.supplyChain)
+        checkSupplyChain(launch, location, options.supplyChain, findings, entries, locate)
+      if (locate) {
+        for (let i = before; i < findings.length; i++)
+          if (!findings[i].point) inputError('UNKNOWN_LOCATION')
+      }
       if (inventory)
         inventory.push(inventoryEntry(server, launch, location, { ...origin, scope }, findings.length - before))
     })

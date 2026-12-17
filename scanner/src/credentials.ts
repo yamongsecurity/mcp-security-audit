@@ -102,7 +102,7 @@ export function checkEndpoints(server: Server, codex: boolean, add: Add) {
         'REMOTE_SECRET',
         codex ? '.http_headers' : '.headers',
         'Literal credential in remote headers. Reference an environment or input variable instead.',
-        { value: MASK },
+        { value: MASK }, hk,
       )
       break
     }
@@ -174,6 +174,6 @@ export function checkEnvironment(
       keys,
       literalCount,
       value: MASK,
-    })
+    }, vars[0])
   }
 }

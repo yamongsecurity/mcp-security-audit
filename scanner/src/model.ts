@@ -1,3 +1,4 @@
+import type { Point, SourceLines } from './source-lines'
 import type { SupplyInputs } from './supply-chain'
 
 export const isMap = (value: unknown): value is Record<string, unknown> =>
@@ -6,7 +7,13 @@ export const isMap = (value: unknown): value is Record<string, unknown> =>
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
 export type Origin = { client: string | null, scope: Scope }
-export type Options = { requireProxy?: boolean, inventory?: boolean, origin?: Origin, supplyChain?: SupplyInputs }
+export interface Options {
+  requireProxy?: boolean
+  inventory?: boolean
+  origin?: Origin
+  supplyChain?: SupplyInputs
+  lines?: SourceLines
+}
 
 export interface Server {
   command?: string
@@ -39,7 +46,10 @@ export interface Finding extends FindingDetails {
   location: string
   package?: string
   advisory?: string
+  point?: Point
   message: string
 }
 
-export type AddFinding = (severity: Severity, rule: string, field: string, message: string, details?: FindingDetails) => void
+export type AddFinding = (
+  severity: Severity, rule: string, field: string, message: string, details?: FindingDetails, member?: string | number,
+) => void

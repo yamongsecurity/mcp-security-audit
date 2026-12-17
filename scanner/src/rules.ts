@@ -2,6 +2,7 @@ import path from 'node:path'
 import { launch, unwrapEnv, type Context, type Launch } from './launch'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, Server } from './model'
+import type { Locate } from './source-lines'
 import { direct, known, retired } from './packages'
 
 function normalizePosixPath(input: string) {
@@ -153,6 +154,7 @@ function inspectShellAndContainer(
         'REMOTE_CODE_PIPE',
         '.args',
         'Shell command pipes downloaded content directly into an interpreter.',
+        undefined, launchInfo.shellIndex ?? cmdIndex + 1,
       )
     } else {
       add(
@@ -160,6 +162,7 @@ function inspectShellAndContainer(
         'SHELL_WRAPPER',
         '.args',
         'Inline shell wrapper obscures the executed binary and arguments. Invoke the server directly.',
+        undefined, launchInfo.shellIndex ?? cmdIndex + 1,
       )
     }
   }
@@ -206,6 +209,7 @@ export function checkServer(
   home: string,
   findings: Finding[],
   options: Options,
+  locate?: Locate,
 ) {
   const configured = server.env || {}
   const args = server.args || []
@@ -222,11 +226,15 @@ export function checkServer(
     : { name: '', runner: '', floating: false, offset: 0 }
   const { name, runner, floating, offset } = launchInfo
   const toolArgs = args.slice(offset)
-  const add: Add = (severity, rule, field, message, details = {}) => {
+  const add: Add = (severity, rule, field, message, details = {}, member) => {
+    const target = launchInfo.targetIndex
+    const index = rule === 'UNPINNED' ? launchInfo.floatingIndex ?? target : target
+    const source = field || (index === undefined ? '.command' : '.args')
     findings.push({
       severity,
       rule,
       location: location + field,
+      ...(locate && { point: locate(source, member ?? (source === '.args' ? index : undefined)) }),
       ...(known.has(name) ? { package: name } : {}),
       message,
       ...details,
@@ -279,6 +287,7 @@ export function checkServer(
         'FILESYSTEM_SCOPE',
         envLocation(ek),
         'Directory scope includes a root, home, system or credential path. Restrict the variable to project paths.',
+        undefined, ek,
       )
       break
     }
@@ -320,6 +329,7 @@ export function checkServer(
       'TLS_DISABLED',
       tlsKey ? envLocation(tlsKey) : '.args[' + tlsIndex + ']',
       'A setting disables TLS verification. Remove the override and configure trusted certificates.',
+      undefined, tlsKey,
     )
   }
 
@@ -344,17 +354,18 @@ export function checkServer(
     if (!Array.isArray(list)) continue
     const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
     if (!names.length) continue
-    const highRisk = names.some((name) => {
+    const risky = names.find((name) => {
       const words = name.trim().replace(/([a-z0-9])([A-Z])/g, '$1_$2')
       return words === '*' || destructiveToolName.test(words)
     })
     add(
-      highRisk ? 'HIGH' : 'WARN',
+      risky ? 'HIGH' : 'WARN',
       'AUTO_APPROVE',
       '.' + field,
-      highRisk
+      risky
         ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
         : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
+      undefined, list.indexOf(risky ?? names[0]),
     )
   }
 
@@ -381,7 +392,7 @@ export function checkServer(
   ].includes(runner)
   const unknownNode = !known.has(name) && nodeLauncher
   if (wildcardNoProxy) {
-    add('WARN', 'PROXY_REVIEW', envLocation(wildcardNoProxy), 'NO_PROXY=* disables proxy routing for all destinations.')
+    add('WARN', 'PROXY_REVIEW', envLocation(wildcardNoProxy), 'NO_PROXY=* disables proxy routing for all destinations.', undefined, wildcardNoProxy)
   } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
     add('WARN', 'PROXY_REVIEW', envLocation(...proxyKeys), 'No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.')
   } else if ((direct.has(name) || (proxy && unknownNode)) && !nodeEnabled && !bridgeEnabled) {
@@ -392,6 +403,7 @@ export function checkServer(
       proxy
         ? 'Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1.'
         : 'No proxy opt-in found. If a proxy is required, check the actual Node launch environment.',
+      undefined, proxy,
     )
   }
   if (floating) add('WARN', 'UNPINNED', '.args', 'Pin the runner package or image to an exact version.')

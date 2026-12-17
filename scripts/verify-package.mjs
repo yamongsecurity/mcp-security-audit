@@ -61,7 +61,7 @@ try {
   ]) {
     const input = path.join(temp, file)
     if (code !== 2) fs.copyFileSync(path.join(root, 'tests/fixtures', file), input)
-    for (const format of [['--json'], ['--json', '--inventory'], ['--sarif']]) {
+    for (const format of [['--json'], ['--json', '--inventory'], ['--sarif'], ['--sarif', '--repository-root', temp]]) {
       const args = ['--path', input, ...options, ...format]
       const local = run(process.execPath, [copy, ...args], standalone, code, env)
       const packaged = run(installed, args, install, code, env)
@@ -78,7 +78,10 @@ try {
         assert.equal(report.runs[0].invocations[0].exitCode, code)
         if (code === 1) {
           const rule = file === 'risky.json' ? 'DB_PASSWORD' : 'PACKAGE_ADVISORY'
-          assert.ok(report.runs[0].results.some(f => f.ruleId === rule && f.level === 'error'))
+          const finding = report.runs[0].results.find(f => (f.properties?.rule ?? f.ruleId) === rule && f.level === 'error')
+          assert.ok(finding)
+          if (format.includes('--repository-root'))
+            assert.equal(finding.locations[0].physicalLocation.artifactLocation.uri, file)
         }
       }
     }
