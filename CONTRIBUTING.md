@@ -22,7 +22,13 @@ npm run verify:package
 
 CI builds the scanner, validates the packaged schemas and checks the benchmark on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
-The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the ESM parser from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) with its ISC notice. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
+The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the ESM parser from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) with its ISC notice. The build also embeds [SQLite WASM 3.55.0-build1](https://www.npmjs.com/package/@sqlite.org/sqlite-wasm/v/3.55.0-build1) and its notices. Use Node.js 24 to build. The snapshot worker supplies the WASM bytes directly, so the standalone script needs no external WASM file or package. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
+
+### Verify the Cherry Studio schema
+
+Use the [pinned migration journal](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/migrations/sqlite-drizzle/meta/_journal.json) and SQL files from the same revision. For each migration, pair its `when` timestamp with the lowercase SHA-256 of the SQL file bytes. The reader checks the SHA-256 of the UTF-8 `JSON.stringify` representation of the ordered array of pairs. Check any previously accepted revisions against the [restore verifier](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/main/data/db/restore/appliedChain.ts). Confirm the column definitions and server behavior before accepting another database version.
+
+`tests/fixtures/cherry.snapshot.sqlite` is a synthetic `VACUUM INTO` database with the 52 migration pairs, a reduced registry and an unrelated message. Use synthetic data for every fixture. The CLI tests use the bundled reader across the support matrix. On Node.js 24 and later, the tests also use built-in SQLite to generate malformed and oversized variants.
 
 ## Update the documentation
 

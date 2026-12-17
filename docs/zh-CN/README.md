@@ -33,6 +33,8 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 将[导出的配置](../clients.md#prepared-exports)保存到 `~/.mcp-security-audit/clients/<id>.json`，下次扫描即可自动找到。项目专用文件放在 `./.mcp-security-audit/clients/`。应用设置变更后，请更新导出的文件。
 
+使用 `--cherry-snapshot FILE --inventory` 可手动指定 Cherry Studio v2.2.8 的 [SQLite 快照](../scanning.md#cherry-studio-snapshots)。请仅使用通过 `VACUUM INTO` 生成的独立副本。快照可能包含对话和凭据，请妥善保管。默认扫描不会打开应用数据库。
+
 运行 `--list-clients` 查看 ID 和查找方式。指定客户端时只能选择一个文件，例如 `--client opencode --path ./opencode.jsonc --inventory`。扫描结果无法证明客户端实际加载了哪些配置。导出文件可能包含凭据，请勿公开。YAML 仅支持不超过 512 KiB 的单个文档，不支持锚点、别名和标签。
 
 使用 `--path` 指定配置文件。可重复使用此选项来检查多个文件。

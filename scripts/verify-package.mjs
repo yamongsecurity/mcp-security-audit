@@ -105,10 +105,18 @@ async function verify(files) {
     ajv = new Ajv({ strict: true })
   }
   const validate = ajv?.compile(read(path.join(pkg, 'schemas/report-v1.json')))
-  for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json']) {
+  for (const file of ['cherry.snapshot.sqlite', 'codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json']) {
     fs.copyFileSync(path.join(root, 'tests/fixtures', file), path.join(temp, file))
   }
   fs.writeFileSync(path.join(temp, 'goose.yaml'), 'extensions:\n  example:\n    type: stdio\n    cmd: node\n    args: [server.js]\n')
+  const snapshot = ['--cherry-snapshot', '../cherry.snapshot.sqlite', '--json', '--inventory']
+  const installedReport = runInstalled(snapshot, 1)
+  assert.equal(installedReport.stderr, '')
+  assert.equal(installedReport.stdout, run(process.execPath, [copy, ...snapshot], standalone, 1, env).stdout)
+  const registry = JSON.parse(installedReport.stdout)
+  if (validate) assert.ok(validate(registry), ajv.errorsText(validate.errors))
+  assert.equal(registry.coverage.status, 'COMPLETE')
+  assert.equal(registry.servers, 3)
   const saved = runInstalled(['--path', '../codex.toml', '--emit-baseline'], 0)
   fs.writeFileSync(path.join(temp, 'baseline.json'), saved.stdout)
   fs.writeFileSync(path.join(temp, 'policy.json'), JSON.stringify({

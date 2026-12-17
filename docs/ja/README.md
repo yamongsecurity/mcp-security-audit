@@ -35,6 +35,8 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 [エクスポートした設定](../clients.md#prepared-exports)を `~/.mcp-security-audit/clients/<id>.json` に保存すると、次回から自動で検出されます。プロジェクト用の保存先は `./.mcp-security-audit/clients/` です。アプリの設定を変更したら、保存したファイルも更新してください。
 
+Cherry Studio v2.2.8 の [SQLite スナップショット](../scanning.md#cherry-studio-snapshots)は `--cherry-snapshot FILE --inventory` で明示的に指定します。`VACUUM INTO` で作成した独立したコピーだけを使用してください。会話や認証情報が含まれる場合があるため、非公開で保管してください。通常のスキャンではアプリのデータベースを開きません。
+
 `--list-clients` で ID と検出方法を確認できます。`--client opencode --path ./opencode.jsonc --inventory` のように、プロファイルを指定するときはファイルを 1 つだけ選びます。エクスポートに認証情報が含まれる場合があるため、公開しないでください。YAML は 512 KiB 以下の単一文書に限定し、アンカー、エイリアス、タグには対応していません。
 
 ```sh

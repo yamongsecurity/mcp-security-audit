@@ -44,6 +44,8 @@ El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner b
 
 Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 
+Para revisar una [instantánea SQLite de Cherry Studio v2.2.8](../scanning.md#cherry-studio-snapshots), use `--cherry-snapshot FILE --inventory`. Seleccione una copia independiente creada con `VACUUM INTO`. Puede contener conversaciones y credenciales. Manténgala en privado. El análisis predeterminado no abre la base de datos de la aplicación.
+
 Consulte los identificadores con `--list-clients`. Para seleccionar un perfil, indique un solo archivo, por ejemplo `--client opencode --path ./opencode.jsonc --inventory`. Los archivos exportados pueden incluir credenciales. Manténgalos en privado. Se admite un solo documento YAML de hasta 512 KiB sin anclas, alias ni etiquetas.
 
 Los archivos admitidos incluyen JSON, JSONC, TOML y YAML. También puede indicar uno o más archivos o espacios de trabajo.

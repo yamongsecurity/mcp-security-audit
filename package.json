@@ -35,12 +35,13 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc && esbuild scanner/src/cli.ts --bundle --platform=node --format=esm --target=node18 --alias:yaml=./node_modules/yaml/browser/index.js --banner:js=\"// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no packages to install.\" --outfile=scanner/check-mcp-posture.mjs",
+    "build": "tsc && node scripts/build.mjs",
     "test": "node --test && node audit/verify.mjs",
     "benchmark": "node benchmark/run.mjs",
     "verify:package": "node scripts/verify-package.mjs"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@types/node": "18.19.130",
     "@types/sarif": "2.1.7",
     "ajv": "8.20.0",
