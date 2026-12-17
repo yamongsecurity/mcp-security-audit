@@ -20,7 +20,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  package:
+    if: ${{ !inputs.verify-upload }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.prepare.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Type-check and verify the standalone scanner
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- scanner/check-mcp-posture.mjs
+      - name: Verify the package and schemas, then record the candidate digests
+        id: prepare
+        run: |
+          npm run verify:package -- --output "$RUNNER_TEMP/mcp-candidate"
+          sha256sum "$RUNNER_TEMP"/mcp-candidate/*
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/mcp-candidate/candidate.json" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: mcp-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mcp-candidate
+          if-no-files-found: error
+          retention-days: 7
+
   check:
+    needs: package
     if: ${{ !inputs.verify-upload }}
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
@@ -38,12 +73,18 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
-      - name: Type-check and verify the standalone scanner
-        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
-          git diff --exit-code -- scanner/check-mcp-posture.mjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/mcp-candidate
+          digest-mismatch: error
+      - name: Verify and install the same candidate offline
+        shell: bash
+        env:
+          CANDIDATE_DIRECTORY: ${{ runner.temp }}/mcp-candidate
+          CANDIDATE_SHA256: ${{ needs.package.outputs.sha256 }}
+        run: npm run verify:package -- --candidate "$CANDIDATE_DIRECTORY" "$CANDIDATE_SHA256"
       - name: Test scanner and replay comparison
         run: node --test
       - name: Verify the published measurements
@@ -52,9 +93,6 @@ jobs:
       - name: Verify public scanner benchmark results
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run benchmark -- --check
-      - name: Verify the offline npm package and JSON contract
-        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
-        run: npm run verify:package
       - name: Annotate an example environment reference with the local action
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         uses: ./

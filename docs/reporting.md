@@ -190,4 +190,38 @@ Maintainers can run the CI workflow manually on a disposable branch with `verify
 
 ## Package verification
 
-On Linux with Node.js 24, run `npm ci --ignore-scripts`, `npm run build`, `npm test` and `npm run verify:package`. The last command packs the local repository and installs the tarball with npm in offline mode using an empty cache. It checks the packaged baseline, policy and report schemas and compares the installed executable with a standalone copy on synthetic clean, HIGH and failed inputs. It never publishes the package.
+The scanner runs as a single file with Node.js 18 or newer. The npm package is private in `package.json`. CI produces short-lived test builds for a specific Git commit. There is no published npm release or signed distribution. Use the commit and digest to identify a build. The package version alone can refer to multiple builds.
+
+### Compatibility
+
+| Surface | What CI checks |
+| --- | --- |
+| Standalone scanner and local npm install | Linux, macOS and Windows on Node.js 18, 22, 24 and 26. Each job uses the same two files and runs the installed command, including the Windows `.cmd` launcher. |
+| CLI and reports | Exit codes 0, 1 and 2, [JSON v1](#json-v1) with and without inventory, and [SARIF 2.1.0](#sarif-210) with logical and repository locations. Input errors, policy changes and offline package evidence are included. |
+| Saved data | [Baseline and policy v1](policy.md) have independent format versions. Synthetic data from [commit 6fb969f](https://github.com/yamongsecurity/mcp-security-audit/commit/6fb969ff3c63022d731e15f290b05fdb1d319552) checks that a saved exception still matches the original change and excludes a different grant. |
+
+The matrix samples Node.js majors on hosted runners. It does not test every minor version, architecture, global npm installation or shell. The [GitHub Action](#github-actions) has its own Ubuntu requirements. The Docker replay is a separate Linux experiment.
+
+Integrate through the documented CLI and versioned formats. Human-readable text, generated JavaScript internals, rule coverage and advisory data can change. Reject unknown format versions. If a baseline must be regenerated, review the new comparison and reapprove any exceptions because change IDs depend on its salt.
+
+### Check a build
+
+Use a trusted checkout of the exact revision. From the repository root, `npm run verify:package` packs and tests your working copy after you install the locked development tools. To also save a candidate, use a clean checkout and a new output directory.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm run verify:package -- --output ../mcp-candidate
+```
+
+The build checks npm's SHA-512 integrity value, the file list, installed contents and three packaged JSON schemas. It writes the standalone script, the tarball and `candidate.json`. The manifest records the Git revision, package identity, Node.js and npm versions and SHA-256 of both files.
+
+To recheck a downloaded candidate, get the `candidate.json SHA-256` value from the trusted CI `package` job for that commit. CI retains the `mcp-candidate-<attempt>` artifact for seven days. Extract it into an empty directory and replace `SHA256_FROM_BUILD` below with the 64-character value. The verifier needs Git, Node.js and npm. It works without development packages. Use a writable temporary directory that permits execution of the npm launcher. On Linux and macOS, set `TMPDIR` to a suitable directory if the default uses `noexec`.
+
+```sh
+npm run verify:package -- --candidate ../mcp-candidate SHA256_FROM_BUILD
+```
+
+The verifier checks the manifest digest, revision and both file hashes before installing. It uses a temporary directory, a fresh npm cache, offline mode and disabled install scripts. It compares the installed `check-mcp-posture` command with `node check-mcp-posture.mjs` on synthetic inputs and removes the temporary install.
+
+The verifier runs code from the candidate. Only use a reviewed revision and a build you trust. A checksum obtained alongside an untrusted download cannot establish who built it.

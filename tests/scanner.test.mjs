@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -1547,6 +1548,47 @@ test('private baselines ignore aliases, project order, credentials and registry 
   assert.equal(comparison.added, 3)
   assert.equal(comparison.removed, 3)
   assert.equal(comparison.expanded, 0)
+})
+
+test('saved v1 baseline and policy from 6fb969f still apply only to the original permission change', t => {
+  const dir = temp(t)
+  // The CLI at 6fb969f exported this baseline from a synthetic node ./server.js declaration.
+  // Keep these hashes stable so later comparisons exercise that exact v1 evidence and policy.
+  const baseline = fs.readFileSync(file('./fixtures/compatibility/baseline-6fb969f.json'))
+  const policy = fs.readFileSync(file('./fixtures/compatibility/policy-6fb969f.json'))
+  assert.equal(createHash('sha256').update(baseline).digest('hex'),
+    '3c599569604a8ab4b10b01c462e624e442caf6fad516b70bc4d49079f3ba9358')
+  assert.equal(createHash('sha256').update(policy).digest('hex'),
+    '4be1fc54fcaf141b296c1439f11c28b31f56365298d9f0beff334f47fe6bfe8e')
+  fs.writeFileSync(path.join(dir, 'baseline.json'), baseline)
+  fs.writeFileSync(path.join(dir, 'policy.json'), policy)
+
+  const config = { mcpServers: { renamed: { command: 'node', args: ['./server.js'], autoApprove: ['read'] } } }
+  const input = path.join(dir, 'config.json')
+  fs.writeFileSync(input, JSON.stringify(config))
+  const args = ['--path', input, '--baseline', 'baseline.json', '--policy', 'policy.json', '--json']
+  const applied = execute(args, dir)
+  assert.equal(applied.status, 0, applied.stderr)
+  const report = JSON.parse(applied.stdout)
+  assert.equal(report.comparison.status, 'COMPARED')
+  assert.equal(report.comparison.expanded, 1)
+  assert.equal(report.comparison.exceptionsApplied, 1)
+  assert.equal(report.comparison.exceptions[0].status, 'APPLIED')
+  assert.equal(report.findings.length, 1)
+  assert.equal(report.findings[0].rule, 'AUTO_APPROVE')
+  assert.equal(report.counts.WARN, 1)
+  assert.equal(report.counts.HIGH, 0)
+
+  config.mcpServers.renamed.alwaysAllow = ['list']
+  fs.writeFileSync(input, JSON.stringify(config))
+  const changed = execute(args, dir)
+  assert.equal(changed.status, 1, changed.stderr)
+  const revised = JSON.parse(changed.stdout)
+  assert.equal(revised.comparison.exceptionsApplied, 0)
+  assert.equal(revised.comparison.exceptions[0].status, 'UNUSED')
+  assert.notEqual(revised.comparison.changes[0].changeId, report.comparison.changes[0].changeId)
+  assert.equal(revised.counts.HIGH, 1)
+  assert.equal(revised.counts.WARN, 2)
 })
 
 test('permission comparisons distinguish narrower roots, new tools, enablement and writable mounts', t => {

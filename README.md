@@ -349,7 +349,7 @@ The [replay guide](audit/README.md#run-the-extension) covers 12 local controls a
 
 ## Contributing
 
-Found a false positive or a configuration the scanner missed? Include a minimal synthetic example, your OS and Node.js version, the expected result and the rule ID if available. [Report vulnerabilities privately](SECURITY.md).
+Found a false positive or a configuration the scanner missed? [Send a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml) or [contribute a fix](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md). [Report vulnerabilities privately](SECURITY.md).
 
 ### Build the scanner
 
@@ -363,9 +363,9 @@ npm run build
 npm test
 ```
 
-The build type-checks the sources and bundles them into one ES module. The script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) and its BSD-3-Clause notice. CI checks that the committed file matches the build. Only contributors rebuilding the scanner need the development packages. You can still copy the script and run it offline with Node.js 18+ alone.
+The build type-checks the sources and bundles them into one ES module. The script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) and its BSD-3-Clause notice. CI checks that the committed file matches the build. Development packages are needed for rebuilding the scanner and validating schemas. You can still copy the script and run it offline with Node.js 18+ alone.
 
-On Linux, `npm run verify:package` checks the real npm tarball, installed CLI, standalone copy and [packaged report schema](schemas/report-v1.json) offline.
+Use `npm run verify:package` to check a local tarball and its schemas. CI installs the same candidate offline on all three operating systems. See [compatibility and package verification](docs/reporting.md#package-verification) to verify a download against the build digest.
 
 [Changelog](CHANGELOG.md) · [Pull request template](.github/pull_request_template.md)
 
