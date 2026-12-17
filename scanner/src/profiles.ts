@@ -3,11 +3,26 @@ import { isMap } from './model'
 
 type Visit = (list: unknown, label: string, array?: boolean) => void
 
+// Only named inputs and prepared exports accept the older import shapes.
+// A native config may contain unrelated commands outside its MCP settings.
+export function importLayout(doc: unknown, layout?: Layout): Layout | undefined {
+  if (isMap(doc)) {
+    if (layout === 'settings.mcp.servers[]' && !Object.hasOwn(doc, 'settings')) return 'single'
+    if (layout === 'qwenpaw-card' && Object.hasOwn(doc, 'mcpServers') &&
+      !Object.hasOwn(doc, 'endpoint') && !Object.hasOwn(doc, 'protocol')) return 'mcpServers'
+  }
+  return layout
+}
+
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
   if (layout === 'list' || (layout === 'nomi' && Array.isArray(doc))) return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'qwenpaw-card') {
+    if (doc.protocol === 'mcp') visit([doc], 'driver', true)
+    return
+  }
   if (layout === 'note-gen' || layout === 'nomi') {
     // The native stores differ from the mcpServers JSON these apps import.
     if (layout === 'note-gen' && Object.hasOwn(doc, 'mcp.servers'))
@@ -54,9 +69,56 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
   visit(value, label, layout.endsWith('[]'))
 }
 
+function transportType(value: unknown) {
+  return value === 'streamable_http' || value === 'streamableHttp' || value === 'streamable'
+    ? 'streamable-http' : value
+}
+
+// A credential binding describes a reference, never a value to dereference.
+// Use the scanner's variable-reference syntax without retaining private aliases.
+function driverBindings(values: unknown) {
+  if (!isMap(values)) return values
+  return Object.fromEntries(Object.entries(values).map(([key, spec]) => {
+    if (isMap(spec)) {
+      if (spec.source === 'literal' && typeof spec.value === 'string') return [key, spec.value]
+      if (spec.source === 'credential' && typeof spec.field === 'string' && spec.field.trim() &&
+        (spec.format === undefined || (typeof spec.format === 'string' && spec.format.includes('{value}'))))
+        return [key, '$CREDENTIAL']
+    }
+    return [key, spec]
+  }))
+}
+
+function nativeServer(raw: Record<string, unknown>, endpoint: Record<string, unknown>, card: boolean) {
+  if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') return null
+  if (card && typeof raw.name !== 'string') return null
+  const type = card ? transportType(endpoint.transport ?? 'stdio') : endpoint.type
+  if (type === 'stdio') {
+    if (endpoint.url !== undefined) return null
+    return {
+      enabled: raw.enabled, type, command: endpoint.command, args: endpoint.args,
+      env: card ? driverBindings(endpoint.env) : endpoint.env,
+    }
+  }
+  const remote = type === 'http' || (card && (type === 'sse' || type === 'streamable-http'))
+  if (!remote || endpoint.command !== undefined) return null
+  return {
+    enabled: raw.enabled, type, url: endpoint.url,
+    headers: card ? driverBindings(endpoint.headers) : endpoint.headers,
+  }
+}
+
 // Select the source of each value once so that normalized security checks
 // and repository SARIF both refer to the same field.
 export function profileFields(raw: Record<string, unknown>, layout: Layout) {
+  if (layout === 'settings.mcp.servers[]' || layout === 'qwenpaw-card') {
+    const endpoint = layout === 'qwenpaw-card' ? raw.endpoint : raw.transport
+    if (!isMap(endpoint)) return null
+    return {
+      native: true, source: endpoint, vector: false, headerSource: endpoint,
+      headers: 'headers', env: 'env', url: 'url', command: 'command',
+    } as const
+  }
   const goose = layout === 'extensions'
   const vector = Array.isArray(raw.command)
   const auth = layout === 'mcp_servers[]' && isMap(raw.auth) ? raw.auth : undefined
@@ -66,11 +128,14 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
   const env = goose ? 'envs' : raw.environment !== undefined ? 'environment' : 'env'
   const url = goose ? 'uri' : raw.baseUrl !== undefined ? 'baseUrl' : raw.base_url !== undefined ? 'base_url' : 'url'
   const command = goose ? 'cmd' : raw.executable !== undefined ? 'executable' : 'command'
-  return { vector, headerSource, headers, env, url, command }
+  return { native: false, source: raw, vector, headerSource, headers, env, url, command } as const
 }
 
 export function profileServer(raw: Record<string, unknown>, layout: Layout) {
-  const { vector, headerSource, headers, env, url, command } = profileFields(raw, layout)
+  const fields = profileFields(raw, layout)
+  if (!fields) return null
+  if (fields.native) return nativeServer(raw, fields.source, layout === 'qwenpaw-card')
+  const { vector, headerSource, headers, env, url, command } = fields
   if (command !== 'command' && raw.command !== undefined) return null
   if (vector && raw.args !== undefined) return null
   if (headerSource !== raw && raw.requestHeaders !== undefined) return null
@@ -81,8 +146,7 @@ export function profileServer(raw: Record<string, unknown>, layout: Layout) {
   const transport = raw.type ?? raw.transport ?? raw.protocol
   return {
     ...raw,
-    type: transport === 'streamable_http' || transport === 'streamableHttp' || transport === 'streamable'
-      ? 'streamable-http' : transport,
+    type: transportType(transport),
     command: Array.isArray(raw.command) ? raw.command[0] : raw[command],
     args: Array.isArray(raw.command) ? raw.command.slice(1) : raw.args,
     env: raw[env],

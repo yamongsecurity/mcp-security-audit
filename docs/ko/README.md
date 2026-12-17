@@ -57,16 +57,18 @@ node scanner/check-mcp-posture.mjs --inventory
 
 | 탐색 방식 | 프로필 수 | 검사 대상 |
 | --- | ---: | --- |
-| `auto` | 87 | 제품별로 알려진 사용자 설정 또는 프로젝트·배포 파일 |
+| `auto` | 89 | 제품별로 알려진 사용자 설정 또는 프로젝트·배포 파일 |
 | `shared` | 6 | 여러 도구가 함께 쓰는 `.mcp.json`, `mcp.json`, `mcp_servers.json`. 같은 파일은 한 번만 검사합니다. |
-| `export` | 18 | 사용자가 미리 저장한 설정 파일이나 등록용 JSON. 앱 설정을 바꿀 때마다 사본을 갱신해야 합니다. |
+| `export` | 16 | 사용자가 미리 저장한 설정 파일이나 등록용 JSON. 앱 설정을 바꿀 때마다 사본을 갱신해야 합니다. |
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
 
-예를 들어 Chatbox의 서버 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/chatbox.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
+Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스의 MCP 설정은 [원본 파일](../clients.md#automatic-discovery)에서 찾습니다. 기존 사본이 남아 있으면 원본과 사본이 각각 집계됩니다. QwenPaw의 다른 워크스페이스는 `--client qwenpaw --path FILE`로 서버별 YAML을 지정하세요. 별도 자격 증명 파일은 읽지 않습니다.
+
+예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
 
 다른 위치의 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다. 스캐너는 앱의 데이터베이스, 브라우저 저장소, 클라우드 계정에 접근하지 않습니다. 검사 결과만으로 앱이 실제로 불러온 설정이나 실행 중인 서버를 알 수 없습니다.
 

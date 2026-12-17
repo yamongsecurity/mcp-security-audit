@@ -29,7 +29,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-当前源码提供 [111 个客户端配置档案](../clients.md)。其中 87 个按产品的已知路径查找（`auto`），6 个使用共享项目文件（`shared`），每个文件只检查一次。其余 18 个自动查找预先保存的配置（`export`）。此功能在 v1.0.0-rc.1 之后加入。
+当前源码提供 [111 个客户端配置档案](../clients.md)。其中 89 个按产品的已知路径查找（`auto`），6 个使用共享项目文件（`shared`），每个文件只检查一次。其余 16 个自动查找预先保存的配置（`export`）。此功能在 v1.0.0-rc.1 之后加入。
 
 将[导出的配置](../clients.md#prepared-exports)保存到 `~/.mcp-security-audit/clients/<id>.json`，下次扫描即可自动找到。项目专用文件放在 `./.mcp-security-audit/clients/`。应用设置变更后，请更新导出的文件。
 

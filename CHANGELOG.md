@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 87 profiles with product-specific paths (`auto`), 6 that use common project files (`shared`) and 18 that need a prepared input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 89 profiles with product-specific paths (`auto`), 6 that use common project files (`shared`) and 16 that need a prepared input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Scan custom servers from Chatbox Desktop settings and MCP driver files from QwenPaw’s default workspace. Both profiles still accept their previous JSON inputs. An existing copy and a native file count separately.
 - Discover [saved inputs](docs/clients.md#prepared-exports) by profile ID under `.mcp-security-audit/clients/` in the home or project directory. Workspace scans only check project locations. A new `DISCOVERY_LIMIT` error reports oversized directory listings.
 - Read additional JSON layouts, TOML tables and arrays, and bounded YAML. Preserve physical source locations for normalized fields in repository SARIF.
 - Workspace scans now look for more project settings. Check the inventory before adopting a new baseline. Use the same client selection for both scans.

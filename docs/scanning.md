@@ -62,7 +62,9 @@ Add `--json` to include an `inventory` array. Without `--inventory`, the report 
 
 With no explicit input, the scanner checks known user, managed and current-project settings. The [client catalog](clients.md#automatic-discovery) lists paths, input layouts and sources. `--list-clients` distinguishes product-specific locations (`auto`), [shared project files](clients.md#shared-project-files) (`shared`) and [prepared copies](clients.md#prepared-exports) (`export`). The table below details platform paths and overrides for the original locations.
 
-Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or `./.mcp-security-audit/clients/` for a project. Use the profile ID as the filename stem, for example `chatbox.json`. The scanner reads these files on each scan and cannot refresh them for you. Never commit private exports. Directory lookups for exports, Android Studio, Archon and OpenAkita stop at 512 entries. A `DISCOVERY_LIMIT` error means the listing was skipped. Use `--client ID --path FILE` for a specific file.
+Default discovery checks [Chatbox Desktop settings and QwenPaw MCP files](clients.md#automatic-discovery) in the user scope. To inspect a relocated file, use `--client chatbox --path ./config.json` or `--client qwenpaw --path ./server.yaml`. These profiles still accept a single Chatbox entry or a QwenPaw `mcpServers` import. A saved copy and the corresponding native file count separately.
+
+Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or `./.mcp-security-audit/clients/` for a project. Use the profile ID as the filename stem, for example `msty.json`. The scanner reads these files on each scan and cannot refresh them for you. Never commit private exports. Directory lookups for exports, Android Studio, Archon, OpenAkita and QwenPaw stop at 512 entries. A `DISCOVERY_LIMIT` error means the listing was skipped. Use `--client ID --path FILE` for a specific file.
 
 <details>
 <summary>Show platform paths and overrides</summary>

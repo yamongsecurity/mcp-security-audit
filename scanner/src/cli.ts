@@ -11,6 +11,7 @@ import {
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
+import { importLayout } from './profiles'
 import { clients, discoveryMode, type Client } from './clients'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
@@ -115,6 +116,7 @@ function main(argv: string[]) {
     if (custom.length !== 1 || workspaces.length) return usageError(json)
     custom[0].origin.client = client.name
     custom[0].layout = client.layout
+    custom[0].allowImport = true
   }
   const automatic = !custom.length && !workspaces.length
   if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json)
@@ -194,7 +196,7 @@ function main(argv: string[]) {
   }
 
   const seen = new Set<string>()
-  for (const { source, file, origin, shared, layout } of paths) {
+  for (const { source, file, origin, shared, layout, allowImport } of paths) {
     try {
       const full = resolveLocalPath(file)
       if (seen.has(full)) continue
@@ -203,7 +205,8 @@ function main(argv: string[]) {
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
-        requireProxy, inventory, origin, layout, supplyChain: supply, lines,
+        requireProxy, inventory, origin, supplyChain: supply, lines,
+        layout: allowImport ? importLayout(doc, layout) : layout,
         observe: capture && (entry => {
           try {
             capture?.record(entry, relative)

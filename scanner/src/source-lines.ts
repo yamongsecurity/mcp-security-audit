@@ -91,7 +91,10 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
   if (!isMap(raw)) return () => server
   if (layout) {
     const fields = profileFields(raw, layout)
-    const fallback = server ?? lines.get(raw, fields.command) ?? lines.get(raw, fields.url)
+    if (!fields) return () => server
+    const { source } = fields
+    const launch = lines.get(source, fields.command) ?? lines.get(source, fields.url)
+    const fallback = fields.native ? launch ?? server : server ?? launch
     return (field, member) => {
       const arg = /^\.args\[(\d+)\]$/.exec(field)
       const name = arg ? 'args' : field.slice(1)
@@ -100,9 +103,14 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
         const index = name === 'args' && item !== undefined ? Number(item) + 1 : 0
         return lines.get(raw.command, index) ?? fallback
       }
-      const parent = name === 'headers' ? fields.headerSource : raw
+      const parent = name === 'enabled' ? raw : name === 'headers' ? fields.headerSource : source
       const actual = name === 'command' || name === 'headers' || name === 'url' || name === 'env' ? fields[name] : name
-      const point = item === undefined ? undefined : lines.get(parent[actual], item)
+      const values = parent[actual]
+      if (layout === 'qwenpaw-card' && item !== undefined && isMap(values)) {
+        const binding = values[item]
+        if (isMap(binding) && binding.source === 'literal') return lines.get(binding, 'value') ?? fallback
+      }
+      const point = item === undefined ? undefined : lines.get(values, item)
       return point ?? lines.get(parent, actual) ?? fallback
     }
   }

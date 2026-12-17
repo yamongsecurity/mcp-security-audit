@@ -13,6 +13,7 @@ export interface Input {
   origin: Origin
   shared?: boolean
   layout?: Layout
+  allowImport?: boolean
 }
 export type ScanError = { source: string, code: string, message: string }
 export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
@@ -271,7 +272,7 @@ function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
       found.push({
         source: profile.name + ' ' + origin.scope + ' export (' + id[2] + ')',
         origin: { client: profile.name, scope: origin.scope },
-        layout: profile.layout, file: path.join(dir, name),
+        layout: profile.layout, allowImport: true, file: path.join(dir, name),
       })
       continue
     }
@@ -279,6 +280,8 @@ function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
     if (input.directory === 'studio' && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
       file = path.join(dir, name, 'mcp.json')
     else if (input.directory === 'archon' && /^[^.].*\.json$/.test(name))
+      file = path.join(dir, name)
+    else if (input.directory === 'qwenpaw' && /^[^.\\/:][^\\/:]*\.ya?ml$/i.test(name))
       file = path.join(dir, name)
     else if (input.directory === 'openakita' && /^[^.][^\\/:]*$/.test(name))
       file = path.join(dir, name, 'SERVER_METADATA.json')
@@ -288,12 +291,32 @@ function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
   return found
 }
 
+// The legacy root wins even if it has no MCP cards. Never fall back to a
+// different installation when the selected root is linked or inaccessible.
+function qwenPawDirectory(defaultRoot: string, home: string, override?: string) {
+  let root = defaultRoot
+  if (override) {
+    root = /^~(?:[\\/]|$)/.test(override) ? path.join(resolveLocalPath(home), override.slice(2)) : override
+  } else {
+    const legacy = path.join(resolveLocalPath(home), '.copaw')
+    try {
+      assertSafeChain(legacy, true)
+      root = legacy
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error
+    }
+  }
+  return path.join(resolveLocalPath(root), 'workspaces', 'default', 'drivers', 'mcp')
+}
+
 export function automaticInputs(
   platform: string, home: string, cwd: string, env: Environment, onError: (error: ScanError) => void,
 ): Input[] {
   return candidates(platform, home, cwd, env).flatMap(input => {
     if (!input.directory) return [input]
     try {
+      if (input.directory === 'qwenpaw')
+        input.file = qwenPawDirectory(input.file, home, env.QWENPAW_WORKING_DIR)
       return expandDirectory(input)
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(errorCode(error))) onError(reportError(input.source, error))

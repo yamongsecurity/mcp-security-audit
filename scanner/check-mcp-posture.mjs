@@ -92,7 +92,7 @@ var clients = [
   client("astrbot", "AstrBot", "mcpServers", ["~/.astrbot/data/mcp_server.json", "./data/mcp_server.json"]),
   client("better-chatbot", "Better Chatbot", "map", ["./.mcp-config.json"]),
   client("browser-use", "Browser Use WebUI", "mcpServers", []),
-  client("chatbox", "Chatbox", "single", []),
+  client("chatbox", "Chatbox", "settings.mcp.servers[]", ["$app/xyz.chatboxapp.app/config.json"], true),
   client("chatwise", "ChatWise", "mcpServers", []),
   client("cherry-studio", "Cherry Studio", "mcpServers", []),
   client("cloudera", "Cloudera AI Agent Studio", "mcpServers", []),
@@ -128,7 +128,7 @@ var clients = [
   client("openhands", "OpenHands", "mcpServers", ["~/.openhands/mcp.json"]),
   client("openmanus", "OpenManus", "mcpServers", ["./config/mcp.json"]),
   client("owl", "OWL", "mcpServers", ["./mcp_servers_config.json"]),
-  client("qwenpaw", "QwenPaw (CoPaw)", "mcpServers", []),
+  client("qwenpaw", "QwenPaw (CoPaw)", "qwenpaw-card", [{ root: "~/.qwenpaw", directory: "qwenpaw" }]),
   client("ragflow", "RAGFlow", "mcpServers", []),
   client("reasonix", "DeepSeek Reasonix", "mcpServers", ".mcp.json"),
   client("rowboat", "Rowboat", "mcpServers", ["~/.rowboat/config/mcp.json"]),
@@ -7225,9 +7225,20 @@ import path from "node:path";
 var isMap2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
 
 // scanner/src/profiles.ts
+function importLayout(doc, layout) {
+  if (isMap2(doc)) {
+    if (layout === "settings.mcp.servers[]" && !Object.hasOwn(doc, "settings")) return "single";
+    if (layout === "qwenpaw-card" && Object.hasOwn(doc, "mcpServers") && !Object.hasOwn(doc, "endpoint") && !Object.hasOwn(doc, "protocol")) return "mcpServers";
+  }
+  return layout;
+}
 function selectServers(doc, layout, visit3) {
   if (layout === "list" || layout === "nomi" && Array.isArray(doc)) return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "qwenpaw-card") {
+    if (doc.protocol === "mcp") visit3([doc], "driver", true);
+    return;
+  }
   if (layout === "note-gen" || layout === "nomi") {
     if (layout === "note-gen" && Object.hasOwn(doc, "mcp.servers"))
       visit3(doc["mcp.servers"], '["mcp.servers"]', true);
@@ -7270,7 +7281,58 @@ function selectServers(doc, layout, visit3) {
   }
   visit3(value, label, layout.endsWith("[]"));
 }
+function transportType(value) {
+  return value === "streamable_http" || value === "streamableHttp" || value === "streamable" ? "streamable-http" : value;
+}
+function driverBindings(values) {
+  if (!isMap2(values)) return values;
+  return Object.fromEntries(Object.entries(values).map(([key, spec]) => {
+    if (isMap2(spec)) {
+      if (spec.source === "literal" && typeof spec.value === "string") return [key, spec.value];
+      if (spec.source === "credential" && typeof spec.field === "string" && spec.field.trim() && (spec.format === void 0 || typeof spec.format === "string" && spec.format.includes("{value}")))
+        return [key, "$CREDENTIAL"];
+    }
+    return [key, spec];
+  }));
+}
+function nativeServer(raw, endpoint2, card) {
+  if (raw.enabled !== void 0 && typeof raw.enabled !== "boolean") return null;
+  if (card && typeof raw.name !== "string") return null;
+  const type = card ? transportType(endpoint2.transport ?? "stdio") : endpoint2.type;
+  if (type === "stdio") {
+    if (endpoint2.url !== void 0) return null;
+    return {
+      enabled: raw.enabled,
+      type,
+      command: endpoint2.command,
+      args: endpoint2.args,
+      env: card ? driverBindings(endpoint2.env) : endpoint2.env
+    };
+  }
+  const remote = type === "http" || card && (type === "sse" || type === "streamable-http");
+  if (!remote || endpoint2.command !== void 0) return null;
+  return {
+    enabled: raw.enabled,
+    type,
+    url: endpoint2.url,
+    headers: card ? driverBindings(endpoint2.headers) : endpoint2.headers
+  };
+}
 function profileFields(raw, layout) {
+  if (layout === "settings.mcp.servers[]" || layout === "qwenpaw-card") {
+    const endpoint2 = layout === "qwenpaw-card" ? raw.endpoint : raw.transport;
+    if (!isMap2(endpoint2)) return null;
+    return {
+      native: true,
+      source: endpoint2,
+      vector: false,
+      headerSource: endpoint2,
+      headers: "headers",
+      env: "env",
+      url: "url",
+      command: "command"
+    };
+  }
   const goose = layout === "extensions";
   const vector = Array.isArray(raw.command);
   const auth = layout === "mcp_servers[]" && isMap2(raw.auth) ? raw.auth : void 0;
@@ -7280,10 +7342,13 @@ function profileFields(raw, layout) {
   const env = goose ? "envs" : raw.environment !== void 0 ? "environment" : "env";
   const url = goose ? "uri" : raw.baseUrl !== void 0 ? "baseUrl" : raw.base_url !== void 0 ? "base_url" : "url";
   const command = goose ? "cmd" : raw.executable !== void 0 ? "executable" : "command";
-  return { vector, headerSource, headers, env, url, command };
+  return { native: false, source: raw, vector, headerSource, headers, env, url, command };
 }
 function profileServer(raw, layout) {
-  const { vector, headerSource, headers, env, url, command } = profileFields(raw, layout);
+  const fields = profileFields(raw, layout);
+  if (!fields) return null;
+  if (fields.native) return nativeServer(raw, fields.source, layout === "qwenpaw-card");
+  const { vector, headerSource, headers, env, url, command } = fields;
   if (command !== "command" && raw.command !== void 0) return null;
   if (vector && raw.args !== void 0) return null;
   if (headerSource !== raw && raw.requestHeaders !== void 0) return null;
@@ -7294,7 +7359,7 @@ function profileServer(raw, layout) {
   const transport = raw.type ?? raw.transport ?? raw.protocol;
   return {
     ...raw,
-    type: transport === "streamable_http" || transport === "streamableHttp" || transport === "streamable" ? "streamable-http" : transport,
+    type: transportType(transport),
     command: Array.isArray(raw.command) ? raw.command[0] : raw[command],
     args: Array.isArray(raw.command) ? raw.command.slice(1) : raw.args,
     env: raw[env],
@@ -7371,7 +7436,10 @@ function serverLocator(lines, list, key, raw, codex, layout) {
   if (!isMap2(raw)) return () => server;
   if (layout) {
     const fields = profileFields(raw, layout);
-    const fallback = server ?? lines.get(raw, fields.command) ?? lines.get(raw, fields.url);
+    if (!fields) return () => server;
+    const { source } = fields;
+    const launch2 = lines.get(source, fields.command) ?? lines.get(source, fields.url);
+    const fallback = fields.native ? launch2 ?? server : server ?? launch2;
     return (field, member) => {
       const arg = /^\.args\[(\d+)\]$/.exec(field);
       const name = arg ? "args" : field.slice(1);
@@ -7380,9 +7448,14 @@ function serverLocator(lines, list, key, raw, codex, layout) {
         const index = name === "args" && item !== void 0 ? Number(item) + 1 : 0;
         return lines.get(raw.command, index) ?? fallback;
       }
-      const parent = name === "headers" ? fields.headerSource : raw;
+      const parent = name === "enabled" ? raw : name === "headers" ? fields.headerSource : source;
       const actual = name === "command" || name === "headers" || name === "url" || name === "env" ? fields[name] : name;
-      const point = item === void 0 ? void 0 : lines.get(parent[actual], item);
+      const values = parent[actual];
+      if (layout === "qwenpaw-card" && item !== void 0 && isMap2(values)) {
+        const binding = values[item];
+        if (isMap2(binding) && binding.source === "literal") return lines.get(binding, "value") ?? fallback;
+      }
+      const point = item === void 0 ? void 0 : lines.get(values, item);
       return point ?? lines.get(parent, actual) ?? fallback;
     };
   }
@@ -7739,6 +7812,7 @@ function expandDirectory(input, lines) {
         source: profile.name + " " + origin.scope + " export (" + id[2] + ")",
         origin: { client: profile.name, scope: origin.scope },
         layout: profile.layout,
+        allowImport: true,
         file: path2.join(dir, name)
       });
       continue;
@@ -7748,6 +7822,8 @@ function expandDirectory(input, lines) {
       file = path2.join(dir, name, "mcp.json");
     else if (input.directory === "archon" && /^[^.].*\.json$/.test(name))
       file = path2.join(dir, name);
+    else if (input.directory === "qwenpaw" && /^[^.\\/:][^\\/:]*\.ya?ml$/i.test(name))
+      file = path2.join(dir, name);
     else if (input.directory === "openakita" && /^[^.][^\\/:]*$/.test(name))
       file = path2.join(dir, name, "SERVER_METADATA.json");
     else continue;
@@ -7755,10 +7831,27 @@ function expandDirectory(input, lines) {
   }
   return found;
 }
+function qwenPawDirectory(defaultRoot, home, override) {
+  let root = defaultRoot;
+  if (override) {
+    root = /^~(?:[\\/]|$)/.test(override) ? path2.join(resolveLocalPath(home), override.slice(2)) : override;
+  } else {
+    const legacy = path2.join(resolveLocalPath(home), ".copaw");
+    try {
+      assertSafeChain(legacy, true);
+      root = legacy;
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
+    }
+  }
+  return path2.join(resolveLocalPath(root), "workspaces", "default", "drivers", "mcp");
+}
 function automaticInputs(platform, home, cwd, env, onError) {
   return candidates(platform, home, cwd, env).flatMap((input) => {
     if (!input.directory) return [input];
     try {
+      if (input.directory === "qwenpaw")
+        input.file = qwenPawDirectory(input.file, home, env.QWENPAW_WORKING_DIR);
       return expandDirectory(input);
     } catch (error) {
       if (!["ENOENT", "ENOTDIR"].includes(errorCode(error))) onError(reportError(input.source, error));
@@ -9771,6 +9864,7 @@ function main(argv) {
     if (custom.length !== 1 || workspaces.length) return usageError(json);
     custom[0].origin.client = client2.name;
     custom[0].layout = client2.layout;
+    custom[0].allowImport = true;
   }
   const automatic = !custom.length && !workspaces.length;
   if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json);
@@ -9853,7 +9947,7 @@ function main(argv) {
     paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, (error) => scan.errors.push(error)));
   }
   const seen = /* @__PURE__ */ new Set();
-  for (const { source, file, origin, shared, layout } of paths) {
+  for (const { source, file, origin, shared, layout, allowImport } of paths) {
     try {
       const full = resolveLocalPath(file);
       if (seen.has(full)) continue;
@@ -9864,9 +9958,9 @@ function main(argv) {
         requireProxy,
         inventory,
         origin,
-        layout,
         supplyChain: supply,
         lines,
+        layout: allowImport ? importLayout(doc, layout) : layout,
         observe: capture && ((entry) => {
           try {
             capture?.record(entry, relative);
