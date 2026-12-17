@@ -23,11 +23,11 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 此示例会返回退出码 `1`，因为其中包含 HIGH 发现。比如 `DB_PASSWORD` 会指向 `mcpServers[1].args[2]`，即第一个服务器的第三个启动参数。示例中的数据库 URI 含有密码。请改用凭据提供程序，并从命令行参数中移除密码。原始密钥值不会出现在报告中。
 
-克隆仓库后，始终从仓库根目录运行上面的命令。若把单文件扫描器复制到其他位置，请相应调整脚本路径。
+克隆仓库后，始终从仓库根目录运行上面的命令。若把[单文件扫描器](../../scanner/check-mcp-posture.mjs)复制到其他位置，请相应调整脚本路径。
 
 ## 选择扫描目标
 
-没有指定目标时，扫描器会发现 11 种客户端的已知本机配置位置，涵盖 Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI 和 Codex。发现规则基于已知路径和配置格式。结果不代表客户端一定加载了该文件，也不代表配置一定生效。
+未指定目标时，扫描器会在本机查找 11 种客户端的已知配置文件，涵盖 Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI 和 Codex。发现规则基于已知路径和配置格式。结果不代表客户端一定加载了该文件，也不代表配置一定生效。
 
 使用 `--path` 指定配置文件。可重复使用此选项来检查多个文件。
 
@@ -125,6 +125,8 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --sarif
 公开基准包含 68 个合成评估案例和 70 个服务器声明。基准结果是固定样本上的回归证据，不能代表生产环境的实际检出率。仓库另有 Docker 与 `strace` 研究记录，研究中的运行观测和离线配置扫描是不同证据。
 
 [基准数据和测量方法](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) · [网络行为研究与复现](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit)
+
+Docker 复现实验会下载并运行第三方代码，部分实验需要访问外部服务。请使用没有真实凭据或敏感挂载的隔离环境。
 
 ## 继续了解
 

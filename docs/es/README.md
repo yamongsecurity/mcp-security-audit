@@ -38,7 +38,7 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-Sin opciones de entrada explícitas, busca ajustes de 11 clientes en ubicaciones conocidas, entre ellos Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI y Codex.
+Si no se especifica una ruta, el escáner busca la configuración de 11 clientes en ubicaciones conocidas. Admite Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI y Codex.
 
 Los archivos admitidos incluyen JSON, JSONC y TOML de Codex. También puede indicar uno o más archivos o espacios de trabajo.
 
@@ -65,7 +65,7 @@ En scripts y CI, compruebe también el código de salida.
 
 | Código | Significado |
 |---|---|
-| `0` | No hay hallazgos HIGH ni errores de entrada. Revise cobertura y avisos WARN/INFO. |
+| `0` | No hay hallazgos HIGH ni errores de entrada. Revise la cobertura y los avisos WARN e INFO. |
 | `1` | Hay uno o más hallazgos HIGH. |
 | `2` | Error de uso o de entrada. Corrija la invocación o el archivo. |
 

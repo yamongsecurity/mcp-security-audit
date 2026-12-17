@@ -57,7 +57,11 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 | [Check selected package versions](docs/supply-chain.md) and an npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
 | [Export SARIF](docs/reporting.md#sarif-210) with logical locations | `--path .mcp.json --sarif` |
 
-### Supported clients
+### Server inventory
+
+`--inventory` lists every inspected declaration, even if it has no findings. It shows the launch method, recognized packages, declared versions and explicit enablement when available. Disabled servers are still inspected. See [inventory fields](docs/scanning.md#server-inventory).
+
+### Auto-discovered client locations
 
 The scanner reads JSON, JSONC and Codex TOML. It recognizes settings for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI and Codex**. See [client paths, workspace limits and dotfiles](docs/scanning.md).
 
@@ -65,10 +69,13 @@ The scanner reads JSON, JSONC and Codex TOML. It recognizes settings for **Claud
 
 The [28 rules](docs/rules.md) cover credentials, file access, automatic approvals, shell commands, containers, network settings and package risks. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
 
-Two optional checks answer different questions.
+### Compare configuration changes
 
-- **What changed?** A [baseline comparison](docs/policy.md) flags new servers, broader permissions and ambiguous matches. For example, widening access from `/docs/public` to `/docs` triggers review. A policy can raise the severity or allow one specific change until a UTC date.
-- **Is a declared version affected?** The [offline supply chain check](docs/supply-chain.md) compares exact npm and PyPI versions with a dated selection of advisories. It can flag a mismatch with an npm lockfile. It does not inspect installed code or transitive dependencies.
+A [baseline comparison](docs/policy.md) flags new servers, broader permissions and ambiguous matches. For example, widening access from `/docs/public` to `/docs` triggers review. A policy can raise the severity or allow one specific change until a UTC date.
+
+### Offline supply chain checks
+
+The [offline supply chain check](docs/supply-chain.md) compares exact npm and PyPI versions with a dated selection of advisories. It can flag a mismatch with an npm lockfile. It does not inspect installed code or transitive dependencies.
 
 ### Interpreting results in CI
 
@@ -79,6 +86,8 @@ Check both the exit code and [scan coverage](docs/reporting.md#coverage). A comp
 | `0` | No HIGH finding or input error. Check coverage, server counts and remaining warnings. |
 | `1` | At least one HIGH finding. Review the indicated setting. |
 | `2` | Input or usage error. Fix it and repeat the scan. |
+
+### SARIF and GitHub Actions
 
 The [GitHub Action](docs/reporting.md#github-actions) requires a zero exit code and `COMPLETE` coverage. It can also [annotate pull requests](docs/reporting.md#pull-request-annotations) or [upload SARIF to GitHub Code Scanning](docs/reporting.md#github-code-scanning). Both options are off by default and include relative paths and line numbers when enabled. Only the upload step sends the SARIF file to GitHub.
 

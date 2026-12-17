@@ -32,7 +32,7 @@ For a first run, use `--path` to keep the scope small. Without explicit inputs, 
 
 ## Server inventory
 
-Use `--inventory` to see which servers the scanner inspected, including those with zero findings. Try the [synthetic Codex configuration](tests/fixtures/codex.toml).
+Use `--inventory` to see which servers the scanner inspected, including those with zero findings. Try the [synthetic Codex configuration](https://github.com/yamongsecurity/mcp-security-audit/blob/main/tests/fixtures/codex.toml).
 
 ```sh
 node scanner/check-mcp-posture.mjs --path tests/fixtures/codex.toml --inventory

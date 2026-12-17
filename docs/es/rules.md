@@ -4,7 +4,7 @@
 
 [Guía en español](README.md) · [English reference](../rules.md)
 
-Este catálogo resume las 28 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas describen indicios estáticos, no confirman el comportamiento de un servidor en ejecución.
+Este catálogo resume las 28 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
 
 ## Cambios de configuración
 
