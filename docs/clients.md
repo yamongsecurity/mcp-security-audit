@@ -14,9 +14,9 @@ The list prints each profile’s ID, product and discovery mode. Run `--inventor
 
 | Mode | Profiles | What the scanner looks for |
 | --- | ---: | --- |
-| [`auto`](#automatic-discovery) | 87 | Product-specific settings and deployment paths. |
+| [`auto`](#automatic-discovery) | 89 | Product-specific settings and deployment paths. |
 | [`shared`](#shared-project-files) | 6 | Common project files that several tools can read. |
-| [`export`](#prepared-exports) | 18 | A local copy or snippet you prepare and refresh when settings change. |
+| [`export`](#prepared-exports) | 16 | A local copy or snippet you prepare and refresh when settings change. |
 
 Any profile accepts `--client ID` with exactly one `--path FILE` for relocated files and one-off reviews. This selects an input layout and sets the inventory label. The scanner cannot authenticate the originating app. Check the server count and `coverage.status` before relying on the results.
 
@@ -40,7 +40,7 @@ Any profile accepts `--client ID` with exactly one `--path FILE` for relocated f
 
 GitLab Duo uses `%APPDATA%/GitLab/duo/mcp.json` on Windows for user settings. The scanner checks listed locations even if an app is inactive. A deployment file can exist alongside a different live configuration. For example, changes in an app database may supersede a file. Encrypted values such as [Nomi secrets](https://withnomi.app/docs/mcp-skills.html) stay opaque and can trigger literal-value warnings.
 
-Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON files and OpenAkita server directories use one level of discovery. Archon and OpenAkita skip dot-prefixed entries. Each directory listing for these profiles or prepared exports is limited to 512 entries, including unrelated names. Exceeding the limit reports `DISCOVERY_LIMIT` and skips that listing. The scanner never follows a path specified inside a configuration.
+Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON files, OpenAkita server directories and QwenPaw MCP files use one level of discovery. Archon, OpenAkita and QwenPaw skip dot-prefixed entries. Each directory listing for these profiles or prepared exports is limited to 512 entries, including unrelated names. Exceeding the limit reports `DISCOVERY_LIMIT` and skips that listing. The scanner never follows a path specified inside a configuration.
 
 | Client and source | ID | Configuration | Known locations |
 | --- | --- | --- | --- |
@@ -56,6 +56,7 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [Augment Code](https://www.augmentcode.com/changelog/auggie-cli-0-5-4-release-notes) | `augment` | JSON `mcpServers` | `~/.augment/settings.json` |
 | [Baidu Comate](https://comate.baidu.com/docs/IDE功能/MCP/) | `comate` | JSON `mcpServers` | `~/.comate/mcp.json` · `./.comate/mcp.json` |
 | [Better Chatbot](https://github.com/cgoinglove/better-chatbot/blob/6f4183566bc48616303cb84055f11f79578c82fe/docs/tips-guides/mcp-server-setup-and-tool-testing.md) | `better-chatbot` | JSON `bare map` | `./.mcp-config.json` |
+| [Chatbox Desktop](https://github.com/chatboxai/chatbox/blob/1120dbe63fce3928f7ec0dd59430cd4269f1b2b9/packages/chatbox-core/src/domain/settings/settings-schema.ts#L393-L438) | `chatbox` | JSON `settings.mcp.servers[]` | `$app/xyz.chatboxapp.app/config.json` |
 | [Claude Code](scanning.md#auto-discovered-client-locations) | `claude-code` | mcpServers, projects, managedMcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [Claude Desktop](scanning.md#auto-discovered-client-locations) | `claude-desktop` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [Cline](scanning.md#auto-discovered-client-locations) | `cline` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
@@ -120,6 +121,7 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [PicoClaw](https://github.com/sipeed/picoclaw/blob/bbf6893ca7afad27f1d00a0f5a45982a549c6ed6/docs/reference/mcp-cli.md) | `picoclaw` | JSON `tools.mcp.servers` | `~/.picoclaw/config.json` |
 | [Qoder](https://docs.qoder.com/cli/mcp-reference) | `qoder` | JSON `mcpServers` | `~/.qoder/settings.json` · `./.qoder/settings.json` · `./.qoder/settings.local.json` |
 | [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/) | `qwen-code` | JSON `mcpServers` | `~/.qwen/settings.json` · `./.qwen/settings.json` |
+| [QwenPaw (CoPaw)](https://github.com/agentscope-ai/QwenPaw/blob/48ed7eb7d51e12642b46d2e293d85363af9b828b/src/qwenpaw/drivers/adapters/mcp_card_builder.py#L130-L174) | `qwenpaw` | YAML `protocol: mcp` and `endpoint` | `~/.qwenpaw/workspaces/default/drivers/mcp/<name>.yaml` or `.yml` by default |
 | [Roo Code](scanning.md#auto-discovered-client-locations) | `roo-code` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [Rowboat](https://github.com/rowboatlabs/rowboat/blob/928eeb54afe670ef2faae9ae117dc7c161f1a57c/apps/x/packages/core/src/mcp/repo.ts) | `rowboat` | JSON `mcpServers` | `~/.rowboat/config/mcp.json` · [Default work directory](https://github.com/rowboatlabs/rowboat/blob/928eeb54afe670ef2faae9ae117dc7c161f1a57c/apps/x/packages/core/src/config/config.ts) |
 | [Tabnine](https://docs.tabnine.com/main/getting-started/tabnine-agent/mcp-intro-and-setup) | `tabnine` | JSON `mcpServers` | `~/.tabnine/mcp_servers.json` · `./.tabnine/mcp_servers.json` |
@@ -131,6 +133,12 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [Windsurf](scanning.md#auto-discovered-client-locations) | `windsurf` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [Zed](scanning.md#auto-discovered-client-locations) | `zed` | context_servers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw/blob/f78288390083a737b4d27186d32274788df9deab/docs/book/src/tools/mcp.md) | `zeroclaw` | TOML `mcp.servers[]` | `~/.zeroclaw/config.toml` |
+
+**Chatbox Desktop** · The scanner checks the [macOS and Windows user data directory](https://github.com/chatboxai/chatbox/blob/1120dbe63fce3928f7ec0dd59430cd4269f1b2b9/docs/technical/storage-map.md#L109-L121) and the [Linux AppImage location](https://github.com/chatboxai/chatbox/issues/2709). For each custom server it reads `enabled` and the command or HTTP fields inside `transport`. It ignores built-in server IDs, OAuth state and backup files. Web and mobile storage are outside this profile.
+
+**QwenPaw** · The scanner uses [QwenPaw’s root selection order](https://github.com/agentscope-ai/QwenPaw/blob/48ed7eb7d51e12642b46d2e293d85363af9b828b/src/qwenpaw/constant.py#L101-L117). It takes `QWENPAW_WORKING_DIR` from the scanner process if set, otherwise an existing `~/.copaw`, otherwise `~/.qwenpaw`. It checks only visible YAML files directly under [the default workspace](https://github.com/agentscope-ai/QwenPaw/blob/48ed7eb7d51e12642b46d2e293d85363af9b828b/src/qwenpaw/config/config.py#L2680-L2696) in `drivers/mcp/`. For a relocated workspace or another agent, use `--client qwenpaw --path FILE` on an individual card. The scanner reads [literal environment and header values](https://github.com/agentscope-ai/QwenPaw/blob/48ed7eb7d51e12642b46d2e293d85363af9b828b/src/qwenpaw/drivers/adapters/mcp_binding.py#L118-L134) and treats credential bindings as references. It also accepts [older binding maps](https://github.com/agentscope-ai/QwenPaw/blob/48ed7eb7d51e12642b46d2e293d85363af9b828b/src/qwenpaw/drivers/credentials/bindings.py#L35-L63) with separate `public` and `secret_refs` keys. Conflicting names make the entry invalid. It does not read `credentials.yaml` or `.env`, resolve references, follow paths from profiles or interpret driver policy.
+
+Both profiles still accept their earlier JSON forms with `--client ID --path FILE` or in the [prepared input directories](#prepared-exports). Chatbox accepts one server object and QwenPaw accepts an `mcpServers` map. Check for old copies when switching to automatic discovery.
 
 ## Shared project files
 
@@ -147,7 +155,7 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 18 profiles need a local input because a stable, readable settings file is unavailable or unverified. Examples include [Cherry Studio’s SQLite storage](https://github.com/CherryHQ/cherry-studio/blob/9cbd1e98e70e73a923e7a9da47e69fd65f1f5b76/src/main/data/db/schemas/mcpServer.ts), browser settings and deployment-specific paths. The scanner never reads a clipboard, queries app databases or signs in to a cloud service.
+These 16 profiles need a local input because a stable, readable settings file is unavailable or unverified. Examples include [Cherry Studio’s SQLite storage](https://github.com/CherryHQ/cherry-studio/blob/9cbd1e98e70e73a923e7a9da47e69fd65f1f5b76/src/main/data/db/schemas/mcpServer.ts), browser settings and deployment-specific paths. The scanner never reads a clipboard, queries app databases or signs in to a cloud service.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
@@ -155,7 +163,7 @@ These 18 profiles need a local input because a stable, readable settings file is
 
 All 111 IDs work in these directories. Use the exact lowercase ID and one of `.json`, `.jsonc`, `.toml`, `.yaml` or `.yml` with a matching layout. Unknown filenames are ignored. Different paths count as separate inputs, including copies of native files. Delete outdated copies yourself. An export covers only the declarations you saved.
 
-For example, a Chatbox import can be saved as `~/.mcp-security-audit/clients/chatbox.json`.
+For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/msty.json`.
 
 ```json
 {
@@ -168,7 +176,6 @@ For example, a Chatbox import can be saved as `~/.mcp-security-audit/clients/cha
 | Client and source | ID | Input | Layout |
 | --- | --- | --- | --- |
 | [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/e5355a0442da4bfd8d01a638ca4e365b844db863/src/utils/mcp_client.py) | `browser-use` | MCP JSON | `mcpServers` |
-| [Chatbox](https://github.com/chatboxai/chatbox-docs/blob/main/en/guides/mcp.md) | `chatbox` | Single JSON entry | `one entry` |
 | [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import | `mcpServers` |
 | [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/79a49a32c1454f83fed2c7a31025d4b7bcc2383a/tests/e2e/regression/scenarios/importMcpServer.ts) | `cherry-studio` | JSON import | `mcpServers` |
 | [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON | `mcpServers` |
@@ -181,7 +188,6 @@ For example, a Chatbox import can be saved as `~/.mcp-security-audit/clients/cha
 | [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/36dccd1aa116ac5d526a55f1e5601bc3c9704b2b/apps/common/mcp/config.py) | `maxkb` | Remote server map | `bare map` |
 | [mcpo](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/README.md) | `mcpo` | JSON config | `mcpServers` |
 | [Msty Studio](https://msty.ai/resources/blog/tools-calendar-example/) | `msty` | Tool JSON | `one entry` |
-| [QwenPaw (CoPaw)](https://github.com/agentscope-ai/QwenPaw/blob/287dde136a5c719ff1045e67e5e67e67b65352bf/website/public/docs/mcp.en.md) | `qwenpaw` | JSON import | `mcpServers` |
 | [RAGFlow](https://github.com/infiniflow/ragflow/blob/fb53dc9b4515fb79956d733e13055fe73e605869/example/mcp/parallel_search.json) | `ragflow` | JSON import | `mcpServers` |
 | [Sim](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx) | `sim` | Remote JSON | `mcpServers` |
 | [WeKnora](https://github.com/Tencent/WeKnora/blob/9934eb99935cae283c988a4abb340e0244b4f8a3/website-docs/03-features/08-mcp.md) | `weknora` | JSON import | `mcpServers` |

@@ -98,6 +98,11 @@ test('default discovery reads each advertised client from a synthetic home or pr
   put('jan', data, 'Jan/data/mcp_config.json')
   put('nomi', app, 'Nomi/extensions/mcp.json', [{ id: 'test', ...endpoint }])
   put('note-gen', data, 'com.codexu.NoteGen/store.json', { 'mcp.servers': [endpoint], other: map })
+  put('chatbox', app, 'xyz.chatboxapp.app/config.json', {
+    settings: { mcp: { servers: [
+      { id: '1', name: 'DEMO_NAME_PRIVATE', enabled: true, transport: { type: 'stdio', ...endpoint } },
+    ] } },
+  })
   put('claude-desktop', app, 'Claude/claude_desktop_config.json')
   put('cline', home, '.cline/data/settings/cline_mcp_settings.json')
   put('roo-code', app, 'Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json')
@@ -144,6 +149,8 @@ test('default discovery reads each advertised client from a synthetic home or pr
   put('gptme', project, 'gptme.toml', '[[mcp.servers]]\nname = "test"\n' + command)
   put('zeroclaw', home, '.zeroclaw/config.toml', '[[mcp.servers]]\nname = "test"\n' + command)
   const launch = '{command: node, args: ["-e", DEMO_COMMAND_PRIVATE]}'
+  put('qwenpaw', home, '.qwenpaw/workspaces/default/drivers/mcp/DEMO_NAME_PRIVATE.yaml',
+    'name: DEMO_NAME_PRIVATE\nprotocol: mcp\nenabled: true\nendpoint:\n  transport: stdio\n  command: node\n  args: [-e, DEMO_CODE_PRIVATE]')
   put('continue', home, '.continue/config.yaml', 'mcpServers:\n  - ' + launch)
   put('goose', cfg, 'goose/config.yaml', 'extensions:\n  gui: {type: builtin}\n  demo: {type: stdio, cmd: node, args: [-e, DEMO_COMMAND_PRIVATE]}')
   put('kubectl-ai', cfg, 'kubectl-ai/mcp.yaml', 'servers:\n  - ' + launch)
@@ -279,6 +286,88 @@ test('user discovery restricts version directories and exports to safe local can
   assert.deepEqual(scan().errors.map(e => e.code), ['DISCOVERY_LIMIT'])
 })
 
+test('Chatbox checks only custom transports in its settings and preserves disabled declarations', t => {
+  const home = temp(t)
+  const project = temp(t)
+  const app = process.platform === 'darwin' ? path.join(home, 'Library/Application Support') : home
+  const folder = path.join(app, 'xyz.chatboxapp.app')
+  fs.mkdirSync(folder, { recursive: true })
+  const scan = () => JSON.parse(execute(['--json', '--inventory'], project,
+    { HOME: home, USERPROFILE: home, APPDATA: app, XDG_CONFIG_HOME: app }).stdout)
+  const remote = { type: 'http', url: 'https://host.invalid', headers: { Authorization: 'DEMO_SECRET_PRIVATE' } }
+  const other = { command: 'node', args: ['-e', 'DEMO_COMMAND_PRIVATE'], mcpServers: { other: remote } }
+  const write = mcp => fs.writeFileSync(path.join(folder, 'config.json'), JSON.stringify({
+    ...other, settings: { mcp, ...other },
+  }))
+  fs.writeFileSync(path.join(folder, 'config-backup-1.json'), 'invalid')
+  write({ enabledBuiltinServers: ['DEMO_NAME_PRIVATE'], oauth: { tokens: other } })
+  assert.equal(scan().coverage.status, 'NO_INPUTS')
+  write({ servers: [] })
+  assert.equal(scan().coverage.status, 'NO_SERVERS')
+  const server = { id: '1', name: 'DEMO_NAME_PRIVATE', enabled: false, transport: remote }
+  write({ servers: [server, { ...server, transport: { type: 'stdio', url: remote.url } }, other] })
+  const report = scan()
+  assert.equal(report.coverage.status, 'PARTIAL')
+  assert.deepEqual(report.errors.map(e => e.code), ['INVALID_ENTRY'])
+  assert.deepEqual(report.inventory.map(s => [s.transport, s.enabled]), [['http', false]])
+  assert.deepEqual(report.findings.map(f => f.rule), ['REMOTE_SECRET'])
+})
+
+test('QwenPaw selects one working directory and reads only visible default MCP cards', t => {
+  const home = temp(t)
+  const project = temp(t)
+  const write = (root, filename, contents) => {
+    const dir = path.join(home, root, 'workspaces/default/drivers/mcp')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, filename), contents)
+  }
+  const card = 'name: DEMO_NAME_PRIVATE\nprotocol: mcp\nenabled: false\nendpoint:\n'
+  const remote = card + [
+    '  transport: streamable_http',
+    '  url: https://host.invalid',
+    '  headers:',
+    '    Authorization: {source: credential, credential: DEMO_ALIAS_PRIVATE, field: access_token, format: "Bearer {value}"}',
+    'credentials: {oauth: {ref: DEMO_REF_PRIVATE}}',
+  ].join('\n')
+  const scan = (override, ...args) => JSON.parse(execute(['--inventory', '--json', ...args], project, {
+    HOME: home, USERPROFILE: home, QWENPAW_WORKING_DIR: override,
+  }).stdout)
+  write('.qwenpaw', 'unused.yaml', 'invalid: [')
+  write('.copaw', 'DEMO_SERVER_PRIVATE.yml', remote)
+  for (const name of ['.hidden.yaml', 'backup.yaml.bak', 'card.json', '../../credentials.yaml', '../../.env'])
+    write('.copaw', name, 'invalid: [')
+  const legacy = scan()
+  assert.equal(legacy.coverage.status, 'COMPLETE')
+  assert.deepEqual(legacy.inventory.map(s => [s.transport, s.enabled, s.findingCount]), [['http', false, 0]])
+  const folder = path.join(home, 'DEMO_OVERRIDE_PRIVATE')
+  write('DEMO_OVERRIDE_PRIVATE', 'local.yaml', card + [
+    '  transport: stdio',
+    '  command: node',
+    '  env:',
+    '    API_KEY: {source: credential, credential: static, field: DEMO_FIELD_PRIVATE}',
+    '    TOKEN: {source: literal, value: DEMO_TOKEN_PRIVATE}',
+    '    NODE_TLS_REJECT_UNAUTHORIZED: {source: literal, value: "0"}',
+  ].join('\n'))
+  const selected = scan(folder)
+  assert.equal(selected.coverage.status, 'COMPLETE')
+  assert.deepEqual(selected.inventory.map(s => s.transport), ['stdio'])
+  assert.deepEqual(selected.findings.map(f => f.rule), ['TLS_DISABLED', 'ENV_CREDENTIALS'])
+  assert.equal(selected.findings[1].literalCount, 1)
+  assert.equal(selected.findings[1].count, 2)
+  assert.equal(scan(folder, '--workspace', '.').coverage.status, 'NO_INPUTS')
+  assert.equal(scan(path.join(home, 'missing')).coverage.status, 'NO_INPUTS')
+  assert.deepEqual(scan('//host.invalid/share').errors.map(e => e.code), ['UNSAFE_PATH'])
+  write('DEMO_OVERRIDE_PRIVATE', 'invalid.yaml', card + '  transport: sse\n  url: https://host.invalid\n  headers: {X: {source: unknown}}')
+  assert.deepEqual(scan(folder).errors.map(e => e.code), ['INVALID_ENTRY'])
+  write('DEMO_OVERRIDE_PRIVATE', 'other.yaml', 'protocol: other\nmcpServers: {test: {command: node}}')
+  write('DEMO_OVERRIDE_PRIVATE', 'overlap.yaml', card + '  command: node\n  env: {public: {TOKEN: x}, secret_refs: {TOKEN: ref}}')
+  const partial = scan(folder)
+  assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY', 'INVALID_ENTRY'])
+  assert.equal(partial.coverage.status, 'PARTIAL')
+  assert.equal(partial.coverage.unsupported.length, 1)
+  assert.equal(partial.servers, 1)
+})
+
 test('linked profile directories and export files never become scan inputs', { skip: process.platform === 'win32' }, t => {
   const root = temp(t)
   const home = temp(t)
@@ -290,9 +379,10 @@ test('linked profile directories and export files never become scan inputs', { s
   const exportsDir = path.join(root, '.mcp-security-audit', 'clients')
   fs.mkdirSync(exportsDir, { recursive: true })
   fs.symlinkSync(path.join(other, 'DEMO_NAME_PRIVATE.json'), path.join(exportsDir, 'cherry-studio.json'))
+  fs.symlinkSync(other, path.join(home, '.copaw'))
   const automatic = JSON.parse(execute(['--json'], root, env).stdout)
   assert.equal(automatic.servers, 0)
-  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK'])
+  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK', 'SYMLINK'])
   const workspace = JSON.parse(execute(['--json', '--workspace', '.'], root, env).stdout)
   assert.equal(workspace.coverage.status, 'NO_INPUTS')
   const capture = execute(['--workspace', '.', '--emit-baseline'], root, env)
@@ -864,6 +954,19 @@ const point = result => {
 test('client adapters preserve physical credential, launch and package evidence across formats', t => {
   const root = temp(t)
   const sample = [
+    ['chatbox', 'json', [
+      '{"settings":{"mcp":{"servers":[{"id":"1","name":"test","enabled":true,"transport":{',
+      '"type":"stdio","command":"npx","args":[',
+      '"mcp-remote@0.1.15"',
+      ']}},{"id":"2","name":"test","enabled":false,"transport":{"type":"http","url":"https://host.invalid",',
+      '"headers":{"Authorization":"DEMO_TOKEN_PRIVATE"}}}]}}}',
+    ], [['PROXY_REVIEW', 2], ['PACKAGE_ADVISORY', 3], ['REMOTE_SECRET', 5]]],
+    ['qwenpaw', 'yaml', ['name: DEMO_NAME_PRIVATE', 'protocol: mcp', 'endpoint:', '  transport: sse',
+      '  url: http://host.invalid', '  headers:', '    Authorization:', '      source: literal',
+      '      value: DEMO_TOKEN_PRIVATE'], [['INSECURE_REMOTE_URL', 5], ['REMOTE_SECRET', 9]]],
+    ['qwenpaw', 'yml', ['name: test', 'protocol: mcp', 'endpoint:', '  transport: stdio', '  command: node',
+      '  env:', '    public:', '      NODE_TLS_REJECT_UNAUTHORIZED: "0"', '    secret_refs:',
+      '      API_KEY: DEMO_REF_PRIVATE'], [['TLS_DISABLED', 8], ['ENV_CREDENTIALS', 10]]],
     ['opencode', 'jsonc', [
       '{"mcp":{"servers":{"DEMO_ALIAS_PRIVATE":{"type":"local","command":[',
       '"npx",',

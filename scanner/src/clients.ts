@@ -3,10 +3,10 @@
 export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 'opencode' |
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'list' | 'map' |
-  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen'
+  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
-export type Directory = 'studio' | 'archon' | 'openakita'
+export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw'
 type ClientPath = Location | { root: Location, directory: Directory }
 export type Convention = '.mcp.json' | 'mcp.json' | 'mcp_servers.json'
 type Paths = ClientPath[] | Convention
@@ -105,7 +105,7 @@ export const clients: Client[] = [
   client('astrbot', 'AstrBot', 'mcpServers', ['~/.astrbot/data/mcp_server.json', './data/mcp_server.json']),
   client('better-chatbot', 'Better Chatbot', 'map', ['./.mcp-config.json']),
   client('browser-use', 'Browser Use WebUI', 'mcpServers', []),
-  client('chatbox', 'Chatbox', 'single', []),
+  client('chatbox', 'Chatbox', 'settings.mcp.servers[]', ['$app/xyz.chatboxapp.app/config.json'], true),
   client('chatwise', 'ChatWise', 'mcpServers', []),
   client('cherry-studio', 'Cherry Studio', 'mcpServers', []),
   client('cloudera', 'Cloudera AI Agent Studio', 'mcpServers', []),
@@ -141,7 +141,7 @@ export const clients: Client[] = [
   client('openhands', 'OpenHands', 'mcpServers', ['~/.openhands/mcp.json']),
   client('openmanus', 'OpenManus', 'mcpServers', ['./config/mcp.json']),
   client('owl', 'OWL', 'mcpServers', ['./mcp_servers_config.json']),
-  client('qwenpaw', 'QwenPaw (CoPaw)', 'mcpServers', []),
+  client('qwenpaw', 'QwenPaw (CoPaw)', 'qwenpaw-card', [{ root: '~/.qwenpaw', directory: 'qwenpaw' }]),
   client('ragflow', 'RAGFlow', 'mcpServers', []),
   client('reasonix', 'DeepSeek Reasonix', 'mcpServers', '.mcp.json'),
   client('rowboat', 'Rowboat', 'mcpServers', ['~/.rowboat/config/mcp.json']),

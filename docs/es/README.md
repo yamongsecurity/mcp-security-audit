@@ -40,7 +40,7 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca rutas propias de cada producto en 87 perfiles (`auto`). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. Los 18 restantes necesitan una copia guardada previamente (`export`). Esta función se añadió después de v1.0.0-rc.1.
+El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca rutas propias de cada producto en 89 perfiles (`auto`). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. Los 16 restantes necesitan una copia guardada previamente (`export`). Esta función se añadió después de v1.0.0-rc.1.
 
 Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 
