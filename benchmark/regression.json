@@ -1,0 +1,45 @@
+[
+  {
+    "id": "hardened",
+    "why": "The six versioned example launches supply their expected safeguards.",
+    "fixture": "hardened.json",
+    "servers": 6,
+    "expected": []
+  },
+  {
+    "id": "codex",
+    "why": "The Codex declarations use a pinned filesystem server and a remote endpoint with credential references.",
+    "fixture": "codex.toml",
+    "servers": 2,
+    "expected": []
+  },
+  {
+    "id": "annotations",
+    "why": "An environment key that holds a reference still merits an informational finding.",
+    "fixture": "annotations.jsonc",
+    "expected": ["ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "risky",
+    "why": "An unpinned retired launcher exposes a database password. The bridge has a proxy without opt-in and a credential key.",
+    "fixture": "risky.json",
+    "servers": 2,
+    "expected": ["RETIRED:HIGH", "DB_PASSWORD:HIGH", "UNPINNED:WARN", "PROXY_REVIEW:WARN", "ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "mixed",
+    "why": "The Windows wrapper selects a retired floating package with secrets and proxy risk. The floating Git server lacks a repository limit.",
+    "fixture": "mixed.json",
+    "servers": 3,
+    "expected": ["RETIRED:HIGH", "ARG_SECRET:HIGH", "PROXY_REVIEW:WARN", "UNPINNED:WARN", "ENV_CREDENTIALS:INFO", "GIT_SCOPE:HIGH", "UNPINNED:WARN"]
+  },
+  {
+    "id": "supply-chain",
+    "why": "The bridge has a declared critical match, the browser has a lock-only match and the Git server has a moderate match.",
+    "fixture": "supply-chain.json",
+    "supplyChain": true,
+    "lockFixture": "npm-evidence.json",
+    "servers": 3,
+    "expected": ["PROXY_REVIEW:WARN", "BROWSER_SCOPE:WARN", "PACKAGE_ADVISORY:HIGH", "PACKAGE_ADVISORY:WARN", "PACKAGE_ADVISORY:WARN"]
+  }
+]

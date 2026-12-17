@@ -1,0 +1,20 @@
+[
+  { "id": "no-config", "workspace": true, "status": "NO_INPUTS", "servers": 0, "errors": [] },
+  { "id": "empty-list", "config": { "mcpServers": {} }, "status": "NO_SERVERS", "servers": 0, "errors": [] },
+  { "id": "other-document", "config": { "project": "BENCH_PROJECT_PRIVATE" }, "status": "UNSUPPORTED", "servers": 0, "errors": [] },
+  {
+    "id": "one-bad-entry",
+    "config": { "servers": { "ok": { "command": "demo" }, "BENCH_ALIAS_PRIVATE": false } },
+    "status": "PARTIAL", "servers": 1, "errors": ["INVALID_ENTRY"]
+  },
+  {
+    "id": "broken-json",
+    "format": "jsonc", "config": "{\"servers\": { \"BENCH_PARSE_PRIVATE\": ",
+    "status": "ERROR", "servers": 0, "errors": ["INVALID_JSON"]
+  },
+  {
+    "id": "broken-toml",
+    "format": "toml", "config": "[mcp_servers.BENCH_PARSE_PRIVATE\n",
+    "status": "ERROR", "servers": 0, "errors": ["INVALID_TOML"]
+  }
+]

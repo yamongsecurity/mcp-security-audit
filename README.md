@@ -13,7 +13,7 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
 - **One file, 28 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Change comparison](#compare-configuration-changes) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Change comparison](#compare-configuration-changes) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Benchmark](#public-benchmark) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -280,6 +280,18 @@ Choose how to share results. Both options are off by default.
 
 Either option includes repository-relative paths and line numbers. The scanner stays offline. Only the upload step sends a SARIF report to GitHub. See the [reporting guide](docs/reporting.md) for workflow examples and the privacy boundary.
 
+## Public benchmark
+
+The [public dataset and scoring guide](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) cover all 28 rules. Run the benchmark offline from a source checkout with Node.js 18+.
+
+```sh
+npm run benchmark
+```
+
+In the first **68 synthetic evaluation cases**, the scanner matched 47 of 48 expected findings with zero extra findings. The one difference was a shell command that triggered a specific HIGH alert and no separate generic WARN. The sample is small and deliberately constructed. It cannot estimate detection rates in production.
+
+See the [reference results](https://github.com/yamongsecurity/mcp-security-audit/blob/main/benchmark/reference.json) for per-rule counts, false alarms, redaction probes, timing and peak memory. The [container study](#container-measurements) measures a separate question about runtime network behavior.
+
 ## Container measurements
 
 **Why does the scanner flag proxy settings for review?** In one [recorded comparison](audit/README.md#reading-one-result), `mcp-remote` completed the same Cloudflare Docs search twice on Node.js 22.24.0. The proxy recorded zero CONNECT requests in one run and two in the other. The socket records show how each request reached the service.
@@ -326,7 +338,7 @@ Both commands run offline using Node.js 18+. `audit/verify.mjs` validates [`audi
 
 You can also run both checks with `npm test`. The [CI workflow](.github/workflows/ci.yml) exercises the scanner and replay comparison on Linux, macOS and Windows using Node.js 18, 22, 24 and 26. It uses synthetic configs and recorded data. These checks require neither Docker nor vendor accounts.
 
-To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from a reviewed checkout and install the resulting archive in a disposable directory. The archive includes the `check-mcp-posture` command. The research dataset, tests and Docker scripts live in the source checkout.
+To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from a reviewed checkout and install the resulting archive in a disposable directory. The archive includes the `check-mcp-posture` command. The benchmark, research dataset, tests and Docker scripts live in the source checkout.
 
 ### Replay the Docker experiments
 

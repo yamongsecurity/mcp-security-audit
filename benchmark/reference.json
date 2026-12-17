@@ -1,0 +1,440 @@
+{
+  "benchmarkVersion": 1,
+  "scannerSha256": "fb8ed6f49e9f6359c4d9cc49742d2f32f4940ee6e00824fe9bdbcaa8967ce3f3",
+  "snapshot": {
+    "source": "github/advisory-database",
+    "revision": "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
+    "asOf": "2026-12-17",
+    "expires": "2027-03-17",
+    "sha256": "f67a005e46221e0ba15a811cbb4d2f75460567d18fd1033921d5f054217b9626",
+    "status": "FRESH"
+  },
+  "results": {
+    "regression": {
+      "digest": "fbb732a100210100633ba4010bf842a2114bd717c6b6d6a188fc130365f92f22",
+      "servers": 17,
+      "cases": 6,
+      "exact": 6,
+      "clean": 2,
+      "falseAlarms": 0,
+      "falseAlarmRate": 0,
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "bySeverity": {
+        "HIGH": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "WARN": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INFO": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "byRule": {
+        "ARG_SECRET": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "BROWSER_SCOPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "DB_PASSWORD": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "ENV_CREDENTIALS": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "GIT_SCOPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PACKAGE_ADVISORY": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PROXY_REVIEW": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "RETIRED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNPINNED": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "differences": []
+    },
+    "evaluation": {
+      "digest": "486fdc08fbffd2f9f3c34f7b5981a0f3f0a3b6c78b2838d947de2bd19a635915",
+      "servers": 70,
+      "cases": 68,
+      "exact": 67,
+      "clean": 27,
+      "falseAlarms": 0,
+      "falseAlarmRate": 0,
+      "tp": 47,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1,
+      "recall": 0.979167,
+      "bySeverity": {
+        "HIGH": {
+          "tp": 22,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "WARN": {
+          "tp": 22,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.956522
+        },
+        "INFO": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "byRule": {
+        "AMBIGUOUS_SERVER": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "ARG_SECRET": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "AUTO_APPROVE": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "BROWSER_SCOPE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "DB_PASSWORD": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "DOCKER_HOST_NET": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "DOCKER_PRIVILEGED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "ENV_CREDENTIALS": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "ENV_WRAPPER": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "FILESYSTEM_SCOPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "GIT_SCOPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INLINE_CODE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INSECURE_REMOTE_URL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "MEMORY_PATH": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "NEW_SERVER": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PACKAGE_ADVISORY": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PERMISSION_EXPANSION": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PROXY_REVIEW": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "REMOTE_CODE_PIPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "REMOTE_SECRET": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "RETIRED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "RUNTIME_INSTALL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "SHELL_WRAPPER": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.75
+        },
+        "TEMP_EXECUTABLE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "TLS_DISABLED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNMAINTAINED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNPINNED": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNSAFE_CAPABILITY": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "differences": [
+        {
+          "id": "remote-code-pipe",
+          "extra": [],
+          "missing": [
+            "SHELL_WRAPPER:WARN"
+          ]
+        }
+      ]
+    },
+    "coverage": {
+      "digest": "4461c33334826eca203be4f5501653f45cf1cf98b99e96e74479741adf859bc3",
+      "cases": 6,
+      "statuses": {
+        "NO_INPUTS": 1,
+        "NO_SERVERS": 1,
+        "UNSUPPORTED": 1,
+        "PARTIAL": 1,
+        "ERROR": 2
+      }
+    },
+    "masking": {
+      "checked": 101,
+      "failureRate": 0,
+      "byFormat": {
+        "json": {
+          "checked": 33,
+          "failures": 0
+        },
+        "text": {
+          "checked": 33,
+          "failures": 0
+        },
+        "sarif": {
+          "checked": 33,
+          "failures": 0
+        },
+        "baseline": {
+          "checked": 2,
+          "failures": 0
+        }
+      },
+      "failures": []
+    }
+  },
+  "resources": {
+    "environment": {
+      "node": "v24.21.0",
+      "platform": "linux",
+      "arch": "x64",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "cpu": "Intel(R) Core(TM) i5-14600KF"
+    },
+    "results": [
+      {
+        "servers": 1,
+        "inputBytes": 93,
+        "warnings": 1,
+        "warmups": 2,
+        "samples": 20,
+        "wallMs": {
+          "p50": 24.88,
+          "p95": 27.52,
+          "max": 29.76
+        },
+        "peakChildRssKiB": {
+          "p50": 51360,
+          "p95": 51520,
+          "max": 51680
+        }
+      },
+      {
+        "servers": 1000,
+        "inputBytes": 67406,
+        "warnings": 500,
+        "warmups": 2,
+        "samples": 20,
+        "wallMs": {
+          "p50": 36.13,
+          "p95": 37.33,
+          "max": 37.55
+        },
+        "peakChildRssKiB": {
+          "p50": 64400,
+          "p95": 64712,
+          "max": 64800
+        }
+      }
+    ]
+  }
+}
