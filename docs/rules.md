@@ -14,6 +14,18 @@ node scanner/check-mcp-posture.mjs --path ./config.json --inventory --json
 3. Confirm `coverage.status` is `COMPLETE` and the expected servers are present. Check the affected server for the original rule ID and review any new findings. Positions can shift when you edit the file.
 4. A few findings call for review even after mitigation. For example, check `literalCount` for `ENV_CREDENTIALS` and verify the browser profile separately for `BROWSER_SCOPE`. Removing or disabling a server is a different change from fixing its settings. Disabled declarations are still inspected.
 
+## Baseline comparison
+
+These rules describe changes relative to a trusted baseline. They complement the configuration findings below. An unchanged risky setting can still produce its original finding.
+
+| Rule | Trigger | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `NEW_SERVER` · WARN by default | A recognized target has no matching target and permission profile in the baseline. | Review its source, launch target and permissions. Approve the change only after verifying the server. | Depends on a stable target identity. Opaque targets are reported as ambiguous. |
+| `PERMISSION_EXPANSION` · WARN by default | A matched target gains declared access, such as being enabled, a broader directory, an added forwarded environment variable or capability. | Review the reported permission categories and configuration location. Narrow the access if it is unnecessary. | Compares selected declarations. It cannot observe effective permissions or runtime behavior. |
+| `AMBIGUOUS_SERVER` · WARN by default | The scanner cannot safely match an opaque target, or multiple changed instances share an identity. | Review the declarations manually and compare one explicit configuration at a time where possible. | The scanner does not guess using aliases or list order. Policy exceptions cannot suppress this rule. |
+
+Removed targets are recorded as `SERVER_REMOVED` changes and do not create a finding by themselves. New baselines use a new salt, so comparison digests and exception IDs change. See [baseline and policy guidance](policy.md) for generation, policy severity and exception handling.
+
 ## Supply chain
 
 | Rule | Trigger example | Change and recheck | Limit |

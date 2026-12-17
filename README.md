@@ -13,7 +13,7 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
 - **One file, 25 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Change comparison](#compare-configuration-changes) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -79,6 +79,31 @@ node scanner/check-mcp-posture.mjs
 | Show usage and exit codes | `--help` |
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
+
+### Compare configuration changes
+
+An optional baseline records a salted, redacted inventory of recognized targets and selected permissions. Generate it for one file or one workspace. Baseline JSON is written to standard output only.
+
+```sh
+umask 077
+tmp=$(mktemp .mcp-baseline.json.XXXXXX) || exit 2
+if node scanner/check-mcp-posture.mjs --path .mcp.json --emit-baseline > "$tmp"; then
+  mv "$tmp" .mcp-baseline.json
+else
+  rm -f "$tmp"
+  exit 1
+fi
+```
+
+Compare later scans with `--baseline`. A policy can set severities and allow specific, expiring changes. See [baseline and policy guidance](docs/policy.md) before using this in CI. Keep the baseline and policy in trusted storage outside the repository when pull requests can change repository contents. A pull request must not be able to replace the values used to judge it.
+
+```sh
+node scanner/check-mcp-posture.mjs --path .mcp.json --baseline /trusted/mcp-baseline.json --json
+```
+
+Baseline creation requires exactly one explicit `--path FILE` or `--workspace DIR`. It does not scan automatically discovered user settings. Comparison preserves the existing scan flags. JSON includes detailed local comparison data. SARIF and the GitHub Action expose aggregate counts and active findings only. HIGH findings still produce a report and exit 1. Baseline-generation errors exit 2 without baseline JSON on standard output. Comparison errors follow the existing scan report behavior.
+
+Baselines include a salt and digests, not raw configuration values. The salt is stored with the digests, so predictable values can still be tested offline. Protect the file as security metadata.
 
 ### Server inventory
 

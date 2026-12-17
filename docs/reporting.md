@@ -1,6 +1,6 @@
 # Reports and GitHub Actions
 
-[JSON v1](#json-v1) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
+[JSON v1](#json-v1) · [Baseline comparison](#baseline-comparison) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
 
 Run commands from the repository root. Each format uses the same inspection and exit codes. Reports go to standard output. The examples below use shell redirection to save them.
 
@@ -25,6 +25,20 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 | `2` | At least one input error | Resolve the error. Findings from readable inputs remain available. |
 
 A usage error also exits 2. It prints usage on standard error and leaves standard output empty. A missing or invalid report must fail the job.
+
+## Baseline comparison
+
+Generate a baseline with one explicit input. Baseline creation prints JSON to standard output and does not write a file itself.
+
+```sh
+node scanner/check-mcp-posture.mjs --workspace . --emit-baseline > mcp-baseline.json
+```
+
+The command exits 0 on success. If the scan has HIGH findings, it still prints the baseline and exits 1, with a warning on standard error. Input, usage or baseline-generation errors exit 2 and leave standard output empty. Check the exit status before treating redirected output as a completed baseline.
+
+For a later scan, pass `--baseline FILE` and optionally `--policy FILE` along with the usual input and report flags. Comparison must complete for the report to contain a usable comparison result. JSON retains local detail in `comparison.changes` and `comparison.exceptions`, plus aggregate counts. A change can include its rule, redacted logical location, permission category, change ID and the index of an applied exception. Exception rows identify the policy entry, rule, expiry and status. `comparison.status` is `COMPARED` or `INCOMPLETE`. Do not treat an incomplete comparison as a clean result. See the [policy guide](policy.md) for the policy format and trust requirements.
+
+SARIF and the GitHub Action include comparison aggregate counts and active findings, not per-change identities, locations, permission digests or exception details. SARIF keeps these aggregates in `runs[0].properties.comparison`. The action summary displays the status and counts. A configured policy changes the severity of comparison findings. Unsuppressed HIGH findings retain the scanner's normal exit-1 behavior.
 
 ## SARIF 2.1.0
 
@@ -62,6 +76,8 @@ The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-
 ## GitHub Actions
 
 The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob/main/action.yml) runs on Ubuntu with Bash, jq and Node.js 18+. Supply exactly one repository-relative `path` or `workspace`. The action does not search user settings. It fails if the scan exits nonzero or coverage is anything except `COMPLETE`. Review WARN and INFO in the job summary.
+
+To compare changes, add repository-relative `baseline` and optional `policy` inputs. `policy` requires `baseline`. The action requires comparison status `COMPARED`. Its existing coverage gate also rejects an empty server inventory (`NO_SERVERS`). The summary reports comparison counts, not individual change IDs or exception details. Ensure trusted workflow logic supplies baseline and policy contents that an untrusted pull request cannot modify. See [safe CI use](policy.md#use-in-ci-safely).
 
 For a local action, copy `action.yml`, `LICENSE` and `scanner/check-mcp-posture.mjs` from a reviewed revision into `.github/actions/mcp-audit/`, keeping the `scanner/` directory. With a checked-in `.mcp.json`, add this workflow to `.github/workflows/mcp.yml`.
 

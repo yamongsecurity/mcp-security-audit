@@ -12,6 +12,8 @@ The posture scanner reads local MCP configuration files and, when explicitly sup
 
 The optional [supply chain checks](docs/supply-chain.md) use selected version ranges bundled with the scanner. Verify the scanner's source and review the snapshot date. Its embedded digest checks data consistency. It cannot authenticate a modified executable, verify installed files or detect every vulnerable dependency.
 
+Baseline comparison is also local and static. Baselines contain salted digests of selected target and permission data, not raw aliases, URLs, commands, arguments, paths or permission names. Digests and counts remain security metadata and may reveal repeated or changed values within one baseline. Protect baseline and policy files from unauthorized edits. In CI, never let an untrusted pull request replace the baseline or policy used to evaluate it. Policy exceptions are scoped to one change digest and expire on a UTC date. Review them as security decisions.
+
 Repository SARIF (`--sarif --repository-root DIR`) and either GitHub reporting input expose relative filenames and line numbers. Choose only project files intended for review. The scanner does not check Git tracking or whether a file has local changes. GitHub can show the referenced source lines to repository readers even though the report omits snippets. Keep credentials out of source control.
 
 For untrusted pull requests, use a [pinned action with read-only permissions](docs/reporting.md#pull-request-annotations). Reserve `security-events: write` for trusted upload jobs. The optional uploader sends SARIF to GitHub and can derive fingerprints from the checkout. No GitHub credentials are needed by the scanner.
