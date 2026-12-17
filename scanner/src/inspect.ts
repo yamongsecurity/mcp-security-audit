@@ -85,7 +85,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const codex = origin.client === 'Codex'
 
-  const scanList = (list: unknown, prefix: string, scope = origin.scope) => {
+  const scanList = (list: unknown, prefix: string, scope = origin.scope, project?: string, container = prefix) => {
     matchedContainer = true
     if (!isMap(list) && !(Array.isArray(list) && prefix === 'experimental.modelContextProtocolServers')) {
       invalid++
@@ -101,7 +101,14 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       servers++
       const before = findings.length
       const locate = options.lines && serverLocator(options.lines, list, key, entry, codex)
-      const launch = checkServer(server, location, host, home, findings, options, locate)
+      const evidence = checkServer(server, location, host, home, findings, options, locate)
+      const { launch } = evidence
+      if (options.observe && isMap(entry)) {
+        options.observe({
+          server, ...evidence, raw: entry, location, locate, project, origin: { ...origin, scope },
+          container: project === undefined ? container : 'projects.mcpServers',
+        })
+      }
       if (entries && options.supplyChain)
         checkSupplyChain(launch, location, options.supplyChain, findings, entries, locate)
       if (locate) {
@@ -124,15 +131,15 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     const nested = isMap(mcp) && Object.hasOwn(mcp, 'servers')
     if (nested) scanList(mcp.servers, 'mcp.servers')
     if (Object.hasOwn(doc, 'mcp.servers')) {
-      scanList(doc['mcp.servers'], nested ? '["mcp.servers"]' : 'mcp.servers')
+      scanList(doc['mcp.servers'], nested ? '["mcp.servers"]' : 'mcp.servers', origin.scope, undefined, '["mcp.servers"]')
     }
     if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, 'modelContextProtocolServers')) {
       scanList(doc.experimental.modelContextProtocolServers, 'experimental.modelContextProtocolServers')
     }
     if (isMap(doc.projects))
-      Object.values(doc.projects).forEach((project, i) => {
+      Object.entries(doc.projects).forEach(([key, project], i) => {
         if (isMap(project) && Object.hasOwn(project, 'mcpServers'))
-          scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project')
+          scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project', key)
       })
   }
   return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }), ...(entries && { entries }) }

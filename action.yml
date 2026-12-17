@@ -27,10 +27,10 @@ inputs:
     required: false
     default: mcp-security-audit
   baseline:
-    description: A repository-relative JSON v1 report used to compare MCP configuration changes.
+    description: A trusted repository-relative baseline from --emit-baseline.
     required: false
   policy:
-    description: A repository-relative policy file for comparison exceptions. Requires baseline.
+    description: A trusted repository-relative policy for comparison severities and exceptions. Requires baseline.
     required: false
 outputs:
   sarif-file:

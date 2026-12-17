@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import data from './advisories.json'
-import { inputError, readLockfile } from './inputs'
+import { inputError, readLocalJson } from './inputs'
 import type { Launch, PackageSpec } from './launch'
 import { isMap, type Finding } from './model'
 import { known } from './packages'
@@ -52,7 +52,7 @@ export interface SupplyEntry {
 }
 
 export function lockPackages(file: string, lines?: SourceLines) {
-  const doc = readLockfile(file, lines)
+  const doc = readLocalJson(file, lines, true)
   if (!isMap(doc) || (doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3) || !isMap(doc.packages))
     inputError('INVALID_LOCKFILE')
   return doc.packages

@@ -70,6 +70,46 @@
         "entries": { "type": "array", "items": { "$ref": "#/definitions/package" } }
       }
     },
+    "comparison": {
+      "type": "object",
+      "required": ["status", "added", "removed", "expanded", "ambiguous", "exceptionsApplied", "exceptionsExpired", "changes", "exceptions"],
+      "properties": {
+        "status": { "enum": ["COMPARED", "INCOMPLETE"] },
+        "added": { "$ref": "#/definitions/count" },
+        "removed": { "$ref": "#/definitions/count" },
+        "expanded": { "$ref": "#/definitions/count" },
+        "ambiguous": { "$ref": "#/definitions/count" },
+        "exceptionsApplied": { "$ref": "#/definitions/count" },
+        "exceptionsExpired": { "$ref": "#/definitions/count" },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rule", "location", "permissions"],
+            "properties": {
+              "rule": { "type": "string" },
+              "location": { "type": "string" },
+              "permissions": { "$ref": "#/definitions/strings" },
+              "changeId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "exception": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "rule", "expires", "status"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 1 },
+              "rule": { "type": "string" },
+              "expires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+              "status": { "enum": ["APPLIED", "EXPIRED", "UNUSED"] }
+            }
+          }
+        }
+      }
+    },
     "inventory": { "type": "array", "items": { "$ref": "#/definitions/server" } }
   },
   "definitions": {

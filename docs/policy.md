@@ -12,8 +12,9 @@ tmp=$(mktemp .mcp-baseline.json.XXXXXX) || exit 2
 if node scanner/check-mcp-posture.mjs --path .mcp.json --emit-baseline > "$tmp"; then
   mv "$tmp" .mcp-baseline.json
 else
+  status=$?
   rm -f "$tmp"
-  exit 1
+  exit "$status"
 fi
 ```
 
@@ -22,16 +23,39 @@ The temporary file is created in the destination directory so the final rename s
 Use a trusted baseline with a later scan.
 
 ```sh
-node scanner/check-mcp-posture.mjs --path .mcp.json --baseline /trusted/mcp-baseline.json --json
+node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --json
 ```
 
-The [baseline v1 schema](../schemas/baseline-v1.json) defines the file format. A baseline is scoped to `file` or `workspace`. Use the same scope when comparing. Generate it again when the intended scope changes. Each new baseline uses a new random salt, so its digests cannot be compared with those from an older baseline. Baselines contain no server aliases, raw URLs, commands, arguments, paths or permission names. They do contain the salt alongside stable digests and grant counts. The salt limits cross-baseline correlation, but anyone with the file can test guesses for predictable values offline. These digests are not anonymization. Protect the baseline as security metadata.
+The [baseline v1 schema](../schemas/baseline-v1.json) defines the format. Each export creates a fresh random salt. The baseline contains the salt, SHA-256 hashes of selected targets and grants, and a few flags. It omits aliases and raw configuration strings. Anyone with the file can test guesses for predictable values offline. Keep baselines and reports with change IDs private.
 
-The comparison identifies targets only when the scanner can derive a sufficiently stable identity. Opaque or duplicate targets are reported as ambiguous instead of being guessed by position or alias. A removed target is recorded as `SERVER_REMOVED`. Removal by itself does not create an active finding. New targets and permission expansions can create findings. Existing scan findings remain active independently of comparison results.
+Use `--path` for one file, including a copy with a different filename. Use `--workspace` for one project tree. Comparing across these two modes is an error. Complete scans and recognized empty lists (`NO_SERVERS`) can be compared. Missing inputs, unsupported lists, invalid entries and incomplete discovery stop the comparison with exit 2. An empty directory cannot prove that every server was removed.
+
+## How changes are matched
+
+The scanner groups declarations by client, container, project and launch target. Workspace mode also uses the relative configuration path, so moving a config can produce a removal and an addition. File mode trusts the caller to choose the corresponding file.
+
+- The target uses the executable and recognized package requests, script, module or container image. Changes to recognized npm or PyPI package versions and image tags alone do not create new targets. Use [package checks](supply-chain.md) for version risks.
+- HTTP endpoints use the scheme, host, port and path. Credentials, query parameters and fragments are excluded. Targets distinguished only by query parameters can look identical. Arbitrary arguments, environment values and code changes are outside this comparison.
+- Within a group the scanner first matches identical permission profiles, ignoring aliases and order. It compares a single remaining pair. A surplus on only one side means new instances or removals. Multiple possible pairings and opaque current launches such as inline shell commands produce `AMBIGUOUS_SERVER`. Unidentifiable prior targets cannot establish a removal.
+
+A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in the change list only. Each matched declaration with additional access produces one `PERMISSION_EXPANSION` finding, even when several categories change.
+
+| Permission category | What the scanner compares |
+| --- | --- |
+| `ENABLEMENT` | Explicitly disabled to enabled or unspecified |
+| `AUTO_APPROVE` | New names in the combined `autoApprove` and `alwaysAllow` lists, treating `*` as all tools |
+| `CODEX_TOOLS` | Newly permitted tools after applying [Codex allow and deny lists](https://developers.openai.com/codex/config-reference/). Removing a finite allowlist opens the set. |
+| `FORWARDED_ENV` | Added [Codex `env_vars`](https://developers.openai.com/codex/mcp/) names or sources |
+| `DIRECTORY` | Filesystem server roots, recognized directory variables and Docker or Podman mount sources. A subdirectory is narrower. Writable mounts add a separate grant. |
+| `CAPABILITY` | Selected sandbox overrides, unrestricted Git scope, host networking, host PID access, privileged containers and added container capabilities |
+
+Paths are compared lexically without resolving variables, links or OS permissions. The scanner checks declared settings even on disabled servers. It cannot establish which permissions a client actually grants.
+
+Baseline and policy inputs must be local JSON files within the 8 MiB input limit. Comparison supports up to 10,000 servers and 30,000 grant entries per side. Project keys and directory grants are limited to 4,096 code units. Directory comparison checks at most 64 ancestors per path and 100,000 per scan. Exceeding these budgets stops comparison.
 
 ## Policy format
 
-An optional policy JSON file can raise or lower the default severity for comparison rules and define narrowly scoped exceptions. The [policy v1 schema](../schemas/policy-v1.json) defines the JSON structure.
+A policy can set the severity of each comparison rule and define expiring exceptions. The [policy v1 schema](../schemas/policy-v1.json) defines the JSON structure.
 
 Save policy as `.mcp-policy.json` with restrictive permissions and keep it in trusted storage. Replace the example `changeId` with the exact value from a local comparison report. The placeholder below is illustrative only.
 
@@ -54,9 +78,15 @@ Save policy as `.mcp-policy.json` with restrictive permissions and keep it in tr
 }
 ```
 
+Run the comparison with the reviewed policy.
+
+```sh
+node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --policy .mcp-policy.json --json
+```
+
 `policyVersion` must be integer `1`. Each rule severity is `HIGH` or `WARN`. Omitted severities default to `WARN`. Exceptions are limited to `NEW_SERVER` and `PERMISSION_EXPANSION`, and their `changeId` must be a 64-character lowercase hexadecimal digest from the comparison. Expiration is an ISO date. The exception is expired at 00:00 UTC on that date. A nonblank reason is required and must contain 1–512 characters. The policy accepts at most 1,000 exception entries. Invalid policy data is an input error.
 
-Exceptions do not apply to ambiguous targets. When multiple identical new instances are detected, each gets its own change ID and can have a separate exception. A new baseline changes the salt and therefore produces different change IDs. Changing a target profile, including widening its permissions, also changes the ID. Review and update exceptions deliberately after either change. Expired exceptions are reported and no longer suppress their matching change.
+An exception suppresses only the matching comparison finding. The change remains visible in local reports. Ordinary findings always stay active. Ambiguous targets cannot receive exceptions. When multiple identical new instances are detected, each gets its own change ID and can have a separate exception. A new baseline changes the salt and therefore produces different change IDs. Changing a target profile, including widening its permissions, also changes the ID. Review and update exceptions deliberately after either change. Expired exceptions are reported and no longer suppress their matching change.
 
 ## Use in CI safely
 

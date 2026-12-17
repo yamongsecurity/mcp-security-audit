@@ -11,7 +11,7 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
 - **Redacted reports.** Reports mask secret values and omit server aliases and configured URLs. File paths stay private unless you enable repository locations for [GitHub annotations or Code Scanning](docs/reporting.md#github-actions).
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
-- **One file, 25 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
+- **One file, 28 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
 [Quickstart](#quickstart) · [Inventory](#server-inventory) · [Change comparison](#compare-configuration-changes) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
 
@@ -69,6 +69,7 @@ node scanner/check-mcp-posture.mjs
 | --- | --- |
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
+| Compare with a [private baseline](docs/policy.md) | `--path .mcp.json --baseline .mcp-baseline.json` |
 | Search a workspace for project settings | `--workspace .` |
 | Compare package versions with [bundled advisories](docs/supply-chain.md) | `--supply-chain` |
 | Include one local npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
@@ -82,28 +83,17 @@ Repeat or combine `--path` and `--workspace` to choose your inputs. Either optio
 
 ### Compare configuration changes
 
-An optional baseline records a salted, redacted inventory of recognized targets and selected permissions. Generate it for one file or one workspace. Baseline JSON is written to standard output only.
+Save a [private baseline](docs/policy.md#create-and-compare-a-baseline) from one trusted file or workspace with `--emit-baseline`. The scanner prints the baseline to stdout. Keep it private because someone with the file can guess common values and check them against its salted hashes.
+
+After editing the configuration, compare it with the saved baseline.
 
 ```sh
-umask 077
-tmp=$(mktemp .mcp-baseline.json.XXXXXX) || exit 2
-if node scanner/check-mcp-posture.mjs --path .mcp.json --emit-baseline > "$tmp"; then
-  mv "$tmp" .mcp-baseline.json
-else
-  rm -f "$tmp"
-  exit 1
-fi
+node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --inventory
 ```
 
-Compare later scans with `--baseline`. A policy can set severities and allow specific, expiring changes. See [baseline and policy guidance](docs/policy.md) before using this in CI. Keep the baseline and policy in trusted storage outside the repository when pull requests can change repository contents. A pull request must not be able to replace the values used to judge it.
+The report distinguishes **new servers**, **expanded permissions** and **ambiguous matches**. For example, granting access to `/docs` after allowing only `/docs/public` expands access. Reordering servers or changing an alias has no effect. Review changes before replacing the baseline.
 
-```sh
-node scanner/check-mcp-posture.mjs --path .mcp.json --baseline /trusted/mcp-baseline.json --json
-```
-
-Baseline creation requires exactly one explicit `--path FILE` or `--workspace DIR`. It does not scan automatically discovered user settings. Comparison preserves the existing scan flags. JSON includes detailed local comparison data. SARIF and the GitHub Action expose aggregate counts and active findings only. HIGH findings still produce a report and exit 1. Baseline-generation errors exit 2 without baseline JSON on standard output. Comparison errors follow the existing scan report behavior.
-
-Baselines include a salt and digests, not raw configuration values. The salt is stored with the digests, so predictable values can still be tested offline. Protect the file as security metadata.
+The three comparison rules default to WARN. Use [`--policy`](docs/policy.md#policy-format) to escalate them to HIGH or allow one specific change until a UTC date. Existing findings stay active. [GitHub Actions](docs/reporting.md#github-actions) can enforce the same policy with trusted inputs.
 
 ### Server inventory
 
@@ -190,7 +180,7 @@ If a dotfile manager links your settings, review the target first. Then pass its
 node /path/to/check-mcp-posture.mjs --path ./config/zed/settings.json --json
 ```
 
-This checks only the file you specify. Repeat `--path` to include other files. During a recursive `--workspace` scan, the scanner skips linked entries.
+This checks only the file you specify. Repeat `--path` to include other files. Ordinary `--workspace` scans skip linked entries. Baseline creation and comparison report an error for a linked configuration at a known location to avoid reporting a false removal.
 
 In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON`, `INVALID_TOML` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
 
@@ -206,11 +196,12 @@ In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `T
 | Permissions | Automatic approval of write tools, privileged containers, disabled sandboxes |
 | Connections | Cleartext remote endpoints, disabled TLS verification, proxy settings to review |
 | Package checks | Selected retired packages and package-specific storage or browser settings |
+| Baseline comparison (opt-in) | New servers, permission expansions and launches that need manual matching |
 | Supply chain (opt-in) | Exact npm and PyPI versions in selected advisory ranges, with optional npm lockfile evidence |
 
 A finding describes a configuration risk. Static checks cannot establish which files a process actually reads, where it connects or whether the installed package contains vulnerable code.
 
-The **[guide to all 25 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
+The **[guide to all 28 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
 
 A credential reference can have different consequences depending on where it appears. For example, `Bearer ${env:TOKEN}` in an authorization header is a reference. A reference supplied to `--token` can expand into process arguments, so the scanner still reports `ARG_SECRET` and explains why. The scanner never expands either form.
 

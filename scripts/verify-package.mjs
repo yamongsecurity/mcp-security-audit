@@ -30,7 +30,7 @@ try {
   const [packed] = JSON.parse(npm(['pack', '--json', '--pack-destination', temp], root))
   assert.deepEqual(packed.files.map(f => f.path).sort(), [
     'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md',
-    'package.json', 'schemas/report-v1.json', script,
+    'docs/policy.md', 'package.json', 'schemas/report-v1.json', 'schemas/baseline-v1.json', 'schemas/policy-v1.json', script,
   ].sort(), 'Unexpected package contents')
 
   const install = path.join(temp, 'install')
@@ -53,10 +53,23 @@ try {
   const ajv = new Ajv({ strict: true })
   const validate = ajv.compile(read(path.join(pkg, 'schemas/report-v1.json')))
   const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp }
+  const baseline = path.join(temp, 'baseline.json')
+  const policy = path.join(temp, 'policy.json')
+  const saved = run(installed, ['--path', path.join(root, 'tests/fixtures/codex.toml'), '--emit-baseline'], install, 0, env)
+  fs.writeFileSync(baseline, saved.stdout)
+  fs.writeFileSync(policy, JSON.stringify({
+    policyVersion: 1, rules: { NEW_SERVER: 'HIGH' },
+    exceptions: [{ rule: 'NEW_SERVER', changeId: '0'.repeat(64), expires: '2000-01-01', reason: 'Expired example' }],
+  }))
+  for (const [kind, file] of [['baseline', baseline], ['policy', policy]]) {
+    const check = ajv.compile(read(path.join(pkg, 'schemas/' + kind + '-v1.json')))
+    assert.ok(check(read(file)), ajv.errorsText(check.errors))
+  }
   const lockfile = path.join(temp, 'npm-evidence.json')
   fs.copyFileSync(path.join(root, 'tests/fixtures/npm-evidence.json'), lockfile)
   for (const [file, code, options = []] of [
     ['codex.toml', 0], ['risky.json', 1], ['absent.json', 2],
+    ['hardened.json', 1, ['--baseline', baseline, '--policy', policy]],
     ['supply-chain.json', 1, ['--supply-chain', '--lockfile', lockfile]],
   ]) {
     const input = path.join(temp, file)
@@ -72,12 +85,17 @@ try {
       if (format[0] === '--json') {
         assert.ok(validate(report), ajv.errorsText(validate.errors))
         assert.equal(report.schemaVersion, 1)
+        if (options.includes('--baseline')) {
+          assert.equal(report.comparison.status, 'COMPARED')
+          assert.equal(report.comparison.exceptionsExpired, 1)
+          assert.ok(report.comparison.added > 0)
+        }
         assert.equal(report.coverage.status, code === 2 ? 'ERROR' : 'COMPLETE')
       } else {
         assert.equal(report.version, '2.1.0')
         assert.equal(report.runs[0].invocations[0].exitCode, code)
         if (code === 1) {
-          const rule = file === 'risky.json' ? 'DB_PASSWORD' : 'PACKAGE_ADVISORY'
+          const rule = options.includes('--baseline') ? 'NEW_SERVER' : file === 'risky.json' ? 'DB_PASSWORD' : 'PACKAGE_ADVISORY'
           const finding = report.runs[0].results.find(f => (f.properties?.rule ?? f.ruleId) === rule && f.level === 'error')
           assert.ok(finding)
           if (format.includes('--repository-root'))

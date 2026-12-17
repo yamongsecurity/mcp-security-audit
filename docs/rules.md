@@ -20,7 +20,7 @@ These rules describe changes relative to a trusted baseline. They complement the
 
 | Rule | Trigger | Change and recheck | Limit |
 | --- | --- | --- | --- |
-| `NEW_SERVER` · WARN by default | A recognized target has no matching target and permission profile in the baseline. | Review its source, launch target and permissions. Approve the change only after verifying the server. | Depends on a stable target identity. Opaque targets are reported as ambiguous. |
+| `NEW_SERVER` · WARN by default | A new target appears or an additional instance remains after matching unchanged profiles. | Review its source, launch target and permissions. Approve the change only after verifying the server. | Depends on a stable target identity. Opaque targets are reported as ambiguous. |
 | `PERMISSION_EXPANSION` · WARN by default | A matched target gains declared access, such as being enabled, a broader directory, an added forwarded environment variable or capability. | Review the reported permission categories and configuration location. Narrow the access if it is unnecessary. | Compares selected declarations. It cannot observe effective permissions or runtime behavior. |
 | `AMBIGUOUS_SERVER` · WARN by default | The scanner cannot safely match an opaque target, or multiple changed instances share an identity. | Review the declarations manually and compare one explicit configuration at a time where possible. | The scanner does not guess using aliases or list order. Policy exceptions cannot suppress this rule. |
 

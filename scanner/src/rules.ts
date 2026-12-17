@@ -5,7 +5,7 @@ import type { AddFinding as Add, Environment, Finding, Options, Server } from '.
 import type { Locate } from './source-lines'
 import { direct, known, retired } from './packages'
 
-function normalizePosixPath(input: string) {
+export function normalizePosixPath(input: string) {
   return path.posix.normalize(input.replaceAll('\\', '/')).replace(/\/+$/, '')
 }
 
@@ -82,8 +82,8 @@ function optionValue(args: string[], opt: string) {
   return val && !val.startsWith('-') ? val.trim() : ''
 }
 
-const scopeEnvKey = /^(?:ALLOWED_(?:DIRECTORIES|PATHS|ROOTS)|ROOT_(?:DIR|PATH)|WORKSPACE(?:_DIR|_ROOT)?|BASE_DIR)$/i
-function splitScopePaths(value: string): string[] {
+export const scopeEnvKey = /^(?:ALLOWED_(?:DIRECTORIES|PATHS|ROOTS)|ROOT_(?:DIR|PATH)|WORKSPACE(?:_DIR|_ROOT)?|BASE_DIR)$/i
+export function splitScopePaths(value: string): string[] {
   const paths: string[] = []
   let start = 0
   for (let i = 0; i < value.length; i++) {
@@ -102,6 +102,14 @@ function splitScopePaths(value: string): string[] {
 
 const destructiveToolName =
   /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i
+
+export function containerAccess(key: string, value: string) {
+  if (key === '--privileged' && /^(?:true|1|t)?$/i.test(value)) return 'privileged'
+  if (key === '--pid' && value.toLowerCase() === 'host') return 'host-pid'
+  if (key === '--cap-add' && /^(?:all|(?:cap_)?sys_admin)$/i.test(value)) return 'admin'
+  if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') return 'host-network'
+  return null
+}
 
 function inspectShellAndContainer(
   command: string, args: string[], launchInfo: Launch, context: Context, home: string, add: Add,
@@ -168,14 +176,11 @@ function inspectShellAndContainer(
   }
 
   for (const { index, key, value, valueIndex } of launchInfo.containerOptions ?? []) {
-    if (
-      (key === '--privileged' && /^(?:true|1|t)?$/i.test(value)) ||
-      (key === '--pid' && value.toLowerCase() === 'host') ||
-      (key === '--cap-add' && /^(?:all|(?:cap_)?sys_admin)$/i.test(value))
-    ) {
+    const access = containerAccess(key, value)
+    if (access && access !== 'host-network') {
       add('HIGH', 'DOCKER_PRIVILEGED', '.args[' + index + ']',
         'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.')
-    } else if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') {
+    } else if (access === 'host-network') {
       add('WARN', 'DOCKER_HOST_NET', '.args[' + index + ']',
         'The container shares the host network. Use an isolated network if possible.')
     } else if (key === '--mount' || key === '--volume' || key === '-v') {
@@ -189,7 +194,7 @@ function inspectShellAndContainer(
   }
 }
 
-function mountSource(key: string, spec: string) {
+export function mountSource(key: string, spec: string) {
   if (key === '--mount') {
     const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
     if (type && type !== 'bind') return ''
@@ -293,11 +298,8 @@ export function checkServer(
     }
   }
 
-  if (
-    name === 'mcp-server-git' &&
-    !optionValue(toolArgs, '--repository') &&
-    !optionValue(toolArgs, '-r')
-  )
+  const unrestrictedGit = name === 'mcp-server-git' && !optionValue(toolArgs, '--repository') && !optionValue(toolArgs, '-r')
+  if (unrestrictedGit)
     add('HIGH', 'GIT_SCOPE', '.args', 'Set --repository to the intended checkout.')
   if (name === '@playwright/mcp') {
     add(
@@ -333,10 +335,19 @@ export function checkServer(
     )
   }
 
-  const unrestricted = launchInfo.denoAllIndex ?? args.findIndex(a =>
-    ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(a.toLowerCase()))
-  const broad = launchInfo.denoWriteIndex ?? args.findIndex(a =>
-    a.toLowerCase() === '--allow-private-ips' || (runner !== 'deno' && a.toLowerCase() === '--allow-write'))
+  let unrestricted = launchInfo.denoAllIndex ?? -1
+  let broad = launchInfo.denoWriteIndex ?? -1
+  const capabilities: number[] = []
+  args.forEach((arg, i) => {
+    const flag = arg.toLowerCase()
+    if (i === launchInfo.denoAllIndex || ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(flag)) {
+      if (unrestricted < 0) unrestricted = i
+    } else if (i === launchInfo.denoWriteIndex || flag === '--allow-private-ips' ||
+      (runner !== 'deno' && flag === '--allow-write')) {
+      if (broad < 0) broad = i
+    } else return
+    if (options.observe) capabilities.push(i)
+  })
   if (unrestricted !== -1 || broad !== -1) {
     add(
       unrestricted !== -1 ? 'HIGH' : 'WARN',
@@ -416,5 +427,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add)
-  return launchInfo
+  return { launch: launchInfo, context, capabilities, unrestrictedGit }
 }

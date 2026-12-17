@@ -1,3 +1,4 @@
+import type { Observer } from './baseline'
 import type { Point, SourceLines } from './source-lines'
 import type { SupplyInputs } from './supply-chain'
 
@@ -13,6 +14,7 @@ export interface Options {
   origin?: Origin
   supplyChain?: SupplyInputs
   lines?: SourceLines
+  observe?: Observer
 }
 
 export interface Server {

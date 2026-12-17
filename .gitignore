@@ -7,6 +7,9 @@ audit/tools/*
 .env.*
 .DS_Store
 .mcp.json
+.mcp-baseline.json
+.mcp-baseline.json.*
+.mcp-policy.json
 .claude.json
 .codex/config.toml
 .cursor/

@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { Capture, newBaseline, parseBaseline, serialize } from './baseline'
+import { compare, incomplete, parsePolicy, type Policy } from './comparison'
 import {
   automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, readLocal, reportError,
-  repositoryLines, resolveLocalPath,
+  inputError, readLocalJson, repositoryLines, resolveLocalPath,
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
@@ -18,7 +21,7 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
 const help = [
   usage,
   '',
@@ -28,6 +31,9 @@ const help = [
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
   '  --inventory       List all recognized servers, including those without findings.',
+  '  --emit-baseline   Print a private baseline for one --path or --workspace to stdout.',
+  '  --baseline FILE   Compare one --path or --workspace with a saved baseline.',
+  '  --policy FILE     Apply comparison severities and expiring exceptions. Requires --baseline.',
   '  --supply-chain    Check selected npm and PyPI versions against bundled advisories.',
   '  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.',
   '  --json            Print a versioned JSON report with redacted values.',
@@ -48,6 +54,9 @@ function main(argv: string[]) {
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
   const supplyChain = argv.includes('--supply-chain')
+  const emit = argv.includes('--emit-baseline')
+  let baseline: string | undefined
+  let policyFile: string | undefined
   let lockfile: string | undefined
   let root: string | undefined
   const asSarif = argv.includes('--sarif')
@@ -55,7 +64,15 @@ function main(argv: string[]) {
   const custom: Input[] = []
   const workspaces = []
   for (let i = 0; i < argv.length; i++) {
-    if (['--json', '--sarif', '--require-proxy', '--inventory', '--supply-chain'].includes(argv[i])) continue
+    if (['--json', '--sarif', '--require-proxy', '--inventory', '--supply-chain', '--emit-baseline'].includes(argv[i])) continue
+    if (argv[i] === '--baseline' && !baseline && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      baseline = argv[++i]
+      continue
+    }
+    if (argv[i] === '--policy' && !policyFile && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      policyFile = argv[++i]
+      continue
+    }
     if (argv[i] === '--repository-root' && !root && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       root = argv[++i]
       continue
@@ -80,6 +97,9 @@ function main(argv: string[]) {
   }
 
   const automatic = !custom.length && !workspaces.length
+  if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json)
+  if (emit && (baseline || json || asSarif || inventory || supplyChain || requireProxy)) return usageError(json)
+  if (policyFile && !baseline) return usageError(json)
   if (root && (!asSarif || automatic)) return usageError(json)
   if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json)
   const scan: Scan = {
@@ -87,6 +107,7 @@ function main(argv: string[]) {
     coverage: { empty: [], unsupported: [], limits: [] },
   }
   if (inventory) scan.inventory = []
+  if (baseline) scan.comparison = incomplete()
   let lines
   if (root) {
     try {
@@ -94,6 +115,24 @@ function main(argv: string[]) {
     } catch (error) {
       scan.errors.push(reportError('Repository', error))
       return output(scan, json, asSarif)
+    }
+  }
+  let capture: Capture | undefined
+  let policy: Policy = { rules: {}, exceptions: new Map() }
+  const scope = custom.length ? 'file' : 'workspace'
+  if (emit) capture = new Capture(newBaseline(scope))
+  if (baseline) {
+    try {
+      capture = new Capture(parseBaseline(readLocalJson(baseline, lines), scope))
+    } catch (error) {
+      scan.errors.push(reportError('Baseline', error))
+    }
+    if (policyFile) {
+      try {
+        policy = parsePolicy(readLocalJson(policyFile, lines))
+      } catch (error) {
+        scan.errors.push(reportError('Policy', error))
+      }
     }
   }
   let supply: SupplyInputs | undefined
@@ -123,7 +162,7 @@ function main(argv: string[]) {
       const source = 'Workspace #' + (w + 1)
       const onError = (error: unknown) => scan.errors.push(reportError(source, error))
       try {
-        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines)
+        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines, Boolean(capture))
         found.forEach((input, i) => paths.push({ ...input, source: source + ' file #' + (i + 1) }))
         for (const code of limits) scan.coverage.limits.push({ source, code })
       } catch (error) {
@@ -141,8 +180,19 @@ function main(argv: string[]) {
       if (seen.has(full)) continue
       seen.add(full)
       const doc = readLocal(full, origin.client === 'Codex', lines)
+      const relative = capture && workspaces.length
+        ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy, inventory, origin, supplyChain: supply, lines,
+        observe: capture && (entry => {
+          try {
+            capture?.record(entry, relative)
+          } catch (error) {
+            // Retain ordinary findings even if permission comparison is unavailable.
+            scan.errors.push(reportError(source, error))
+            capture = undefined
+          }
+        }),
       })
       if (shared && !result.matchedContainer) {
         continue
@@ -162,6 +212,30 @@ function main(argv: string[]) {
     } catch (e) {
       if (automatic && ['ENOENT', 'ENOTDIR'].includes(errorCode(e))) continue
       scan.errors.push(reportError(source, e, shared))
+    }
+  }
+  if (emit || baseline) {
+    try {
+      const status = finish(scan).coverage.status
+      if (!scan.errors.length) {
+        if (!capture || (status !== 'COMPLETE' && status !== 'NO_SERVERS')) inputError('INCOMPLETE_COMPARISON')
+        if (emit) {
+          console.log(serialize(capture.baseline, capture.current))
+          if (scan.counts.HIGH) {
+            console.error('Baseline includes servers with HIGH findings. Review the configuration before trusting it.')
+            process.exitCode = 1
+          }
+          return
+        }
+        scan.comparison = compare(scan, capture.baseline, capture.current, policy)
+      }
+    } catch (error) {
+      scan.errors.push(reportError('Comparison', error))
+    }
+    if (emit) {
+      for (const e of scan.errors) console.error(e.source + ' | ' + e.message)
+      process.exitCode = 2
+      return
     }
   }
   output(scan, json, asSarif)

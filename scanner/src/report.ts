@@ -1,3 +1,4 @@
+import type { Comparison } from './comparison'
 import type { ScanError, WalkLimit } from './inputs'
 import type { InventoryEntry } from './inventory'
 import type { Finding, Severity } from './model'
@@ -18,6 +19,7 @@ export interface Scan {
   counts: Record<Severity, number>
   findings: Finding[]
   inventory?: InventoryEntry[]
+  comparison?: Comparison
   supplyChain?: { snapshot: SupplyInputs['snapshot'], entries: SupplyEntry[] }
   errors: ScanError[]
   coverage: {
@@ -76,6 +78,17 @@ export function render(report: Report) {
       '[SERVER] ' + location, client, 'scope=' + scope, transport, runner, target,
       'enabled=' + (enabled ?? 'unknown'), 'findings=' + findingCount,
     ].filter(Boolean).join(' | '))
+  }
+  if (report.comparison) {
+    const c = report.comparison
+    output.push('[COMPARISON] ' + c.status + ' | added=' + c.added + ' removed=' + c.removed +
+      ' expanded=' + c.expanded + ' ambiguous=' + c.ambiguous)
+    for (const { location, rule, permissions, changeId, exception } of c.changes) {
+      output.push(['[CHANGE] ' + rule, location, permissions.join(', '), changeId && 'changeId=' + changeId,
+        exception && 'exception #' + exception].filter(Boolean).join(' | '))
+    }
+    for (const { index, status, rule, expires } of c.exceptions)
+      output.push('[EXCEPTION] #' + index + ' ' + status + ' | ' + rule + ' | expires ' + expires + ' UTC')
   }
   if (report.supplyChain) {
     const { snapshot, entries } = report.supplyChain
