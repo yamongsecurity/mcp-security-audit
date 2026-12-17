@@ -360,7 +360,9 @@ test('QwenPaw selects one working directory and reads only visible default MCP c
   write('DEMO_OVERRIDE_PRIVATE', 'invalid.yaml', card + '  transport: sse\n  url: https://host.invalid\n  headers: {X: {source: unknown}}')
   assert.deepEqual(scan(folder).errors.map(e => e.code), ['INVALID_ENTRY'])
   write('DEMO_OVERRIDE_PRIVATE', 'other.yaml', 'protocol: other\nmcpServers: {test: {command: node}}')
+  write('DEMO_OVERRIDE_PRIVATE', 'overlap.yaml', card + '  command: node\n  env: {public: {TOKEN: x}, secret_refs: {TOKEN: ref}}')
   const partial = scan(folder)
+  assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY', 'INVALID_ENTRY'])
   assert.equal(partial.coverage.status, 'PARTIAL')
   assert.equal(partial.coverage.unsupported.length, 1)
   assert.equal(partial.servers, 1)
@@ -962,6 +964,9 @@ test('client adapters preserve physical credential, launch and package evidence 
     ['qwenpaw', 'yaml', ['name: DEMO_NAME_PRIVATE', 'protocol: mcp', 'endpoint:', '  transport: sse',
       '  url: http://host.invalid', '  headers:', '    Authorization:', '      source: literal',
       '      value: DEMO_TOKEN_PRIVATE'], [['INSECURE_REMOTE_URL', 5], ['REMOTE_SECRET', 9]]],
+    ['qwenpaw', 'yml', ['name: test', 'protocol: mcp', 'endpoint:', '  transport: stdio', '  command: node',
+      '  env:', '    public:', '      NODE_TLS_REJECT_UNAUTHORIZED: "0"', '    secret_refs:',
+      '      API_KEY: DEMO_REF_PRIVATE'], [['TLS_DISABLED', 8], ['ENV_CREDENTIALS', 10]]],
     ['opencode', 'jsonc', [
       '{"mcp":{"servers":{"DEMO_ALIAS_PRIVATE":{"type":"local","command":[',
       '"npx",',

@@ -74,16 +74,32 @@ function transportType(value: unknown) {
     ? 'streamable-http' : value
 }
 
+export function hasLegacyBindings(values: Record<string, unknown>) {
+  return Object.hasOwn(values, 'public') || Object.hasOwn(values, 'secret_refs')
+}
+
 // A credential binding describes a reference, never a value to dereference.
 // Use the scanner's variable-reference syntax without retaining private aliases.
+const credentialReference = '$CREDENTIAL'
+
 function driverBindings(values: unknown) {
   if (!isMap(values)) return values
+  if (hasLegacyBindings(values)) {
+    const literals = values.public ?? {}
+    const refs = values.secret_refs ?? {}
+    if (!isMap(literals) || !isMap(refs) || Object.keys(values).some(k => k !== 'public' && k !== 'secret_refs'))
+      return null
+    const entries = Object.entries(refs)
+    if (entries.some(([key, ref]) => Object.hasOwn(literals, key) || typeof ref !== 'string' || !ref.trim()))
+      return null
+    return { ...literals, ...Object.fromEntries(entries.map(([key]) => [key, credentialReference])) }
+  }
   return Object.fromEntries(Object.entries(values).map(([key, spec]) => {
     if (isMap(spec)) {
       if (spec.source === 'literal' && typeof spec.value === 'string') return [key, spec.value]
       if (spec.source === 'credential' && typeof spec.field === 'string' && spec.field.trim() &&
         (spec.format === undefined || (typeof spec.format === 'string' && spec.format.includes('{value}'))))
-        return [key, '$CREDENTIAL']
+        return [key, credentialReference]
     }
     return [key, spec]
   }))

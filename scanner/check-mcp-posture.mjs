@@ -7284,13 +7284,27 @@ function selectServers(doc, layout, visit3) {
 function transportType(value) {
   return value === "streamable_http" || value === "streamableHttp" || value === "streamable" ? "streamable-http" : value;
 }
+function hasLegacyBindings(values) {
+  return Object.hasOwn(values, "public") || Object.hasOwn(values, "secret_refs");
+}
+var credentialReference = "$CREDENTIAL";
 function driverBindings(values) {
   if (!isMap2(values)) return values;
+  if (hasLegacyBindings(values)) {
+    const literals = values.public ?? {};
+    const refs = values.secret_refs ?? {};
+    if (!isMap2(literals) || !isMap2(refs) || Object.keys(values).some((k) => k !== "public" && k !== "secret_refs"))
+      return null;
+    const entries = Object.entries(refs);
+    if (entries.some(([key, ref]) => Object.hasOwn(literals, key) || typeof ref !== "string" || !ref.trim()))
+      return null;
+    return { ...literals, ...Object.fromEntries(entries.map(([key]) => [key, credentialReference])) };
+  }
   return Object.fromEntries(Object.entries(values).map(([key, spec]) => {
     if (isMap2(spec)) {
       if (spec.source === "literal" && typeof spec.value === "string") return [key, spec.value];
       if (spec.source === "credential" && typeof spec.field === "string" && spec.field.trim() && (spec.format === void 0 || typeof spec.format === "string" && spec.format.includes("{value}")))
-        return [key, "$CREDENTIAL"];
+        return [key, credentialReference];
     }
     return [key, spec];
   }));
@@ -7452,6 +7466,8 @@ function serverLocator(lines, list, key, raw, codex, layout) {
       const actual = name === "command" || name === "headers" || name === "url" || name === "env" ? fields[name] : name;
       const values = parent[actual];
       if (layout === "qwenpaw-card" && item !== void 0 && isMap2(values)) {
+        if (hasLegacyBindings(values))
+          return lines.get(values.public, item) ?? lines.get(values.secret_refs, item) ?? fallback;
         const binding = values[item];
         if (isMap2(binding) && binding.source === "literal") return lines.get(binding, "value") ?? fallback;
       }

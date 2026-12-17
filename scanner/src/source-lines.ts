@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Layout } from './clients'
-import { profileFields } from './profiles'
+import { hasLegacyBindings, profileFields } from './profiles'
 import { isMap } from './model'
 
 export interface Point {
@@ -107,6 +107,8 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
       const actual = name === 'command' || name === 'headers' || name === 'url' || name === 'env' ? fields[name] : name
       const values = parent[actual]
       if (layout === 'qwenpaw-card' && item !== undefined && isMap(values)) {
+        if (hasLegacyBindings(values))
+          return lines.get(values.public, item) ?? lines.get(values.secret_refs, item) ?? fallback
         const binding = values[item]
         if (isMap(binding) && binding.source === 'literal') return lines.get(binding, 'value') ?? fallback
       }
