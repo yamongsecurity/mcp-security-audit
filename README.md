@@ -11,9 +11,9 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
 - **Redacted reports.** Reports mask secret values and omit server aliases and configured URLs. File paths stay private unless you enable repository locations for [GitHub annotations or Code Scanning](docs/reporting.md#github-actions).
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
-- **One file, 25 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
+- **One file, 28 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Change comparison](#compare-configuration-changes) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -69,6 +69,7 @@ node scanner/check-mcp-posture.mjs
 | --- | --- |
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
+| Compare with a [private baseline](docs/policy.md) | `--path .mcp.json --baseline .mcp-baseline.json` |
 | Search a workspace for project settings | `--workspace .` |
 | Compare package versions with [bundled advisories](docs/supply-chain.md) | `--supply-chain` |
 | Include one local npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
@@ -79,6 +80,20 @@ node scanner/check-mcp-posture.mjs
 | Show usage and exit codes | `--help` |
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
+
+### Compare configuration changes
+
+Save a [private baseline](docs/policy.md#create-and-compare-a-baseline) from one trusted file or workspace with `--emit-baseline`. The scanner prints the baseline to stdout. Keep it private because someone with the file can guess common values and check them against its salted hashes.
+
+After editing the configuration, compare it with the saved baseline.
+
+```sh
+node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --inventory
+```
+
+The report distinguishes **new servers**, **expanded permissions** and **ambiguous matches**. For example, granting access to `/docs` after allowing only `/docs/public` expands access. Reordering servers or changing an alias has no effect. Review changes before replacing the baseline.
+
+The three comparison rules default to WARN. Use [`--policy`](docs/policy.md#policy-format) to escalate them to HIGH or allow one specific change until a UTC date. Existing findings stay active. [GitHub Actions](docs/reporting.md#github-actions) can enforce the same policy with trusted inputs.
 
 ### Server inventory
 
@@ -165,7 +180,7 @@ If a dotfile manager links your settings, review the target first. Then pass its
 node /path/to/check-mcp-posture.mjs --path ./config/zed/settings.json --json
 ```
 
-This checks only the file you specify. Repeat `--path` to include other files. During a recursive `--workspace` scan, the scanner skips linked entries.
+This checks only the file you specify. Repeat `--path` to include other files. Ordinary `--workspace` scans skip linked entries. Baseline creation and comparison report an error for a linked configuration at a known location to avoid reporting a false removal.
 
 In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `TOO_LARGE`, `INVALID_JSON`, `INVALID_TOML` and other input errors. Native errors can include private paths or fragments of the file, so the scanner replaces them with short messages.
 
@@ -181,11 +196,12 @@ In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `T
 | Permissions | Automatic approval of write tools, privileged containers, disabled sandboxes |
 | Connections | Cleartext remote endpoints, disabled TLS verification, proxy settings to review |
 | Package checks | Selected retired packages and package-specific storage or browser settings |
+| Baseline comparison (opt-in) | New servers, permission expansions and launches that need manual matching |
 | Supply chain (opt-in) | Exact npm and PyPI versions in selected advisory ranges, with optional npm lockfile evidence |
 
 A finding describes a configuration risk. Static checks cannot establish which files a process actually reads, where it connects or whether the installed package contains vulnerable code.
 
-The **[guide to all 25 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
+The **[guide to all 28 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
 
 A credential reference can have different consequences depending on where it appears. For example, `Bearer ${env:TOKEN}` in an authorization header is a reference. A reference supplied to `--token` can expand into process arguments, so the scanner still reports `ARG_SECRET` and explains why. The scanner never expands either form.
 

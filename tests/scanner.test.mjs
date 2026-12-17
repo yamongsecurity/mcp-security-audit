@@ -1502,3 +1502,262 @@ test('a linked shared settings directory reports incomplete discovery and preser
   assert.ok(!p.stdout.includes(other))
   assert.equal(execute(['--path', path.join(dir, '.mcp.json')], dir).status, 1)
 })
+
+function comparisonFixture(t, input = ['--path', '.mcp.json']) {
+  const dir = temp(t)
+  const write = (name, doc) => fs.writeFileSync(path.join(dir, name),
+    typeof doc === 'string' ? doc : JSON.stringify(doc, null, 2))
+  const servers = value => write('.mcp.json', { servers: value })
+  const emit = (code = 0) => {
+    const result = execute([...input, '--emit-baseline'], dir)
+    assert.equal(result.status, code, result.stderr)
+    if (code === 1) assert.match(result.stderr, /HIGH/)
+    write('.mcp-baseline.json', result.stdout)
+    return JSON.parse(result.stdout)
+  }
+  const args = [...input, '--baseline', '.mcp-baseline.json']
+  const run = (options = [], code = 0, env) => {
+    const p = execute([...args, '--json', ...options], dir, env)
+    assert.equal(p.status, code, p.stderr || p.stdout)
+    return JSON.parse(p.stdout)
+  }
+  return { dir, write, servers, emit, args, run }
+}
+
+test('private baselines ignore aliases, project order, credentials and registry version changes', t => {
+  const { dir, write, emit, run } = comparisonFixture(t)
+  const project = server => ({ mcpServers: { DEMO_ALIAS_PRIVATE: server } })
+  const npm = { command: 'npx', args: ['DEMO_PACKAGE_PRIVATE@1.0.0'] }
+  const remote = { url: 'https://example.invalid/DEMO_ENDPOINT_PRIVATE?token=DEMO_TOKEN_PRIVATE' }
+  const script = { command: 'node', args: ['/DEMO_ENTRY_PRIVATE/demo.mjs'], env: { X: 'DEMO_ENV_PRIVATE' } }
+  write('.mcp.json', { projects: { DEMO_ROOT_PRIVATE: project(npm), other: project(script) }, servers: { a: remote } })
+  const first = emit(1)
+  const second = emit(1)
+  assert.notEqual(first.salt, second.salt)
+  assert.notEqual(first.servers[0].target, second.servers[0].target)
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.mcp-baseline.json', '.mcp.json'])
+  const updated = { ...npm, args: ['-y', 'DEMO_PACKAGE_PRIVATE@2.0.0'] }
+  const projects = { other: project(script), DEMO_ROOT_PRIVATE: { mcpServers: { renamed: updated } } }
+  write('.mcp.json', { projects, servers: { renamed: { url: remote.url.split('?')[0] } } })
+  assert.deepEqual(run().comparison.changes, [])
+  projects.other = project({ ...script, args: ['./another.mjs'] })
+  projects.DEMO_ROOT_PRIVATE = project({ command: 'uvx', args: ['DEMO_PACKAGE_PRIVATE==2.0.0'] })
+  write('.mcp.json', { projects, servers: { renamed: { url: 'https://other.invalid/mcp' } } })
+  const { comparison } = run()
+  assert.equal(comparison.added, 3)
+  assert.equal(comparison.removed, 3)
+  assert.equal(comparison.expanded, 0)
+})
+
+test('permission comparisons distinguish narrower roots, new tools, enablement and writable mounts', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const files = root => ({ command: 'npx', args: ['@modelcontextprotocol/server-filesystem@2.4.3', root] })
+  const docker = (...args) => ({ command: 'docker', args: ['run', ...args, 'example.invalid/demo:v2'] })
+  const folder = '/demo/DEMO_PATH_PRIVATE'
+  const before = { ...files(folder), disabled: true, autoApprove: ['DEMO_TOOL_PRIVATE', 'list'] }
+  servers({ a: before, b: docker('-v', '/docs:/docs:ro') })
+  emit()
+  servers({ b: docker('-v', '/docs/sub:/docs:ro'), a: { ...files(folder + '/sub'), disabled: true, alwaysAllow: ['list'] } })
+  assert.deepEqual(run().comparison.changes, [])
+  servers({ a: { ...files('/demo'), alwaysAllow: ['read', 'list'] }, b: docker('-v', '/docs:/docs', '--network=host') })
+  const { comparison, inventory } = run(['--inventory'])
+  assert.equal(comparison.expanded, 2)
+  assert.equal(comparison.added, 0)
+  assert.deepEqual(comparison.changes.map(c => c.permissions),
+    [['ENABLEMENT', 'AUTO_APPROVE', 'DIRECTORY'], ['DIRECTORY', 'CAPABILITY']])
+  assert.equal(inventory[1].findingCount, 2)
+  servers({ a: files('.') })
+  emit()
+  for (const root of ['D:\\data', '~/projects', '$HOME/project']) {
+    servers({ a: files(root) })
+    assert.equal(run().comparison.expanded, 1, root)
+  }
+  servers({ a: files('D:\\project') })
+  emit()
+  servers({ a: files('d:\\project\\sub') })
+  assert.equal(run().comparison.expanded, 0)
+  servers({ a: docker('--pid=host'), b: { command: 'custom', args: ['--no-sandbox'] } })
+  emit(1)
+  servers({ a: docker('--pid=host', '--privileged'), b: { command: 'custom', args: ['--no-sandbox', '--unsafe'] } })
+  assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['CAPABILITY'], ['CAPABILITY']])
+})
+
+test('Codex tool comparisons respect deny precedence, allow list removal and forwarded sources', t => {
+  const { write, emit, run } = comparisonFixture(t, ['--path', 'config.toml'])
+  const save = (a, b, source) => write('config.toml', [
+    '[mcp_servers.a]', 'command = "a"', a,
+    '[mcp_servers.b]', 'command = "b"', b,
+    'env_vars = [' + source + ']',
+  ].join('\n'))
+  save('enabled_tools = ["read", "edit"]\ndisabled_tools = ["edit"]', 'disabled_tools = ["write"]', '"DEMO_ENV_PRIVATE"')
+  emit()
+  save('enabled_tools = ["read"]', 'enabled_tools = ["read"]', '{ name = "DEMO_ENV_PRIVATE", source = "local" }')
+  assert.deepEqual(run().comparison.changes, [])
+  save('enabled_tools = ["read","edit"]', 'enabled_tools = ["write"]', '{ name = "DEMO_ENV_PRIVATE", source = "remote" }')
+  assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['CODEX_TOOLS'], ['FORWARDED_ENV', 'CODEX_TOOLS']])
+  save('', '', '"DEMO_ENV_PRIVATE"')
+  assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['CODEX_TOOLS'], ['CODEX_TOOLS']])
+})
+
+test('identical launches cancel as a multiset and unresolved matches cannot be excepted', t => {
+  const { servers, emit, run, write } = comparisonFixture(t)
+  const tool = name => ({ command: 'demo', autoApprove: [name] })
+  servers({ a: tool('read'), b: tool('list') })
+  emit()
+  servers({ x: tool('list'), y: tool('read') })
+  assert.deepEqual(run().comparison.changes, [])
+  servers({ x: tool('list'), y: tool('show') })
+  assert.equal(run().comparison.expanded, 1)
+  servers({ x: tool('show'), y: tool('get'), z: { command: 'sh', args: ['-c', 'DEMO_SCRIPT_PRIVATE'] } })
+  write('policy', { policyVersion: 1, rules: { AMBIGUOUS_SERVER: 'HIGH' } })
+  const { comparison, counts } = run(['--policy', 'policy'], 1)
+  assert.equal(comparison.ambiguous, 3)
+  assert.equal(counts.HIGH, 3)
+  assert.ok(comparison.changes.every(c => c.rule === 'AMBIGUOUS_SERVER' && !c.changeId))
+})
+
+test('one expiring exception covers only the exact change and cannot suppress a posture finding', t => {
+  const { dir, servers, emit, run, args, write } = comparisonFixture(t)
+  const agent = { command: 'demo', autoApprove: ['read'] }
+  servers({ a: agent })
+  emit()
+  servers({ a: { ...agent, autoApprove: ['delete'] } })
+  const { rule, changeId } = run([], 1).comparison.changes[0]
+  const exception = { rule, changeId, reason: 'DEMO_REASON_PRIVATE', expires: '2030-02-01' }
+  write('policy', { policyVersion: 1, rules: { PERMISSION_EXPANSION: 'HIGH' }, exceptions: [exception] })
+  const options = ['--policy', 'policy']
+  function clock(time) {
+    write('clock.cjs', 'global.Date = class extends Date {constructor(...a){super(...(a.length ? a : ["' + time + '"]))}}')
+    return { NODE_OPTIONS: '--require=./clock.cjs' }
+  }
+  const valid = clock('2030-01-31T23:59:59.999Z')
+  const active = run([...options, '--inventory'], 1, valid)
+  assert.equal(active.comparison.changes[0].exception, 1)
+  assert.equal(active.comparison.exceptionsApplied, 1)
+  assert.deepEqual(active.comparison.exceptions, [{ index: 1, rule, expires: exception.expires, status: 'APPLIED' }])
+  assert.deepEqual(active.findings.map(f => f.rule), ['AUTO_APPROVE'])
+  assert.equal(active.inventory[0].findingCount, 1)
+  assert.match(execute([...args, ...options], dir, valid).stdout, /APPLIED.*2030-02-01/)
+  servers({ renamed: { ...agent, autoApprove: ['delete', 'read'] } })
+  const extra = run(options, 1, valid)
+  assert.equal(extra.comparison.exceptions[0].status, 'UNUSED')
+  assert.equal(extra.counts.HIGH, 2)
+  servers({ renamed: { ...agent, autoApprove: ['delete'] } })
+  const expired = run(options, 1, clock('2030-02-01T00:00:00Z'))
+  assert.equal(expired.comparison.exceptionsExpired, 1)
+  assert.equal(expired.comparison.exceptionsApplied, 0)
+  assert.equal(expired.counts.HIGH, 2)
+})
+
+test('new server exceptions cannot suppress duplicate instances and SARIF excludes local selectors', t => {
+  const { dir, servers, emit, run, write, args } = comparisonFixture(t)
+  servers({})
+  const { salt } = emit()
+  const tool = { command: 'demo' }
+  servers({ a: tool, b: tool })
+  const [a, b] = run().comparison.changes
+  assert.notEqual(a.changeId, b.changeId)
+  write('policy', { policyVersion: 1, rules: { NEW_SERVER: 'HIGH' }, exceptions: [
+    { rule: a.rule, changeId: a.changeId, reason: 'DEMO_REASON_PRIVATE', expires: '9999-12-31' },
+  ] })
+  const p = execute([...args, '--policy', 'policy', '--sarif', '--repository-root', '.'], dir)
+  assert.equal(p.status, 1)
+  const [sarif] = JSON.parse(p.stdout).runs
+  const summary = sarif.properties.comparison
+  assert.equal(summary.added, 2)
+  assert.equal(summary.exceptionsApplied, 1)
+  assert.ok(!summary.changes && !summary.exceptions)
+  for (const marker of [a.changeId, b.changeId, salt, '9999-12-31']) assert.ok(!p.stdout.includes(marker))
+  assert.deepEqual(sarif.results.map(r => r.ruleId), ['NEW_SERVER/HIGH'])
+  assert.equal(sarif.results[0].locations[0].physicalLocation.region.startLine, 7)
+})
+
+test('workspace comparisons use relative file identity and never infer removals after incomplete discovery', t => {
+  const { dir, servers, emit, run, write } = comparisonFixture(t, ['--workspace', '.'])
+  fs.mkdirSync(path.join(dir, 'z'))
+  const entry = { servers: { a: { command: 'demo' } } }
+  write('z/.mcp.json', entry)
+  emit()
+  servers({ b: { command: 'demo' } })
+  assert.equal(run().comparison.added, 1)
+  write('z/.mcp.json', { servers: {} })
+  const moved = run()
+  assert.equal(moved.comparison.removed, 1)
+  assert.equal(moved.comparison.added, 1)
+  fs.mkdirSync(path.join(dir, 'a/b/c/d/e/f'), { recursive: true })
+  const partial = run([], 2)
+  assert.equal(partial.comparison.status, 'INCOMPLETE')
+  assert.deepEqual(partial.comparison.changes, [])
+  assert.equal(partial.coverage.limits[0].code, 'DEPTH_LIMIT')
+  fs.rmdirSync(path.join(dir, 'a/b/c/d/e/f'))
+  const other = temp(t)
+  fs.symlinkSync(other, path.join(dir, '.cursor'), process.platform === 'win32' ? 'junction' : 'dir')
+  const linked = run([], 2)
+  assert.equal(linked.errors[0].code, 'SYMLINK')
+  assert.equal(linked.comparison.status, 'INCOMPLETE')
+  assert.deepEqual(linked.comparison.changes, [])
+})
+
+test('comparison locations identify the added approval and baseline reads respect repository limits', t => {
+  const { dir, servers, emit, args } = comparisonFixture(t)
+  servers({ a: { command: 'demo', autoApprove: ['read'] } })
+  emit()
+  servers({ b: { command: 'demo', autoApprove: ['read', 'list'] } })
+  const report = ['--sarif', '--repository-root', '.']
+  const p = execute([...args, ...report], dir)
+  assert.equal(p.status, 0)
+  const [run] = JSON.parse(p.stdout).runs
+  const expansion = run.results.find(f => f.ruleId === 'PERMISSION_EXPANSION/WARN')
+  assert.equal(expansion.locations[0].physicalLocation.region.startLine, 7)
+  const outside = path.join(temp(t), 'DEMO_BASELINE_PRIVATE')
+  fs.copyFileSync(path.join(dir, '.mcp-baseline.json'), outside)
+  for (const inputs of [[...args.slice(0, -1), outside], [...args, '--policy', outside]]) {
+    const result = execute([...inputs, ...report], dir)
+    assert.equal(result.status, 2)
+    const [run] = JSON.parse(result.stdout).runs
+    assert.equal(run.properties.comparison.status, 'INCOMPLETE')
+    assert.equal(run.invocations[0].toolExecutionNotifications[0].descriptor.id, 'OUTSIDE_REPOSITORY')
+  }
+})
+
+test('invalid or incomplete comparison inputs fail closed and retain unrelated findings', t => {
+  const { dir, servers, emit, write, run, args } = comparisonFixture(t)
+  servers({ a: { command: 'one' } })
+  const baseline = emit()
+  servers({ a: { command: 'one', args: ['--insecure'] } })
+  for (const doc of [{ ...baseline, scope: 'workspace' }, { ...baseline, baselineVersion: 2 },
+    { ...baseline, servers: [{ ...baseline.servers[0], target: 'DEMO_BAD_PRIVATE' }] }]) {
+    write('.mcp-baseline.json', doc)
+    const report = run([], 2)
+    assert.equal(report.errors[0].code, 'INVALID_BASELINE')
+    assert.equal(report.comparison.status, 'INCOMPLETE')
+    assert.equal(report.counts.HIGH, 1)
+  }
+  write('.mcp-baseline.json', baseline)
+  const valid = { rule: 'NEW_SERVER', changeId: 'a'.repeat(64), reason: 'reviewed', expires: '2028-02-29' }
+  for (const doc of [{ rules: { TLS_DISABLED: 'WARN' } }, { rules: { NEW_SERVER: 'OFF' } },
+    { exceptions: [valid, valid] }, ...[{ reason: '' }, { expires: '2027-02-29' }, { rule: 'AMBIGUOUS_SERVER' },
+      { changeId: '*' }, { alias: 'DEMO_BAD_PRIVATE' }].map(patch => ({ exceptions: [{ ...valid, ...patch }] }))]) {
+    write('policy', { policyVersion: 1, ...doc })
+    const report = run(['--policy', 'policy'], 2)
+    assert.equal(report.errors[0].code, 'INVALID_POLICY')
+    assert.equal(report.comparison.status, 'INCOMPLETE')
+  }
+  for (const value of [{}, { servers: { a: false } }, { servers: { a: { command: 'one', autoApprove: [1] } } },
+    { servers: { a: { command: 'one', enabled: true, disabled: true } } }]) {
+    write('.mcp.json', value)
+    const p = execute(['--emit-baseline', '--path', '.mcp.json'], dir)
+    assert.equal(p.status, 2)
+    assert.equal(p.stdout, '')
+    assert.deepEqual(run([], 2).comparison.changes, [])
+  }
+  servers({ a: { command: 'demo', autoApprove: Array(30_001).fill('read') } })
+  assert.equal(run([], 2).errors[0].code, 'COMPARISON_LIMIT')
+  for (const flags of [['--emit-baseline'], ['--baseline', 'file'], ['--path', '.mcp.json', '--policy', 'policy'],
+    [...args, '--emit-baseline'], [...args, '--workspace', '.'], ['--path', '.mcp.json', '--emit-baseline', '--json']]) {
+    const p = execute(flags, dir)
+    assert.equal(p.status, 2)
+    assert.equal(p.stdout, '')
+    assert.match(p.stderr, /Usage:/)
+  }
+})

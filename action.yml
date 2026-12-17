@@ -26,6 +26,12 @@ inputs:
     description: Code scanning category used when upload-sarif is true.
     required: false
     default: mcp-security-audit
+  baseline:
+    description: A trusted repository-relative baseline from --emit-baseline.
+    required: false
+  policy:
+    description: A trusted repository-relative policy for comparison severities and exceptions. Requires baseline.
+    required: false
 outputs:
   sarif-file:
     description: Redacted SARIF file in runner temporary storage.
@@ -52,6 +58,8 @@ runs:
         MCP_ANNOTATIONS: ${{ inputs.annotations }}
         MCP_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
         MCP_SARIF_CATEGORY: ${{ inputs.category }}
+        MCP_BASELINE: ${{ inputs.baseline }}
+        MCP_POLICY: ${{ inputs.policy }}
       run: |
         set -euo pipefail
         if [[ -n "$MCP_FILE" && -z "$MCP_WORKSPACE" ]]; then
@@ -78,7 +86,11 @@ runs:
           echo "::error::lockfile requires supply-chain: true and a path input."
           exit 2
         fi
-        for input in "$target" "$MCP_LOCKFILE"; do
+        if [[ -n "$MCP_POLICY" && -z "$MCP_BASELINE" ]]; then
+          echo "::error::policy requires a baseline input."
+          exit 2
+        fi
+        for input in "$target" "$MCP_LOCKFILE" "$MCP_BASELINE" "$MCP_POLICY"; do
           if [[ "$input" == /* || "/$input/" == */../* || "$input" == *\\* || "$input" == ?:* ]]; then
             echo "::error::Use a path inside the checkout."
             exit 2
@@ -98,6 +110,12 @@ runs:
             args+=(--lockfile "./$MCP_LOCKFILE")
           fi
         fi
+        if [[ -n "$MCP_BASELINE" ]]; then
+          args+=(--baseline "./$MCP_BASELINE")
+          if [[ -n "$MCP_POLICY" ]]; then
+            args+=(--policy "./$MCP_POLICY")
+          fi
+        fi
         node "$GITHUB_ACTION_PATH/scanner/check-mcp-posture.mjs" "${args[@]}" > "$report" || code=$?
         coverage=$(jq -er '.runs[0].properties | select(.schemaVersion == 1) | .coverage.status' "$report")
         {
@@ -114,6 +132,10 @@ runs:
              (.properties.supplyChain as $s | $s.entries as $entries |
               ([$entries[] | select(any((.declared, .locked); .status == "MATCH" or .status == "NO_MATCH"))] | length) as $checked |
               "", "Supply chain snapshot **\($s.snapshot.status)** · as of \($s.snapshot.asOf // "unknown") · \($checked)/\($entries | length) entries checked")
+           else empty end),
+          (if .properties.comparison then
+             (.properties.comparison as $c |
+              "", "Comparison **\($c.status)** · added \($c.added) · removed \($c.removed) · expanded \($c.expanded) · ambiguous \($c.ambiguous) · exceptions applied \($c.exceptionsApplied) · expired \($c.exceptionsExpired)")
            else empty end),
           "",
           (.invocations[0].toolExecutionNotifications[:20][] | "- \(.descriptor.id) · \(.message.text)"),
@@ -173,6 +195,10 @@ runs:
         fi
         if [[ "$MCP_SUPPLY_CHAIN" == true ]] && ! jq -e '.runs[0].properties.supplyChain.snapshot.status == "FRESH"' "$report" >/dev/null; then
           echo "::error::Supply chain checks require a fresh advisory snapshot. Update the pinned scanner."
+          exit 2
+        fi
+        if [[ -n "$MCP_BASELINE" ]] && ! jq -e '.runs[0].properties.comparison.status == "COMPARED"' "$report" >/dev/null; then
+          echo "::error::Baseline comparison did not complete. Review the comparison status before proceeding."
           exit 2
         fi
 

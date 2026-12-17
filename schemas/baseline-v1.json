@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/yamongsecurity/mcp-security-audit/blob/main/schemas/baseline-v1.json",
+  "title": "MCP Security Audit private baseline v1",
+  "description": "Generate with --emit-baseline. Keep this file private. At most 30000 grant entries across all servers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["baselineVersion", "scope", "salt", "servers"],
+  "properties": {
+    "baselineVersion": { "const": 1 },
+    "scope": { "enum": ["file", "workspace"] },
+    "salt": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "servers": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "enabled", "approvals", "restricted", "tools", "forwarded", "roots", "capabilities"],
+        "properties": {
+          "target": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+          "enabled": { "type": "boolean" },
+          "approvals": { "$ref": "#/definitions/grants" },
+          "restricted": { "type": "boolean" },
+          "tools": { "$ref": "#/definitions/grants" },
+          "forwarded": { "$ref": "#/definitions/grants" },
+          "roots": { "$ref": "#/definitions/grants" },
+          "capabilities": { "$ref": "#/definitions/grants" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "grants": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    }
+  }
+}

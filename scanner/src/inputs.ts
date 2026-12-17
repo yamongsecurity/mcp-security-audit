@@ -14,7 +14,7 @@ export interface Input {
 export type ScanError = { source: string, code: string, message: string }
 export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
 
-const MAX_BYTES = 8 * 1024 * 1024
+export const MAX_BYTES = 8 * 1024 * 1024
 const MAX_WALK_DIRS = 2000
 const MAX_WALK_DEPTH = 5
 const skippedWalkDirs = new Set([
@@ -128,6 +128,11 @@ const inputMessages = {
   NOT_DIRECTORY: 'Expected a workspace directory.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
+  INVALID_BASELINE: 'Invalid baseline version, scope or server evidence. Export a new baseline for this input.',
+  INVALID_POLICY: 'Invalid policy version, rule, exception scope or expiry date.',
+  INVALID_PERMISSIONS: 'Unsupported permission declaration. Check tool lists and enablement settings.',
+  COMPARISON_LIMIT: 'Baseline comparison exceeded the server, grant or size limit.',
+  INCOMPLETE_COMPARISON: 'Comparison requires a complete configuration or a recognized empty server list.',
   INVALID_LOCKFILE: 'Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.',
   INVALID_TOML: 'Invalid or unsupported TOML.',
   INVALID_JSON: 'Invalid JSON or JSONC.',
@@ -218,9 +223,10 @@ function readText(full: string) {
   }
 }
 
-export function readLockfile(file: string, lines?: SourceLines) {
+export function readLocalJson(file: string, lines?: SourceLines, index = false) {
   const full = resolveLocalPath(file)
-  const mark = lines?.marker(full)
+  const mark = index ? lines?.marker(full) : undefined
+  if (!index) lines?.relative(full)
   const text = readText(full).replace(/^\uFEFF/, '')
   const doc: unknown = JSON.parse(text)
   if (mark) indexJson(text, doc, mark)
@@ -243,7 +249,9 @@ export function readLocal(full: string, codex: boolean, lines?: SourceLines) {
   return doc
 }
 
-export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unknown) => void, lines?: SourceLines) {
+export function discoverWorkspaceConfigs(
+  rootDir: string, onError: (error: unknown) => void, lines?: SourceLines, comparing = false,
+) {
   const fullRoot = resolveLocalPath(rootDir)
   lines?.relative(fullRoot)
   assertSafeChain(fullRoot, true)
@@ -258,7 +266,9 @@ export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unkno
         assertSafeChain(input.file)
         found.push(input)
       } catch (error) {
-        if (!['ENOENT', 'ENOTDIR', 'SYMLINK'].includes(errorCode(error))) onError(error)
+        // Skipping a linked config during comparison could look like a removal.
+        const code = errorCode(error)
+        if (code !== 'ENOENT' && code !== 'ENOTDIR' && (code !== 'SYMLINK' || comparing)) onError(error)
       }
     }
     let entries = []

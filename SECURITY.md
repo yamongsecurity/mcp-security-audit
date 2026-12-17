@@ -8,9 +8,11 @@ Include the affected commit, Node.js version, operating system, a minimal synthe
 
 ## Scope
 
-The posture scanner reads local MCP configuration files and, when explicitly supplied, an npm lockfile. It does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic or what code inside a dependency does.
+The posture scanner reads local MCP configuration files and, when explicitly supplied, an npm lockfile, a baseline or a comparison policy. It does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic or what code inside a dependency does.
 
 The optional [supply chain checks](docs/supply-chain.md) use selected version ranges bundled with the scanner. Verify the scanner's source and review the snapshot date. Its embedded digest checks data consistency. It cannot authenticate a modified executable, verify installed files or detect every vulnerable dependency.
+
+Baseline comparison is also local and static. Baselines omit raw aliases, URLs, commands, arguments, paths and permission names. The file includes a salt and SHA-256 hashes. Anyone with the file can test guesses for predictable values. Keep baselines and local change IDs private. Protect baseline and policy files from unauthorized edits. In CI, never let an untrusted pull request replace the baseline or policy used to evaluate it. Policy exceptions are scoped to one change digest and expire on a UTC date. Review them as security decisions.
 
 Repository SARIF (`--sarif --repository-root DIR`) and either GitHub reporting input expose relative filenames and line numbers. Choose only project files intended for review. The scanner does not check Git tracking or whether a file has local changes. GitHub can show the referenced source lines to repository readers even though the report omits snippets. Keep credentials out of source control.
 

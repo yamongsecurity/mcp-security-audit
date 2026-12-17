@@ -1,0 +1,187 @@
+import { digest, isDigest, type Baseline, type Current, type Permission, type State } from './baseline'
+import { inputError } from './inputs'
+import { isMap, type Finding } from './model'
+import type { Scan } from './report'
+
+const messages = {
+  NEW_SERVER: 'New server target or additional instance. Review its source and permissions.',
+  PERMISSION_EXPANSION: 'Declared access has increased. Confirm the additional permissions are required.',
+  AMBIGUOUS_SERVER: 'Cannot safely match this launch. Review duplicate targets or use an explicit entry point.',
+}
+type Rule = keyof typeof messages
+type Exemptible = Exclude<Rule, 'AMBIGUOUS_SERVER'>
+interface Change {
+  rule: Rule | 'SERVER_REMOVED'
+  location: string
+  permissions: Permission[]
+  changeId?: string
+  exception?: number
+}
+interface Exception {
+  index: number
+  rule: Exemptible
+  expires: string
+  status: 'APPLIED' | 'EXPIRED' | 'UNUSED'
+}
+export interface Policy {
+  rules: Partial<Record<Rule, 'WARN' | 'HIGH'>>
+  exceptions: Map<string, Exception>
+}
+
+export function parsePolicy(doc: unknown): Policy {
+  if (!isMap(doc) || doc.policyVersion !== 1 ||
+    Object.keys(doc).some(k => !['policyVersion', 'rules', 'exceptions'].includes(k))) inputError('INVALID_POLICY')
+  const { rules = {}, exceptions = [] } = doc
+  if (!isMap(rules) || !Array.isArray(exceptions) || exceptions.length > 1000) inputError('INVALID_POLICY')
+  const policy: Policy = { rules: {}, exceptions: new Map() }
+  for (const [key, value] of Object.entries(rules)) {
+    if (!Object.hasOwn(messages, key) || (value !== 'HIGH' && value !== 'WARN')) inputError('INVALID_POLICY')
+    policy.rules[key as Rule] = value
+  }
+  const today = new Date().toISOString().slice(0, 10)
+  exceptions.forEach((entry: unknown, i) => {
+    if (!isMap(entry) || Object.keys(entry).length !== 4) inputError('INVALID_POLICY')
+    const { rule, changeId, expires, reason } = entry
+    if ((rule !== 'NEW_SERVER' && rule !== 'PERMISSION_EXPANSION') || !isDigest(changeId) ||
+      policy.exceptions.has(changeId) || typeof reason !== 'string' || !reason.trim() ||
+      reason.length > 1024 || [...reason].length > 512 ||
+      typeof expires !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(expires) || !Number.isFinite(Date.parse(expires)) ||
+      new Date(expires).toISOString().slice(0, 10) !== expires) inputError('INVALID_POLICY')
+    policy.exceptions.set(changeId, { index: i + 1, rule, expires, status: today >= expires ? 'EXPIRED' : 'UNUSED' })
+  })
+  return policy
+}
+
+export interface Comparison {
+  status: 'COMPARED' | 'INCOMPLETE'
+  added: number
+  removed: number
+  expanded: number
+  ambiguous: number
+  exceptionsApplied: number
+  exceptionsExpired: number
+  changes: Change[]
+  exceptions: Exception[]
+}
+
+export function incomplete(): Comparison {
+  return {
+    status: 'INCOMPLETE', added: 0, removed: 0, expanded: 0, ambiguous: 0,
+    exceptionsApplied: 0, exceptionsExpired: 0, changes: [], exceptions: [],
+  }
+}
+
+function expansions(previous: State, { state, ancestors }: Current, salt: string) {
+  const changes = new Map<Permission, string>()
+  if (!previous.enabled && state.enabled) changes.set('ENABLEMENT', 'ENABLEMENT')
+  function added(kind: Permission, before: string[], after: string[]) {
+    const old = new Set(before)
+    const item = after.find(k => !old.has(k) && !ancestors.get(k)?.some(p => old.has(p)))
+    if (item) changes.set(kind, item)
+  }
+  if (!previous.approvals.includes(digest(salt, 'AUTO_APPROVE', '*')))
+    added('AUTO_APPROVE', previous.approvals, state.approvals)
+  added('FORWARDED_ENV', previous.forwarded, state.forwarded)
+  added('DIRECTORY', previous.roots, state.roots)
+  added('CAPABILITY', previous.capabilities, state.capabilities)
+
+  // A finite enabled_tools list stores only allowed tools. Without that
+  // list the same field records exclusions, so removing an entry grants access.
+  if (previous.restricted && state.restricted) added('CODEX_TOOLS', previous.tools, state.tools)
+  else if (previous.restricted) changes.set('CODEX_TOOLS', 'CODEX_TOOLS')
+  else if (!state.restricted) {
+    const denied = new Set(state.tools)
+    if (previous.tools.some(k => !denied.has(k))) changes.set('CODEX_TOOLS', 'CODEX_TOOLS')
+  } else {
+    const denied = new Set(previous.tools)
+    const allowed = state.tools.find(k => denied.has(k))
+    if (allowed) changes.set('CODEX_TOOLS', allowed)
+  }
+  return changes
+}
+
+export function compare(scan: Scan, baseline: Baseline, current: Current[], policy: Policy): Comparison {
+  const exceptions = [...policy.exceptions.values()]
+  const result: Comparison = {
+    ...incomplete(), status: 'COMPARED', exceptions,
+    exceptionsExpired: exceptions.filter(e => e.status === 'EXPIRED').length,
+  }
+  const inventory = new Map(scan.inventory?.map(item => [item.location, item]))
+  const occurrences = new Map<string, number>()
+  function report(rule: Rule, item: Current, previous?: State, grants = new Map<Permission, string>()) {
+    const { location, state, points } = item
+    const change: Change = { rule, location, permissions: [...grants.keys()] }
+    result.changes.push(change)
+    if (rule === 'AMBIGUOUS_SERVER') result.ambiguous++
+    else {
+      if (rule === 'NEW_SERVER') result.added++
+      else result.expanded++
+      // Bind each exception to one occurrence with exactly these grants.
+      const key = digest(baseline.salt, rule, previous, state)
+      const ordinal = (occurrences.get(key) ?? 0) + 1
+      occurrences.set(key, ordinal)
+      change.changeId = digest(key, ordinal)
+      const exception = policy.exceptions.get(change.changeId)
+      if (exception?.rule === rule && exception.status === 'UNUSED') {
+        change.exception = exception.index
+        exception.status = 'APPLIED'
+        result.exceptionsApplied++
+        return
+      }
+    }
+    const severity = policy.rules[rule] ?? 'WARN'
+    const point = points.get(grants.values().next().value ?? 'server') ?? points.get('server')
+    const finding: Finding = { severity, rule, location, message: messages[rule], ...(point && { point }) }
+    scan.findings.push(finding)
+    scan.counts[severity]++
+    const entry = inventory.get(location)
+    if (entry) entry.findingCount++
+  }
+
+  type Prior = { state: State, index: number }
+  type Group = { profiles: Map<string, Prior[]>, unmatched: Current[] }
+  const groups = new Map<string, Group>()
+  function group(target: string) {
+    let row = groups.get(target)
+    if (!row) {
+      row = { profiles: new Map(), unmatched: [] }
+      groups.set(target, row)
+    }
+    return row
+  }
+  baseline.servers.forEach((state, index) => {
+    if (!state.target) return
+    const { profiles } = group(state.target)
+    const key = digest(state)
+    if (!profiles.has(key)) profiles.set(key, [])
+    profiles.get(key)!.push({ state, index })
+  })
+  for (const item of current) {
+    if (!item.state.target) {
+      report('AMBIGUOUS_SERVER', item)
+      continue
+    }
+    const { profiles, unmatched } = group(item.state.target)
+    if (!profiles.get(digest(item.state))?.pop()) unmatched.push(item)
+  }
+  // Cancel identical profiles as a multiset before comparing the remainder.
+  // Never pair by alias, ordinal or a best guess at which grants look similar.
+  for (const { profiles, unmatched } of groups.values()) {
+    const prior = [...profiles.values()].flat()
+    if (!prior.length) {
+      for (const item of unmatched) report('NEW_SERVER', item)
+    } else if (!unmatched.length) {
+      for (const { index } of prior) {
+        result.removed++
+        result.changes.push({ rule: 'SERVER_REMOVED', location: 'Baseline #' + (index + 1), permissions: [] })
+      }
+    } else if (prior.length === 1 && unmatched.length === 1) {
+      const before = prior[0].state
+      const grants = expansions(before, unmatched[0], baseline.salt)
+      if (grants.size) report('PERMISSION_EXPANSION', unmatched[0], before, grants)
+    } else {
+      for (const item of unmatched) report('AMBIGUOUS_SERVER', item)
+    }
+  }
+  return result
+}

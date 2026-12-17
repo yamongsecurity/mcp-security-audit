@@ -4,7 +4,12 @@
 // scanner/src/cli.ts
 import fs2 from "node:fs";
 import os from "node:os";
+import path6 from "node:path";
 import { pathToFileURL } from "node:url";
+
+// scanner/src/baseline.ts
+import { createHash, randomBytes } from "node:crypto";
+import path5 from "node:path";
 
 // scanner/src/inputs.ts
 import fs from "node:fs";
@@ -1052,6 +1057,11 @@ var inputMessages = {
   NOT_DIRECTORY: "Expected a workspace directory.",
   TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
   CHANGED: "File size changed during the scan. Retry after saving.",
+  INVALID_BASELINE: "Invalid baseline version, scope or server evidence. Export a new baseline for this input.",
+  INVALID_POLICY: "Invalid policy version, rule, exception scope or expiry date.",
+  INVALID_PERMISSIONS: "Unsupported permission declaration. Check tool lists and enablement settings.",
+  COMPARISON_LIMIT: "Baseline comparison exceeded the server, grant or size limit.",
+  INCOMPLETE_COMPARISON: "Comparison requires a complete configuration or a recognized empty server list.",
   INVALID_LOCKFILE: "Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.",
   INVALID_TOML: "Invalid or unsupported TOML.",
   INVALID_JSON: "Invalid JSON or JSONC.",
@@ -1133,9 +1143,10 @@ function readText(full) {
     fs.closeSync(fd);
   }
 }
-function readLockfile(file, lines) {
+function readLocalJson(file, lines, index = false) {
   const full = resolveLocalPath(file);
-  const mark = lines?.marker(full);
+  const mark = index ? lines?.marker(full) : void 0;
+  if (!index) lines?.relative(full);
   const text = readText(full).replace(/^\uFEFF/, "");
   const doc = JSON.parse(text);
   if (mark) indexJson(text, doc, mark);
@@ -1155,7 +1166,7 @@ function readLocal(full, codex, lines) {
   if (mark) indexToml(toml, doc, mark);
   return doc;
 }
-function discoverWorkspaceConfigs(rootDir, onError, lines) {
+function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
   const fullRoot = resolveLocalPath(rootDir);
   lines?.relative(fullRoot);
   assertSafeChain(fullRoot, true);
@@ -1169,7 +1180,8 @@ function discoverWorkspaceConfigs(rootDir, onError, lines) {
         assertSafeChain(input.file);
         found.push(input);
       } catch (error) {
-        if (!["ENOENT", "ENOTDIR", "SYMLINK"].includes(errorCode(error))) onError(error);
+        const code = errorCode(error);
+        if (code !== "ENOENT" && code !== "ENOTDIR" && (code !== "SYMLINK" || comparing)) onError(error);
       }
     }
     let entries = [];
@@ -1909,6 +1921,13 @@ function splitScopePaths(value) {
   return paths.filter(Boolean);
 }
 var destructiveToolName = /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i;
+function containerAccess(key, value) {
+  if (key === "--privileged" && /^(?:true|1|t)?$/i.test(value)) return "privileged";
+  if (key === "--pid" && value.toLowerCase() === "host") return "host-pid";
+  if (key === "--cap-add" && /^(?:all|(?:cap_)?sys_admin)$/i.test(value)) return "admin";
+  if ((key === "--net" || key === "--network") && value.toLowerCase() === "host") return "host-network";
+  return null;
+}
 function inspectShellAndContainer(command, args, launchInfo, context, home, add) {
   const { runner, scriptIndex, shellCommand, inlineIndex } = launchInfo;
   if (isTempOrDownloadsPath(command, home)) {
@@ -1970,14 +1989,15 @@ function inspectShellAndContainer(command, args, launchInfo, context, home, add)
     }
   }
   for (const { index, key, value, valueIndex } of launchInfo.containerOptions ?? []) {
-    if (key === "--privileged" && /^(?:true|1|t)?$/i.test(value) || key === "--pid" && value.toLowerCase() === "host" || key === "--cap-add" && /^(?:all|(?:cap_)?sys_admin)$/i.test(value)) {
+    const access = containerAccess(key, value);
+    if (access && access !== "host-network") {
       add(
         "HIGH",
         "DOCKER_PRIVILEGED",
         ".args[" + index + "]",
         "A privileged container option weakens isolation. Remove host privileges and grant only required capabilities."
       );
-    } else if ((key === "--net" || key === "--network") && value.toLowerCase() === "host") {
+    } else if (access === "host-network") {
       add(
         "WARN",
         "DOCKER_HOST_NET",
@@ -2082,7 +2102,8 @@ function checkServer(server, location, inherited, home, findings, options, locat
       break;
     }
   }
-  if (name === "mcp-server-git" && !optionValue(toolArgs, "--repository") && !optionValue(toolArgs, "-r"))
+  const unrestrictedGit = name === "mcp-server-git" && !optionValue(toolArgs, "--repository") && !optionValue(toolArgs, "-r");
+  if (unrestrictedGit)
     add("HIGH", "GIT_SCOPE", ".args", "Set --repository to the intended checkout.");
   if (name === "@playwright/mcp") {
     add(
@@ -2113,8 +2134,18 @@ function checkServer(server, location, inherited, home, findings, options, locat
       tlsKey
     );
   }
-  const unrestricted = launchInfo.denoAllIndex ?? args.findIndex((a) => ["--dangerously-skip-permissions", "--no-sandbox", "--unsafe"].includes(a.toLowerCase()));
-  const broad = launchInfo.denoWriteIndex ?? args.findIndex((a) => a.toLowerCase() === "--allow-private-ips" || runner !== "deno" && a.toLowerCase() === "--allow-write");
+  let unrestricted = launchInfo.denoAllIndex ?? -1;
+  let broad = launchInfo.denoWriteIndex ?? -1;
+  const capabilities = [];
+  args.forEach((arg, i) => {
+    const flag = arg.toLowerCase();
+    if (i === launchInfo.denoAllIndex || ["--dangerously-skip-permissions", "--no-sandbox", "--unsafe"].includes(flag)) {
+      if (unrestricted < 0) unrestricted = i;
+    } else if (i === launchInfo.denoWriteIndex || flag === "--allow-private-ips" || runner !== "deno" && flag === "--allow-write") {
+      if (broad < 0) broad = i;
+    } else return;
+    if (options.observe) capabilities.push(i);
+  });
   if (unrestricted !== -1 || broad !== -1) {
     add(
       unrestricted !== -1 ? "HIGH" : "WARN",
@@ -2126,9 +2157,9 @@ function checkServer(server, location, inherited, home, findings, options, locat
   for (const field of ["autoApprove", "alwaysAllow"]) {
     const list = server[field];
     if (!Array.isArray(list)) continue;
-    const names = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
-    if (!names.length) continue;
-    const risky = names.find((name2) => {
+    const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
+    if (!names2.length) continue;
+    const risky = names2.find((name2) => {
       const words = name2.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
       return words === "*" || destructiveToolName.test(words);
     });
@@ -2138,7 +2169,7 @@ function checkServer(server, location, inherited, home, findings, options, locat
       "." + field,
       risky ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.",
       void 0,
-      list.indexOf(risky ?? names[0])
+      list.indexOf(risky ?? names2[0])
     );
   }
   const proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
@@ -2182,11 +2213,347 @@ function checkServer(server, location, inherited, home, findings, options, locat
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
   checkEnvironment(configured, env, args, command, add);
-  return launchInfo;
+  return { launch: launchInfo, context, capabilities, unrestrictedGit };
+}
+
+// scanner/src/baseline.ts
+var maxServers = 1e4;
+var maxGrants = 3e4;
+var sorted = (items) => [...new Set(items)].sort();
+var digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+var isDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+function newBaseline(scope) {
+  return { baselineVersion: 1, scope, salt: randomBytes(16).toString("hex"), servers: [] };
+}
+function parseBaseline(doc, scope) {
+  if (!isMap(doc) || Object.keys(doc).length !== 4 || doc.baselineVersion !== 1 || doc.scope !== scope || typeof doc.salt !== "string" || !/^[a-f0-9]{32}$/.test(doc.salt) || !Array.isArray(doc.servers))
+    inputError("INVALID_BASELINE");
+  if (doc.servers.length > maxServers) inputError("COMPARISON_LIMIT");
+  let grants = 0;
+  function list(values) {
+    if (!Array.isArray(values) || !values.every(isDigest) || new Set(values).size !== values.length)
+      inputError("INVALID_BASELINE");
+    grants += values.length;
+    if (grants > maxGrants) inputError("COMPARISON_LIMIT");
+    return values.sort();
+  }
+  const servers = doc.servers.map((s) => {
+    if (!isMap(s) || Object.keys(s).length !== 8 || !(s.target === null || isDigest(s.target)) || typeof s.enabled !== "boolean" || typeof s.restricted !== "boolean") inputError("INVALID_BASELINE");
+    return {
+      target: s.target,
+      enabled: s.enabled,
+      approvals: list(s.approvals),
+      restricted: s.restricted,
+      tools: list(s.tools),
+      forwarded: list(s.forwarded),
+      roots: list(s.roots),
+      capabilities: list(s.capabilities)
+    };
+  });
+  return { baselineVersion: 1, scope, salt: doc.salt, servers };
+}
+function serialize(baseline, current) {
+  const text = JSON.stringify({ ...baseline, servers: current.map((c) => c.state) });
+  if (Buffer.byteLength(text) + 1 > MAX_BYTES) inputError("COMPARISON_LIMIT");
+  return text;
+}
+function endpoint(value) {
+  try {
+    const { protocol, host, pathname } = new URL(value);
+    if (host && (protocol === "http:" || protocol === "https:")) return [protocol, host, pathname];
+  } catch {
+  }
+  return null;
+}
+function identity({ server, launch: launch2, context }) {
+  const urls = [server.url, server.serverUrl, server.httpUrl].filter((v) => Boolean(v?.trim()));
+  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0]) : null;
+  const { runner, packages, scriptIndex, targetIndex, name } = launch2;
+  if (context.unresolved !== void 0 || launch2.inlineIndex !== void 0 || launch2.shellCommand !== void 0 || runner === "cmd") return null;
+  const args = server.args ?? [];
+  const base = ["local", context.command, runner];
+  if (launch2.containerOptions) {
+    const image = args[targetIndex]?.split("@")[0].replace(/:[^/]*$/, "");
+    return image ? [...base, "image", image] : null;
+  }
+  if (runner === "docker" || runner === "podman") return null;
+  const bridge = name === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
+  if (bridge === null) return null;
+  if (packages?.length) {
+    const requests = sorted(packages.map((p) => p.ecosystem + ":" + p.name));
+    const binary = targetIndex !== launch2.offset - 1 ? args[launch2.offset - 1] : void 0;
+    return [...base, "package", requests, binary, bridge];
+  }
+  if (scriptIndex !== void 0) {
+    const script = args[scriptIndex];
+    if (!script) return null;
+    if (/^https?:\/\//i.test(script)) {
+      const url = endpoint(script);
+      return url && [...base, "remote script", url];
+    }
+    return [...base, "script", script];
+  }
+  if (packages) return null;
+  return [...base, "command", name, bridge];
+}
+function names(value) {
+  if (value === void 0) return [];
+  if (!Array.isArray(value) || !value.every((v) => typeof v === "string" && v.trim()))
+    inputError("INVALID_PERMISSIONS");
+  return value;
+}
+var Capture = class {
+  constructor(baseline) {
+    this.baseline = baseline;
+  }
+  baseline;
+  current = [];
+  grants = 0;
+  ancestors = 0;
+  record(entry, relative) {
+    if (this.current.length >= maxServers || (entry.project?.length ?? 0) > 4096) inputError("COMPARISON_LIMIT");
+    const { server, origin, raw, launch: launch2, context, locate, location } = entry;
+    const { salt } = this.baseline;
+    const points = /* @__PURE__ */ new Map();
+    const ancestors = /* @__PURE__ */ new Map();
+    function mark(key, point) {
+      if (point) points.set(key, point);
+      else if (locate) inputError("UNKNOWN_LOCATION");
+    }
+    const grant = (kind, value, point) => {
+      if (++this.grants > maxGrants) inputError("COMPARISON_LIMIT");
+      const id = digest(salt, kind, value);
+      mark(id, point);
+      return id;
+    };
+    const target = identity(entry);
+    const enabled = declaredEnabled(server);
+    if (enabled === null && (server.enabled !== void 0 || server.disabled !== void 0))
+      inputError("INVALID_PERMISSIONS");
+    const endpointField = server.command ? ".command" : server.url ? ".url" : server.httpUrl ? ".httpUrl" : ".serverUrl";
+    mark("server", locate?.(endpointField));
+    mark("ENABLEMENT", locate?.(server.disabled === void 0 ? ".enabled" : ".disabled"));
+    const approvals = ["autoApprove", "alwaysAllow"].flatMap((field) => names(server[field]).map((name, i) => grant("AUTO_APPROVE", name, locate?.("." + field, i))));
+    const codex = origin.client === "Codex";
+    const restricted = codex && raw.enabled_tools !== void 0;
+    const tools = (field) => names(raw[field]).map((v, i) => grant("CODEX_TOOLS", v, locate?.("." + field, i)));
+    const denied = new Set(codex ? tools("disabled_tools") : []);
+    const allowed = restricted ? tools("enabled_tools").filter((id) => !denied.has(id)) : [];
+    mark("CODEX_TOOLS", locate?.(".disabled_tools"));
+    const forwarded = [];
+    if (codex && Array.isArray(raw.env_vars)) {
+      raw.env_vars.forEach((value, i) => {
+        const variable = typeof value === "string" ? ["local", value] : [value.source, value.name];
+        forwarded.push(grant("FORWARDED_ENV", variable, locate?.(".env_vars", i)));
+      });
+    }
+    const roots = [];
+    const directory = (value, point, mode = "scope") => {
+      if (!value) return;
+      if (value.length > 4096) inputError("COMPARISON_LIMIT");
+      const drive = /^[a-z]:(?=[\\/])/i.test(value) ? value.slice(0, 2).toUpperCase() : "";
+      const root = drive + normalizePosixPath(value.slice(drive.length)) || "/";
+      const key = grant("DIRECTORY", [mode, root], point);
+      roots.push(key);
+      const parents = [];
+      for (let p = root; p !== ".." && path5.posix.dirname(p) !== p; ) {
+        if (p === drive || !p.includes("/") && /^[~$%]/.test(p)) break;
+        if (parents.length >= 64 || ++this.ancestors > 1e5) inputError("COMPARISON_LIMIT");
+        p = path5.posix.dirname(p);
+        parents.push(digest(salt, "DIRECTORY", [mode, p]));
+      }
+      ancestors.set(key, parents);
+    };
+    if (launch2.name === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
+      server.args?.forEach((arg, i) => {
+        if (i >= launch2.offset && (!arg.startsWith("-") || arg.startsWith("--dir=")))
+          directory(arg.replace(/^--dir=/, ""), locate?.(".args", i));
+      });
+    }
+    for (const [key, value] of Object.entries(context.env)) {
+      if (!scopeEnvKey.test(key)) continue;
+      const index = context.positions.get(key);
+      const point = index === void 0 ? locate?.(".env", key) : locate?.(".args", index);
+      for (const root of splitScopePaths(value)) directory(root, point);
+    }
+    const capabilities = [];
+    for (const { key, value, valueIndex } of launch2.containerOptions ?? []) {
+      const point = locate?.(".args", valueIndex);
+      const access = containerAccess(key, value);
+      if (key === "--cap-add") capabilities.push(grant("CAPABILITY", ["cap", value.toUpperCase().replace(/^CAP_/, "")], point));
+      else if (access) capabilities.push(grant("CAPABILITY", access, point));
+      if (["-v", "--volume", "--mount"].includes(key)) {
+        const source = mountSource(key, value);
+        directory(source, point, "mount-read");
+        const readonly = key === "--mount" ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value) : /(?:^|,)ro(?:,|$)/.test(value.split(":").at(-1));
+        if (!readonly) directory(source, point, "mount-write");
+      }
+    }
+    if (entry.unrestrictedGit) capabilities.push(grant("CAPABILITY", "unrestricted-git", locate?.(".args")));
+    for (const i of entry.capabilities) {
+      const flag = i === launch2.denoAllIndex ? "--allow-all" : server.args[i].toLowerCase();
+      capabilities.push(grant("CAPABILITY", flag, locate?.(".args", i)));
+    }
+    const state = {
+      target: target && digest(salt, "target", relative, origin.client, origin.scope, entry.container, entry.project, target),
+      enabled: enabled !== false,
+      approvals: sorted(approvals),
+      restricted,
+      tools: restricted ? sorted(allowed) : sorted([...denied]),
+      forwarded: sorted(forwarded),
+      roots: sorted(roots),
+      capabilities: sorted(capabilities)
+    };
+    this.current.push({ state, location, ancestors, points });
+  }
+};
+
+// scanner/src/comparison.ts
+var messages = {
+  NEW_SERVER: "New server target or additional instance. Review its source and permissions.",
+  PERMISSION_EXPANSION: "Declared access has increased. Confirm the additional permissions are required.",
+  AMBIGUOUS_SERVER: "Cannot safely match this launch. Review duplicate targets or use an explicit entry point."
+};
+function parsePolicy(doc) {
+  if (!isMap(doc) || doc.policyVersion !== 1 || Object.keys(doc).some((k) => !["policyVersion", "rules", "exceptions"].includes(k))) inputError("INVALID_POLICY");
+  const { rules = {}, exceptions = [] } = doc;
+  if (!isMap(rules) || !Array.isArray(exceptions) || exceptions.length > 1e3) inputError("INVALID_POLICY");
+  const policy = { rules: {}, exceptions: /* @__PURE__ */ new Map() };
+  for (const [key, value] of Object.entries(rules)) {
+    if (!Object.hasOwn(messages, key) || value !== "HIGH" && value !== "WARN") inputError("INVALID_POLICY");
+    policy.rules[key] = value;
+  }
+  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  exceptions.forEach((entry, i) => {
+    if (!isMap(entry) || Object.keys(entry).length !== 4) inputError("INVALID_POLICY");
+    const { rule, changeId, expires, reason } = entry;
+    if (rule !== "NEW_SERVER" && rule !== "PERMISSION_EXPANSION" || !isDigest(changeId) || policy.exceptions.has(changeId) || typeof reason !== "string" || !reason.trim() || reason.length > 1024 || [...reason].length > 512 || typeof expires !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expires) || !Number.isFinite(Date.parse(expires)) || new Date(expires).toISOString().slice(0, 10) !== expires) inputError("INVALID_POLICY");
+    policy.exceptions.set(changeId, { index: i + 1, rule, expires, status: today >= expires ? "EXPIRED" : "UNUSED" });
+  });
+  return policy;
+}
+function incomplete() {
+  return {
+    status: "INCOMPLETE",
+    added: 0,
+    removed: 0,
+    expanded: 0,
+    ambiguous: 0,
+    exceptionsApplied: 0,
+    exceptionsExpired: 0,
+    changes: [],
+    exceptions: []
+  };
+}
+function expansions(previous, { state, ancestors }, salt) {
+  const changes = /* @__PURE__ */ new Map();
+  if (!previous.enabled && state.enabled) changes.set("ENABLEMENT", "ENABLEMENT");
+  function added(kind, before, after) {
+    const old = new Set(before);
+    const item = after.find((k) => !old.has(k) && !ancestors.get(k)?.some((p) => old.has(p)));
+    if (item) changes.set(kind, item);
+  }
+  if (!previous.approvals.includes(digest(salt, "AUTO_APPROVE", "*")))
+    added("AUTO_APPROVE", previous.approvals, state.approvals);
+  added("FORWARDED_ENV", previous.forwarded, state.forwarded);
+  added("DIRECTORY", previous.roots, state.roots);
+  added("CAPABILITY", previous.capabilities, state.capabilities);
+  if (previous.restricted && state.restricted) added("CODEX_TOOLS", previous.tools, state.tools);
+  else if (previous.restricted) changes.set("CODEX_TOOLS", "CODEX_TOOLS");
+  else if (!state.restricted) {
+    const denied = new Set(state.tools);
+    if (previous.tools.some((k) => !denied.has(k))) changes.set("CODEX_TOOLS", "CODEX_TOOLS");
+  } else {
+    const denied = new Set(previous.tools);
+    const allowed = state.tools.find((k) => denied.has(k));
+    if (allowed) changes.set("CODEX_TOOLS", allowed);
+  }
+  return changes;
+}
+function compare(scan, baseline, current, policy) {
+  const exceptions = [...policy.exceptions.values()];
+  const result = {
+    ...incomplete(),
+    status: "COMPARED",
+    exceptions,
+    exceptionsExpired: exceptions.filter((e) => e.status === "EXPIRED").length
+  };
+  const inventory = new Map(scan.inventory?.map((item) => [item.location, item]));
+  const occurrences = /* @__PURE__ */ new Map();
+  function report(rule, item, previous, grants = /* @__PURE__ */ new Map()) {
+    const { location, state, points } = item;
+    const change = { rule, location, permissions: [...grants.keys()] };
+    result.changes.push(change);
+    if (rule === "AMBIGUOUS_SERVER") result.ambiguous++;
+    else {
+      if (rule === "NEW_SERVER") result.added++;
+      else result.expanded++;
+      const key = digest(baseline.salt, rule, previous, state);
+      const ordinal = (occurrences.get(key) ?? 0) + 1;
+      occurrences.set(key, ordinal);
+      change.changeId = digest(key, ordinal);
+      const exception = policy.exceptions.get(change.changeId);
+      if (exception?.rule === rule && exception.status === "UNUSED") {
+        change.exception = exception.index;
+        exception.status = "APPLIED";
+        result.exceptionsApplied++;
+        return;
+      }
+    }
+    const severity = policy.rules[rule] ?? "WARN";
+    const point = points.get(grants.values().next().value ?? "server") ?? points.get("server");
+    const finding = { severity, rule, location, message: messages[rule], ...point && { point } };
+    scan.findings.push(finding);
+    scan.counts[severity]++;
+    const entry = inventory.get(location);
+    if (entry) entry.findingCount++;
+  }
+  const groups = /* @__PURE__ */ new Map();
+  function group(target) {
+    let row = groups.get(target);
+    if (!row) {
+      row = { profiles: /* @__PURE__ */ new Map(), unmatched: [] };
+      groups.set(target, row);
+    }
+    return row;
+  }
+  baseline.servers.forEach((state, index) => {
+    if (!state.target) return;
+    const { profiles } = group(state.target);
+    const key = digest(state);
+    if (!profiles.has(key)) profiles.set(key, []);
+    profiles.get(key).push({ state, index });
+  });
+  for (const item of current) {
+    if (!item.state.target) {
+      report("AMBIGUOUS_SERVER", item);
+      continue;
+    }
+    const { profiles, unmatched } = group(item.state.target);
+    if (!profiles.get(digest(item.state))?.pop()) unmatched.push(item);
+  }
+  for (const { profiles, unmatched } of groups.values()) {
+    const prior = [...profiles.values()].flat();
+    if (!prior.length) {
+      for (const item of unmatched) report("NEW_SERVER", item);
+    } else if (!unmatched.length) {
+      for (const { index } of prior) {
+        result.removed++;
+        result.changes.push({ rule: "SERVER_REMOVED", location: "Baseline #" + (index + 1), permissions: [] });
+      }
+    } else if (prior.length === 1 && unmatched.length === 1) {
+      const before = prior[0].state;
+      const grants = expansions(before, unmatched[0], baseline.salt);
+      if (grants.size) report("PERMISSION_EXPANSION", unmatched[0], before, grants);
+    } else {
+      for (const item of unmatched) report("AMBIGUOUS_SERVER", item);
+    }
+  }
+  return result;
 }
 
 // scanner/src/supply-chain.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 
 // scanner/src/advisories.json
 var advisories_default = {
@@ -2209,7 +2576,7 @@ var advisories_default = {
 // scanner/src/supply-chain.ts
 var pin = "f67a005e46221e0ba15a811cbb4d2f75460567d18fd1033921d5f054217b9626";
 function advisorySnapshot(now = /* @__PURE__ */ new Date()) {
-  const sha256 = createHash("sha256").update(JSON.stringify(advisories_default)).digest("hex");
+  const sha256 = createHash2("sha256").update(JSON.stringify(advisories_default)).digest("hex");
   const today = now.toISOString().slice(0, 10);
   if (sha256 !== pin || today < advisories_default.asOf) {
     return { status: "INVALID", asOf: null, expires: null, revision: null, source: null, sha256: null };
@@ -2219,7 +2586,7 @@ function advisorySnapshot(now = /* @__PURE__ */ new Date()) {
   return { source, revision, asOf, expires, sha256, status };
 }
 function lockPackages(file, lines) {
-  const doc = readLockfile(file, lines);
+  const doc = readLocalJson(file, lines, true);
   if (!isMap(doc) || doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3 || !isMap(doc.packages))
     inputError("INVALID_LOCKFILE");
   return doc.packages;
@@ -2228,13 +2595,13 @@ function numericVersion(raw) {
   if (typeof raw !== "string" || !/^v?(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(raw)) return null;
   return raw.replace(/^v/, "");
 }
-function compare(a, b) {
+function compare2(a, b) {
   const [x, y, z] = a.split(".").map(Number);
   const [u, v, w] = b.split(".").map(Number);
   return x - u || y - v || z - w;
 }
 function affected(version, advisory) {
-  return advisory.ranges.some((range) => (range.introduced === "0" || compare(version, range.introduced) >= 0) && (range.fixed ? compare(version, range.fixed) < 0 : range.last_affected && compare(version, range.last_affected) <= 0));
+  return advisory.ranges.some((range) => (range.introduced === "0" || compare2(version, range.introduced) >= 0) && (range.fixed ? compare2(version, range.fixed) < 0 : range.last_affected && compare2(version, range.last_affected) <= 0));
 }
 function lockedEvidence(lock, name) {
   const absent = (status) => ({ status, version: null, integrity: null });
@@ -2376,7 +2743,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
   const codex = origin.client === "Codex";
-  const scanList = (list, prefix, scope = origin.scope) => {
+  const scanList = (list, prefix, scope = origin.scope, project, container = prefix) => {
     matchedContainer = true;
     if (!isMap(list) && !(Array.isArray(list) && prefix === "experimental.modelContextProtocolServers")) {
       invalid++;
@@ -2392,7 +2759,20 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       servers++;
       const before = findings.length;
       const locate = options.lines && serverLocator(options.lines, list, key, entry, codex);
-      const launch2 = checkServer(server, location, host, home, findings, options, locate);
+      const evidence = checkServer(server, location, host, home, findings, options, locate);
+      const { launch: launch2 } = evidence;
+      if (options.observe && isMap(entry)) {
+        options.observe({
+          server,
+          ...evidence,
+          raw: entry,
+          location,
+          locate,
+          project,
+          origin: { ...origin, scope },
+          container: project === void 0 ? container : "projects.mcpServers"
+        });
+      }
       if (entries && options.supplyChain)
         checkSupplyChain(launch2, location, options.supplyChain, findings, entries, locate);
       if (locate) {
@@ -2414,15 +2794,15 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
     const nested = isMap(mcp) && Object.hasOwn(mcp, "servers");
     if (nested) scanList(mcp.servers, "mcp.servers");
     if (Object.hasOwn(doc, "mcp.servers")) {
-      scanList(doc["mcp.servers"], nested ? '["mcp.servers"]' : "mcp.servers");
+      scanList(doc["mcp.servers"], nested ? '["mcp.servers"]' : "mcp.servers", origin.scope, void 0, '["mcp.servers"]');
     }
     if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, "modelContextProtocolServers")) {
       scanList(doc.experimental.modelContextProtocolServers, "experimental.modelContextProtocolServers");
     }
     if (isMap(doc.projects))
-      Object.values(doc.projects).forEach((project, i) => {
+      Object.entries(doc.projects).forEach(([key, project], i) => {
         if (isMap(project) && Object.hasOwn(project, "mcpServers"))
-          scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project");
+          scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project", key);
       });
   }
   return { findings, servers, invalid, matchedContainer, ...inventory && { inventory }, ...entries && { entries } };
@@ -2477,6 +2857,21 @@ function render(report) {
       "enabled=" + (enabled ?? "unknown"),
       "findings=" + findingCount
     ].filter(Boolean).join(" | "));
+  }
+  if (report.comparison) {
+    const c = report.comparison;
+    output2.push("[COMPARISON] " + c.status + " | added=" + c.added + " removed=" + c.removed + " expanded=" + c.expanded + " ambiguous=" + c.ambiguous);
+    for (const { location, rule, permissions, changeId, exception } of c.changes) {
+      output2.push([
+        "[CHANGE] " + rule,
+        location,
+        permissions.join(", "),
+        changeId && "changeId=" + changeId,
+        exception && "exception #" + exception
+      ].filter(Boolean).join(" | "));
+    }
+    for (const { index, status, rule, expires } of c.exceptions)
+      output2.push("[EXCEPTION] #" + index + " " + status + " | " + rule + " | expires " + expires + " UTC");
   }
   if (report.supplyChain) {
     const { snapshot, entries } = report.supplyChain;
@@ -2553,6 +2948,7 @@ function descriptor(finding) {
 }
 function sarif(report) {
   const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report;
+  const { changes, exceptions, ...comparison } = report.comparison ?? {};
   const byId = new Map(findings.map((f) => [ruleId(f), f]));
   const ids = [...byId.keys()].sort();
   const indexes = new Map(ids.map((id, i) => [id, i]));
@@ -2584,13 +2980,21 @@ function sarif(report) {
         executionSuccessful: code !== 2,
         toolExecutionNotifications: notifications(report)
       }],
-      properties: { schemaVersion, files, servers, counts, coverage, ...supplyChain && { supplyChain } }
+      properties: {
+        schemaVersion,
+        files,
+        servers,
+        counts,
+        coverage,
+        ...supplyChain && { supplyChain },
+        ...report.comparison && { comparison }
+      }
     }]
   };
 }
 
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
 var help = [
   usage,
   "",
@@ -2600,6 +3004,9 @@ var help = [
   "  --workspace DIR   Search for project configs up to five levels deep.",
   "  --require-proxy   Warn about missing proxy settings on selected launchers.",
   "  --inventory       List all recognized servers, including those without findings.",
+  "  --emit-baseline   Print a private baseline for one --path or --workspace to stdout.",
+  "  --baseline FILE   Compare one --path or --workspace with a saved baseline.",
+  "  --policy FILE     Apply comparison severities and expiring exceptions. Requires --baseline.",
   "  --supply-chain    Check selected npm and PyPI versions against bundled advisories.",
   "  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.",
   "  --json            Print a versioned JSON report with redacted values.",
@@ -2618,6 +3025,9 @@ function main(argv) {
   const requireProxy = argv.includes("--require-proxy");
   const inventory = argv.includes("--inventory");
   const supplyChain = argv.includes("--supply-chain");
+  const emit = argv.includes("--emit-baseline");
+  let baseline;
+  let policyFile;
   let lockfile;
   let root;
   const asSarif = argv.includes("--sarif");
@@ -2625,7 +3035,15 @@ function main(argv) {
   const custom = [];
   const workspaces = [];
   for (let i = 0; i < argv.length; i++) {
-    if (["--json", "--sarif", "--require-proxy", "--inventory", "--supply-chain"].includes(argv[i])) continue;
+    if (["--json", "--sarif", "--require-proxy", "--inventory", "--supply-chain", "--emit-baseline"].includes(argv[i])) continue;
+    if (argv[i] === "--baseline" && !baseline && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      baseline = argv[++i];
+      continue;
+    }
+    if (argv[i] === "--policy" && !policyFile && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      policyFile = argv[++i];
+      continue;
+    }
     if (argv[i] === "--repository-root" && !root && argv[i + 1] && !argv[i + 1].startsWith("--")) {
       root = argv[++i];
       continue;
@@ -2649,6 +3067,9 @@ function main(argv) {
     return usageError(json);
   }
   const automatic = !custom.length && !workspaces.length;
+  if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json);
+  if (emit && (baseline || json || asSarif || inventory || supplyChain || requireProxy)) return usageError(json);
+  if (policyFile && !baseline) return usageError(json);
   if (root && (!asSarif || automatic)) return usageError(json);
   if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json);
   const scan = {
@@ -2660,6 +3081,7 @@ function main(argv) {
     coverage: { empty: [], unsupported: [], limits: [] }
   };
   if (inventory) scan.inventory = [];
+  if (baseline) scan.comparison = incomplete();
   let lines;
   if (root) {
     try {
@@ -2667,6 +3089,24 @@ function main(argv) {
     } catch (error) {
       scan.errors.push(reportError("Repository", error));
       return output(scan, json, asSarif);
+    }
+  }
+  let capture;
+  let policy = { rules: {}, exceptions: /* @__PURE__ */ new Map() };
+  const scope = custom.length ? "file" : "workspace";
+  if (emit) capture = new Capture(newBaseline(scope));
+  if (baseline) {
+    try {
+      capture = new Capture(parseBaseline(readLocalJson(baseline, lines), scope));
+    } catch (error) {
+      scan.errors.push(reportError("Baseline", error));
+    }
+    if (policyFile) {
+      try {
+        policy = parsePolicy(readLocalJson(policyFile, lines));
+      } catch (error) {
+        scan.errors.push(reportError("Policy", error));
+      }
     }
   }
   let supply;
@@ -2696,7 +3136,7 @@ function main(argv) {
       const source = "Workspace #" + (w + 1);
       const onError = (error) => scan.errors.push(reportError(source, error));
       try {
-        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines);
+        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines, Boolean(capture));
         found.forEach((input, i) => paths.push({ ...input, source: source + " file #" + (i + 1) }));
         for (const code of limits) scan.coverage.limits.push({ source, code });
       } catch (error) {
@@ -2713,12 +3153,21 @@ function main(argv) {
       if (seen.has(full)) continue;
       seen.add(full);
       const doc = readLocal(full, origin.client === "Codex", lines);
+      const relative = capture && workspaces.length ? path6.relative(resolveLocalPath(workspaces[0]), full).split(path6.sep).join("/") : "";
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy,
         inventory,
         origin,
         supplyChain: supply,
-        lines
+        lines,
+        observe: capture && ((entry) => {
+          try {
+            capture?.record(entry, relative);
+          } catch (error) {
+            scan.errors.push(reportError(source, error));
+            capture = void 0;
+          }
+        })
       });
       if (shared && !result.matchedContainer) {
         continue;
@@ -2738,6 +3187,30 @@ function main(argv) {
     } catch (e) {
       if (automatic && ["ENOENT", "ENOTDIR"].includes(errorCode(e))) continue;
       scan.errors.push(reportError(source, e, shared));
+    }
+  }
+  if (emit || baseline) {
+    try {
+      const status = finish(scan).coverage.status;
+      if (!scan.errors.length) {
+        if (!capture || status !== "COMPLETE" && status !== "NO_SERVERS") inputError("INCOMPLETE_COMPARISON");
+        if (emit) {
+          console.log(serialize(capture.baseline, capture.current));
+          if (scan.counts.HIGH) {
+            console.error("Baseline includes servers with HIGH findings. Review the configuration before trusting it.");
+            process.exitCode = 1;
+          }
+          return;
+        }
+        scan.comparison = compare(scan, capture.baseline, capture.current, policy);
+      }
+    } catch (error) {
+      scan.errors.push(reportError("Comparison", error));
+    }
+    if (emit) {
+      for (const e of scan.errors) console.error(e.source + " | " + e.message);
+      process.exitCode = 2;
+      return;
     }
   }
   output(scan, json, asSarif);

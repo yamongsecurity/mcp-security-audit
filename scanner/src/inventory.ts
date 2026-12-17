@@ -21,7 +21,7 @@ function transportOf(server: Server, client: string | null): InventoryEntry['tra
   return 'remote'
 }
 
-function declaredEnabled({ enabled, disabled }: Server) {
+export function declaredEnabled({ enabled, disabled }: Server) {
   if (disabled === undefined) return typeof enabled === 'boolean' ? enabled : null
   if (typeof disabled !== 'boolean' || (enabled !== undefined && enabled !== !disabled)) return null
   return !disabled

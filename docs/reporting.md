@@ -1,6 +1,6 @@
 # Reports and GitHub Actions
 
-[JSON v1](#json-v1) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
+[JSON v1](#json-v1) · [Baseline comparison](#baseline-comparison) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
 
 Run commands from the repository root. Each format uses the same inspection and exit codes. Reports go to standard output. The examples below use shell redirection to save them.
 
@@ -26,20 +26,36 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 
 A usage error also exits 2. It prints usage on standard error and leaves standard output empty. A missing or invalid report must fail the job.
 
+## Baseline comparison
+
+Use [`--emit-baseline`](policy.md#create-and-compare-a-baseline) with one explicit input. It prints a private baseline on stdout and exits 0 on success. HIGH findings still produce a baseline, a warning on stderr and exit 1. Input and usage errors exit 2 with empty stdout.
+
+Add `--baseline FILE` and optionally `--policy FILE` to a later scan. The JSON `comparison` object contains the following fields.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `COMPARED` after a complete comparison. `INCOMPLETE` indicates an input or coverage problem and exits 2. Counts are unusable in this state. |
+| `added`, `expanded`, `removed`, `ambiguous` | Counts of affected declarations before exceptions. Removals refer to the one-based position in the saved baseline. |
+| `exceptionsApplied`, `exceptionsExpired` | Counts of applied exceptions and all expired policy entries. |
+| `changes` | Rule, logical location, permission categories and, for eligible changes, a `changeId` and any applied exception index. |
+| `exceptions` | One-based policy index, rule, expiry and `APPLIED`, `EXPIRED` or `UNUSED` status. Reasons stay in the policy file. |
+
+SARIF keeps the status and counts in `runs[0].properties.comparison`. The action summary displays the same aggregates. Active findings retain their usual locations. Both outputs omit the two detail arrays, including change IDs and exception details.
+
 ## SARIF 2.1.0
 
 ```sh
 node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --sarif > report.sarif
 ```
 
-This example intentionally exits 1. Use `--sarif` alone or with input, proxy and supply chain options. Combining it with `--json` or `--inventory` is a usage error.
+This example intentionally exits 1. Use `--sarif` alone or with input, proxy, comparison and supply chain options. Combining it with `--json` or `--inventory` is a usage error.
 
 | Scanner data | SARIF location |
 | --- | --- |
 | Rule and guidance | `runs[0].results[].ruleId` and `message.text`. The rule index references `tool.driver.rules`. |
 | HIGH, WARN, INFO | `level` is `error`, `warning` or `note`, respectively. |
 | Redacted configuration position | `locations[0].logicalLocations[0].fullyQualifiedName`, for example `Custom #1 mcpServers[1].args[2]`. |
-| Versioned summary | `runs[0].properties` holds `schemaVersion`, `files`, `servers`, `counts`, `coverage` and the optional `supplyChain`. Advisory results also include `properties.advisory`. |
+| Versioned summary | `runs[0].properties` holds `schemaVersion`, `files`, `servers`, `counts`, `coverage` and optional `supplyChain` and `comparison` data. Advisory results also include `properties.advisory`. |
 | Scan errors or gaps | `runs[0].invocations[0]` includes `exitCode`, `executionSuccessful` and `toolExecutionNotifications`. HIGH alone counts as successful execution. Input errors make execution unsuccessful. |
 
 A report contains one run. There is one result per finding, even when multiple findings share a rule. By default the exporter leaves out physical paths. All modes omit source snippets, server aliases, environment keys and command lines. Consumers that require file locations may omit logical-only results.
@@ -52,7 +68,7 @@ The [OASIS SARIF 2.1.0 Errata 01 schema](https://docs.oasis-open.org/sarif/sarif
 node scanner/check-mcp-posture.mjs --path tests/fixtures/annotations.jsonc --sarif --repository-root .
 ```
 
-The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-root DIR` requires `--sarif` and an explicit `--path` or `--workspace`. Resolve arguments from the current directory. The root bounds the configuration, workspace and optional npm lockfile. Use a project directory on local storage and review filenames before sharing. This mode does not invoke Git or check whether files are tracked.
+The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-root DIR` requires `--sarif` and an explicit `--path` or `--workspace`. Resolve arguments from the current directory. The root bounds the configuration, workspace, baseline, policy and npm lockfile. Use a project directory on local storage and review filenames before sharing. This mode does not invoke Git or check whether files are tracked.
 
 - `physicalLocation.artifactLocation.uri` is a percent-encoded relative file URI. `physicalLocation.region.startLine` starts at 1. Logical locations remain available. No absolute checkout path is included.
 - The scanner uses the source of the selected setting or argument. A missing safeguard points to its containing declaration. An aggregate finding can point to a representative entry. A lockfile-only match points to the lockfile version. If both sources match, the launch declaration takes priority.
@@ -62,6 +78,8 @@ The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-
 ## GitHub Actions
 
 The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob/main/action.yml) runs on Ubuntu with Bash, jq and Node.js 18+. Supply exactly one repository-relative `path` or `workspace`. The action does not search user settings. It fails if the scan exits nonzero or coverage is anything except `COMPLETE`. Review WARN and INFO in the job summary.
+
+To compare changes, add repository-relative `baseline` and optional `policy` inputs. `policy` requires `baseline`. The action requires comparison status `COMPARED`. Its existing coverage gate also rejects an empty server inventory (`NO_SERVERS`). Ensure trusted workflow logic supplies baseline and policy contents that an untrusted pull request cannot modify. See [safe CI use](policy.md#use-in-ci-safely).
 
 For a local action, copy `action.yml`, `LICENSE` and `scanner/check-mcp-posture.mjs` from a reviewed revision into `.github/actions/mcp-audit/`, keeping the `scanner/` directory. With a checked-in `.mcp.json`, add this workflow to `.github/workflows/mcp.yml`.
 
@@ -172,4 +190,4 @@ Maintainers can run the CI workflow manually on a disposable branch with `verify
 
 ## Package verification
 
-On Linux with Node.js 24, run `npm ci --ignore-scripts`, `npm run build`, `npm test` and `npm run verify:package`. The last command packs the local repository and installs the tarball with npm in offline mode using an empty cache. It checks the packaged JSON schema and compares the installed executable with a standalone copy on synthetic clean, HIGH and failed inputs. It never publishes the package.
+On Linux with Node.js 24, run `npm ci --ignore-scripts`, `npm run build`, `npm test` and `npm run verify:package`. The last command packs the local repository and installs the tarball with npm in offline mode using an empty cache. It checks the packaged baseline, policy and report schemas and compares the installed executable with a standalone copy on synthetic clean, HIGH and failed inputs. It never publishes the package.
