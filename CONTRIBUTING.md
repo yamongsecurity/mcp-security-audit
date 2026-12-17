@@ -20,7 +20,7 @@ npm run benchmark -- --check
 npm run verify:package
 ```
 
-The CI matrix tests Node.js 18, 22, 24 and 26 on Linux, macOS and Windows. CI builds the scanner, verifies the package and runs the recorded benchmark on Linux with Node.js 24. The package check installs a tarball offline. None of these checks starts an MCP server or requires the Docker replay experiments.
+CI builds the scanner, validates the packaged schemas and checks the benchmark on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
 ## Make a change
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify one standalone scanner and npm tarball across Linux, macOS and Windows. [Check candidate digests and compatibility](docs/reporting.md#package-verification) before using a CI build. Test saved v1 baselines and policy exceptions against a previous scanner revision.
+- Add a [contribution guide](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md) and separate public feedback from [private security reports](SECURITY.md).
+
 - Publish a [reproducible scanner benchmark](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) with separate regression and evaluation sets, masking and coverage checks, and optional CLI resource measurements. CI checks the recorded decisions. Scanner behavior and the standalone package are unchanged.
 
 - Add optional redacted baseline comparison for newly declared servers and permission expansions, with policy severities and expiring change-specific exceptions. See the [baseline guide](docs/policy.md) and [report contract](docs/reporting.md#baseline-comparison).
