@@ -1,0 +1,67 @@
+# MCP 扫描规则
+
+[English](../rules.md) · [한국어](../ko/rules.md) · [日本語](../ja/rules.md) · **简体中文** · [Español](../es/rules.md)
+
+[简体中文使用指南](README.md) · [English reference](../rules.md)
+
+本页按规则 ID 说明触发条件和建议处理方式。扫描器只读取配置，不启动服务器。实际行为仍需在可信环境中单独验证。
+
+## 配置变化
+
+| 规则 | 默认级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `NEW_SERVER` | WARN | 基线中没有的新服务器或额外实例。核实来源、启动目标和权限后再更新基线。 |
+| `PERMISSION_EXPANSION` | WARN | 已识别服务器获得更多目录、工具、环境变量或能力权限。缩小不必要的访问范围。 |
+| `AMBIGUOUS_SERVER` | WARN | 目标无法安全匹配，或多个实例存在多种匹配方式。逐项人工检查。策略例外不能关闭此规则。 |
+
+## 认证信息和权限
+
+| 规则 | 级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `DB_PASSWORD` | HIGH | 数据库或消息服务 URI 在命令行中包含密码。改用凭据提供程序。 |
+| `ARG_SECRET` | HIGH | 命令参数包含 token、密钥赋值或字面量授权头。不要通过命令参数传递秘密。 |
+| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头或 Codex OAuth 字段包含认证值。清除字面量。需要时使用受支持的环境变量引用。 |
+| `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
+| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` 或 `alwaysAllow` 批准 `*`、写入工具等高风险操作时为 HIGH，其他自动批准为 WARN。删除无需自动批准的项。 |
+| `FILESYSTEM_SCOPE` | HIGH | 路径覆盖根目录、整个用户目录、SSH 密钥等广泛范围。只授予必要的项目子目录。 |
+| `GIT_SCOPE` | HIGH | Git 服务器未指定仓库范围。显式设置受限的仓库路径。 |
+| `MEMORY_PATH` | HIGH | Memory 服务器没有非空 `MEMORY_FILE_PATH`。配置受保护的专用存储位置。 |
+
+## 执行与隔离
+
+| 规则 | 级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `UNSAFE_CAPABILITY` | HIGH / WARN | Deno 全权限、关闭沙箱等为 HIGH。宽泛写入等权限为 WARN。保持隔离，只授予需要的权限。 |
+| `TEMP_EXECUTABLE` | HIGH | 从临时目录或下载目录执行入口脚本。核实文件后放到受保护的位置运行。 |
+| `INLINE_CODE` | WARN | 使用 `node -e`、`python -c` 等直接执行内联代码。改为审查并版本控制的脚本文件。 |
+| `SHELL_WRAPPER` | WARN | 用 `sh -c`、PowerShell 命令等包装实际启动命令。直接指定程序及参数。若同时命中 `REMOTE_CODE_PIPE`，优先报告后者。 |
+| `REMOTE_CODE_PIPE` | HIGH | 将下载内容通过管道交给解释器执行。移除启动时下载，使用已审查的本地入口文件。 |
+| `ENV_WRAPPER` | WARN | `env -S` 等包装器使实际命令难以识别。将程序和参数分别写入配置。 |
+
+## 版本与连接
+
+| 规则 | 级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `UNPINNED` | WARN | 包版本或容器目标未固定。使用精确版本，优先核验镜像摘要。固定版本仍需定期更新。 |
+| `INSECURE_REMOTE_URL` | HIGH | 非回环远程地址使用 HTTP 或未加密 WebSocket。改用 HTTPS 或 WSS 并保留证书验证。 |
+| `TLS_DISABLED` | HIGH | 环境变量或参数关闭 TLS 验证。移除该设置并配置可信证书。 |
+| `PROXY_REVIEW` | WARN | 代理设置或启动器支持需要复核。检查服务器进程实际继承的环境。配置变量本身不能证明通信经过代理。 |
+
+## 容器
+
+| 规则 | 级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力或敏感主机挂载。删除广泛权限，只挂载所需目录。 |
+| `DOCKER_HOST_NET` | WARN | 容器使用主机网络。优先使用隔离网络，并确认其满足服务需求。 |
+
+## 包状态与已知风险
+
+| 规则 | 级别 | 触发条件与建议 |
+| --- | --- | --- |
+| `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` 找到精选公告范围内的版本。HIGH 或 CRITICAL 为 HIGH，中等严重度或仅 lockfile 命中为 WARN。检查公告并更新声明和 lockfile。 |
+| `RETIRED` | HIGH | 配置了已列入退役清单的包。选择经过审查且仍维护的替代方案。 |
+| `UNMAINTAINED` | WARN | 命中本地启动器的维护状态提醒。评估受支持的替代集成。此规则不是漏洞判断。 |
+| `BROWSER_SCOPE` | WARN | 配置 Playwright MCP 浏览器能力。审查浏览器配置文件、可调用工具及隔离设置。提醒在启用隔离参数后仍可能存在。 |
+| `RUNTIME_INSTALL` | WARN | Fetch MCP 未设置 `--no-readability-js`，首次使用时可能安装依赖。确认此行为是否符合部署要求。 |
+
+具体的命令解析边界、规则示例和近似对照案例见[英文完整规则指南](../rules.md)。规则 ID 和严重级别属于机器可读输出的一部分，应在报告与工单中保留原样。

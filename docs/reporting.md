@@ -1,8 +1,8 @@
 # Reports and GitHub Actions
 
-[JSON v1](#json-v1) · [Baseline comparison](#baseline-comparison) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
+[Documentation](README.md) · [JSON v1](#json-v1) · [Coverage](#coverage) · [Baseline comparison](#baseline-comparison) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
 
-Run commands from the repository root. Each format uses the same inspection and exit codes. Reports go to standard output. The examples below use shell redirection to save them.
+Run commands from the repository root. Sample inputs are in the source checkout. Each format uses the same inspection and exit codes. Reports go to standard output. The examples below use shell redirection to save them.
 
 ## JSON v1
 
@@ -25,6 +25,43 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 | `2` | At least one input error | Resolve the error. Findings from readable inputs remain available. |
 
 A usage error also exits 2. It prints usage on standard error and leaves standard output empty. A missing or invalid report must fail the job.
+
+### Coverage
+
+Compare the report from this hardened example with the [quickstart](../README.md#quickstart).
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/hardened.json --json
+```
+
+The example inspects six servers. Its coverage section looks like this.
+
+```json
+{
+  "coverage": {
+    "status": "COMPLETE",
+    "empty": [],
+    "unsupported": [],
+    "limits": []
+  }
+}
+```
+
+**Check coverage and severity independently.** The [quickstart example](../README.md#quickstart) also reports `COMPLETE` and exits with code `1`. If CI expects to inspect servers, require `coverage.status` to be `COMPLETE` and check the expected file and server counts.
+
+| `coverage.status` | What the scanner observed |
+| --- | --- |
+| `COMPLETE` | At least one server inspected, with no reported gaps in the selected scope. |
+| `NO_SERVERS` | Recognized MCP lists were empty. |
+| `NO_INPUTS` | Discovery found no applicable inputs. Discovery ignores shared settings without MCP entries. |
+| `UNSUPPORTED` | Parsed configurations contained no recognized MCP lists. For example, try `--path package.json`. |
+| `PARTIAL` | A workspace limit omitted a subtree, or some recognized inputs were usable alongside unsupported or failed inputs. Review retained findings. |
+| `ERROR` | Input errors prevented inspection of any valid list. A missing explicit file or malformed JSON or TOML produces this status when scanned alone. |
+
+`coverage.empty` and `coverage.unsupported` contain file labels. `coverage.limits` lists workspace labels and `DEPTH_LIMIT` or `DIRECTORY_LIMIT` codes. Workspace and file numbers start at 1. Files with the same resolved path are counted once. See `errors` for invalid entries and read failures. Invalid CLI arguments produce a usage error before scanning.
+
+> [!IMPORTANT]
+> **Empty or incomplete scans can exit with code 0.** Unrecognized configurations and workspace limits alone do not change the exit code.
 
 ## Baseline comparison
 
@@ -81,7 +118,7 @@ The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob
 
 To compare changes, add repository-relative `baseline` and optional `policy` inputs. `policy` requires `baseline`. The action requires comparison status `COMPARED`. Its existing coverage gate also rejects an empty server inventory (`NO_SERVERS`). Ensure trusted workflow logic supplies baseline and policy contents that an untrusted pull request cannot modify. See [safe CI use](policy.md#use-in-ci-safely).
 
-For a local action, copy `action.yml`, `LICENSE` and `scanner/check-mcp-posture.mjs` from a reviewed revision into `.github/actions/mcp-audit/`, keeping the `scanner/` directory. With a checked-in `.mcp.json`, add this workflow to `.github/workflows/mcp.yml`.
+With a checked-in `.mcp.json`, add the workflow below to `.github/workflows/mcp.yml`. The example pins a specific scanner revision. Review the code at that commit and update the pin deliberately.
 
 ```yaml
 name: MCP configuration
@@ -100,13 +137,13 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: ./.github/actions/mcp-audit
+      - uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
         id: audit
         with:
           path: .mcp.json
 ```
 
-For the hosted action, replace the local `uses` line with `uses: yamongsecurity/mcp-security-audit@FULL_COMMIT_SHA`. Substitute the full 40-character SHA of a reviewed commit containing `action.yml`. Prefer a pinned action when scanning untrusted pull requests. Keep the workflow read-only and never give checked-out code secrets or write access.
+Keep the workflow read-only and never give untrusted code secrets or write access. For trusted checkouts you can also vendor `action.yml`, `LICENSE` and `scanner/check-mcp-posture.mjs` from a reviewed revision under `.github/actions/mcp-audit/`, keeping the `scanner/` directory. Use `uses: ./.github/actions/mcp-audit` only when the checked-out code is trusted.
 
 To discover project settings, replace `path: .mcp.json` with `workspace: .`. Workspace discovery is bounded. A skipped subtree can make coverage partial. Choose smaller roots if necessary.
 
@@ -132,10 +169,10 @@ The summary includes counts and up to 20 findings and 20 notifications. Checkout
 
 ### Pull request annotations
 
-Add `annotations: 'true'` to the scan step above. For a hosted action, replace `FULL_COMMIT_SHA` with a reviewed 40-character commit ID. Use a pinned action for pull requests so a contributor cannot change the scanner that reviews the patch.
+Add `annotations: 'true'` to the scan step above. Use a pinned action for pull requests so a contributor cannot change the scanner that reviews the patch.
 
 ```yaml
-- uses: yamongsecurity/mcp-security-audit@FULL_COMMIT_SHA
+- uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
   with:
     path: .mcp.json
     annotations: 'true'
@@ -165,7 +202,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: yamongsecurity/mcp-security-audit@FULL_COMMIT_SHA
+      - uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
         id: audit
         with:
           path: .mcp.json
@@ -173,7 +210,7 @@ jobs:
           category: mcp-project
 ```
 
-Replace the action SHA and file path before use. Code Scanning is available for public GitHub.com repositories. Eligible private and internal repositories need GitHub Code Security enabled. The action uses the built-in token and the pinned GitHub SARIF uploader. It waits for GitHub to process the analysis. Find alerts under **Security → Code scanning**. These alerts are separate from Dependabot and published security advisories.
+Review the pinned action and use the path of your own MCP configuration. Code Scanning is available for public GitHub.com repositories. Eligible private and internal repositories need GitHub Code Security enabled. The action uses the built-in token and the pinned GitHub SARIF uploader. It waits for GitHub to process the analysis. Find alerts under **Security → Code scanning**. These alerts are separate from Dependabot and published security advisories.
 
 | Result | Upload behavior when enabled |
 | --- | --- |

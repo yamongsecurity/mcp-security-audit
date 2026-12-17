@@ -1,6 +1,6 @@
 # Reproducing the proxy measurements
 
-[Scan local settings](../README.md#offline-mcp-posture-scanner) | [View the 77 rows](derived/matrix.csv) | [Read one result](#reading-one-result) | [Replay in Docker](#run-the-extension)
+[Scan local settings](../README.md#offline-mcp-posture-scanner) | [View the 77 rows](derived/matrix.csv) | [Observed routes](#observed-routes) | [Read one result](#reading-one-result) | [Replay in Docker](#run-the-extension)
 
 If you want to check our numbers, start with the published records. That takes one local command and no network access. To collect your own traces, choose a Docker replay below. Neither mode needs your MCP configuration, a vendor account or an API key.
 
@@ -109,3 +109,29 @@ Look up `remote-off-open-docsdefault` in the [matrix](derived/matrix.json). It h
 A fresh run retains `runtime.json`, `proc.json`, `requests.jsonl`, `stdout.jsonl`, `stderr.log`, `events.jsonl`, `strace.log`, `proxy-hits.log` and `result.json` per case. The closed runs also have `gateway.log`. In that file `control.invalid:443` is the self-check. In the published subset, arbitrary response bodies, host paths, process environments and request identifiers are omitted.
 
 For context see [Node proxy support](https://nodejs.org/learn/http/enterprise-network-configuration), the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk), [mcp-remote](https://github.com/punkpeye/mcp-remote), and [Cloudflare's transport update](https://developers.cloudflare.com/changelog/post/2026-10-22-cloudflare-mcp-servers-retire-sse/).
+
+## Observed routes
+
+We traced [10 servers](derived/phase1.json) on December 11, 2026. On December 13, we ran [77 isolated container cases](derived/matrix.csv) with `strace` on Node.js 22.24.0. We added four vendor servers, the `mcp-remote` bridge and two SDK clients. The [replay harness](scripts/replay.sh) covers the 77 cases. The first study is available as a summary.
+
+The table shows observed routes with direct egress available. A 401 establishes that the service responded. It does not establish that a tool call succeeded. In the [proxy-only cases](#measurement-design), direct connections failed with `ENETUNREACH`.
+
+| Target | Tested version | Default route (`HTTP_PROXY` / `HTTPS_PROXY` set) | With `NODE_USE_ENV_PROXY=1` |
+| --- | --- | --- | --- |
+| `@modelcontextprotocol/server-filesystem` | 2.4.3 | Local files only (0 network sockets) | N/A |
+| `@modelcontextprotocol/server-github` | 2025.4.8 | Direct TCP 443 (`Bad credentials`, 0 proxy hits) | Proxied (`CONNECT`) |
+| `@modelcontextprotocol/server-postgres` | 0.6.2 | Raw PostgreSQL TCP `:5432` | N/A |
+| `@modelcontextprotocol/server-slack` | 2025.4.25 | Direct TCP 443 (`invalid_auth`, 0 proxy hits) | Proxied (`CONNECT`) |
+| `mcp-server-fetch` | 2026.12.11 | Proxied via `httpx` after local UDP `:53` DNS lookup | N/A |
+| `mcp-server-git` | 2026.12.11 | Local Git repositories only (0 network sockets) | N/A |
+| `@playwright/mcp` | 0.0.87 | External web proxied, `127.0.0.1` loopback direct | Untested |
+| `@modelcontextprotocol/server-memory` | 2.2.3 | Local plaintext JSONL (0 network sockets) | N/A |
+| `@notionhq/notion-mcp-server` | 2.6.2 | Proxied via `axios` (`CONNECT`, 401) | Proxied (`CONNECT`) |
+| `@stripe/mcp` | 0.3.4 | Direct TCP 443 on `initialize` (401, 0 proxy hits) | Proxied (`CONNECT`) |
+| `@upstash/context7-mcp` | 4.9.9 | Proxied via `undici` `ProxyAgent` (`CONNECT`, 401) | Proxied (`CONNECT`) |
+| `@sentry/mcp-server` | 4.8.0 | Direct TCP 443 (401, 0 proxy hits) | Proxied (`CONNECT`) |
+| `@supabase/mcp-server-supabase` | 0.21.0 | Direct TCP 443 (docs 200 and management API 401) | Proxied (`CONNECT`) |
+| `firecrawl-mcp` | 3.43.1 | Proxied via `axios` (`CONNECT`, 401) | Proxied (`CONNECT`) |
+| `mcp-remote` (bridge) | 0.18.3 | Direct TCP 443 (live Cloudflare Docs search succeeded) | Proxied (`CONNECT`) |
+| `@modelcontextprotocol/sdk` (SDK v1) | 1.32.2 | Direct TCP 443 (`StreamableHTTP` default global `fetch`) | Proxied (`CONNECT`) |
+| `@modelcontextprotocol/client` (SDK v2) | 2.5.0 | Direct TCP 443 (`StreamableHTTP` default global `fetch`) | Proxied (`CONNECT`) |

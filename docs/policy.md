@@ -1,5 +1,7 @@
 # Baselines and change policy
 
+[Documentation](README.md) · [Quickstart](../README.md#quickstart) · [Comparison reports](reporting.md#baseline-comparison)
+
 Baselines help teams review changes to MCP server declarations and selected permissions over time. They supplement the scanner's existing findings. They do not attest to runtime behavior or replace review of a configuration.
 
 ## Create and compare a baseline

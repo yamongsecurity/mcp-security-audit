@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Korean, Japanese, Simplified Chinese and Spanish [user guides and rule references](docs/README.md) to the source tree and offline package. The CLI and machine-readable formats remain unchanged.
+
 - Verify one standalone scanner and npm tarball across Linux, macOS and Windows. [Check candidate digests and compatibility](docs/reporting.md#package-verification) before using a CI build. Test saved v1 baselines and policy exceptions against a previous scanner revision.
 - Add a [contribution guide](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md) and separate public feedback from [private security reports](SECURITY.md).
 
@@ -22,7 +24,7 @@
 - Match complete credential query names and suffixes. Ignore unrelated parameters such as `author` and `design`. Account for drive letters and variable references in directory lists.
 - Interpret Docker and Podman host options before the image, Deno permissions before the entry point and `-p` according to its launcher. Report the relevant argument index for TLS and capability flags.
 - Apply the existing HIGH auto-approval criteria to camel-case and slash-separated tool names such as `writeFile`. These previously received WARN. Other nonempty tool lists still receive WARN.
-- Add a [rule guide](docs/rules.md) with comparison examples, remediation and recheck guidance for all 24 checks.
+- Add a [rule guide](docs/rules.md) with comparison examples, remediation and recheck guidance for the configuration checks.
 
 - Add `--inventory` for a redacted list of all inspected servers, including those with no findings. Report declared versions and explicit enablement when available.
 - Scan Codex user and project TOML settings, including static HTTP headers and OAuth client secrets. Bundle the TOML parser in the standalone script.
