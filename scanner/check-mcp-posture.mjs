@@ -40,7 +40,7 @@ var init_clients = __esm({
       client("cline", "Cline", "mcpServers"),
       client("roo-code", "Roo Code", "mcpServers"),
       client("zed", "Zed", "standard"),
-      client("continue", "Continue", "standard"),
+      client("continue", "Continue", "continue", [{ root: "./.continue/mcpServers", directory: "continue" }]),
       client("gemini-cli", "Gemini CLI", "mcpServers"),
       client("codex", "Codex", "standard"),
       client("copilot-cli", "GitHub Copilot CLI", "mcpServers", ["./.github/mcp.json"]),
@@ -115,7 +115,7 @@ var init_clients = __esm({
       client("fastmcp", "FastMCP CLI", "mcpServers", "mcp.json"),
       client("flowise", "Flowise", "single", []),
       client("hive", "Aden Hive", "servers[]", "mcp_servers.json"),
-      client("huggingchat-ui", "Hugging Face Chat UI", "list", []),
+      client("huggingchat-ui", "Hugging Face Chat UI", "huggingchat-ui", []),
       client("jan", "Jan", "mcpServers", ["$data/Jan/data/mcp_config.json"]),
       client("jetbrains-ai", "JetBrains AI Assistant", "mcpServers", ["./.ai/mcp/mcp.json"]),
       client("langflow", "Langflow", "mcpServers", []),
@@ -143,7 +143,7 @@ var init_clients = __esm({
       client("ragflow", "RAGFlow", "mcpServers", []),
       client("reasonix", "DeepSeek Reasonix", "mcpServers", ".mcp.json"),
       client("rowboat", "Rowboat", "mcpServers", ["~/.rowboat/config/mcp.json"]),
-      client("sim", "Sim", "mcpServers", []),
+      client("sim", "Sim", "sim", []),
       client("weknora", "WeKnora", "mcpServers", [])
     ];
   }
@@ -7920,9 +7920,14 @@ function llamaSettings(doc, exported, visit3) {
   visit3(value.trim() ? decode(value) : [], label, true, { parent: settings, key: "mcpServers" });
 }
 function selectServers(doc, layout, visit3) {
-  if (layout === "list" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
+  if (layout === "huggingchat-ui" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
     return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "sim") {
+    if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
+    if (Object.hasOwn(doc, "url")) visit3([doc], "server", true);
+    return;
+  }
   if (layout === "browser-use") return browserUse(doc, visit3);
   if (layout === "llama-ui" || layout === "llama-cpp")
     return llamaSettings(doc, layout === "llama-cpp" && Object.hasOwn(doc, "config"), visit3);
@@ -8023,8 +8028,21 @@ function nativeServer(raw, endpoint2, card) {
     headers: card ? driverBindings(endpoint2.headers) : endpoint2.headers
   };
 }
+function chatHeaders(value) {
+  if (!Array.isArray(value)) return value;
+  const headers = /* @__PURE__ */ Object.create(null);
+  const seen = /* @__PURE__ */ new Set();
+  for (const pair of value) {
+    if (!isMap2(pair) || typeof pair.key !== "string" || !pair.key.trim() || typeof pair.value !== "string") return null;
+    const key = pair.key.trim();
+    if (seen.has(key.toLowerCase())) return null;
+    seen.add(key.toLowerCase());
+    headers[key] = pair.value;
+  }
+  return headers;
+}
 function profileFields(raw, layout) {
-  if (layout === "llama-server" || layout === "llama-ui" || layout === "llama-cpp") {
+  if (layout === "llama-server" || layout === "llama-ui" || layout === "llama-cpp" || layout === "huggingchat-ui" || layout === "sim") {
     return {
       native: false,
       source: raw,
@@ -8053,7 +8071,8 @@ function profileFields(raw, layout) {
   const goose = layout === "extensions";
   const vector = Array.isArray(raw.command);
   const auth = layout === "mcp_servers[]" && isMap2(raw.auth) ? raw.auth : void 0;
-  const request = isMap2(raw.requestInit) ? raw.requestInit : void 0;
+  const options = layout === "continue" && raw.requestOptions !== void 0 ? raw.requestOptions : raw.requestInit;
+  const request = isMap2(options) ? options : void 0;
   const headerSource = auth?.headers !== void 0 ? auth : request?.headers !== void 0 ? request : raw;
   const headers = headerSource === raw && raw.requestHeaders !== void 0 ? "requestHeaders" : "headers";
   const env = goose ? "envs" : raw.environment !== void 0 ? "environment" : "env";
@@ -8062,6 +8081,11 @@ function profileFields(raw, layout) {
   return { native: false, source: raw, vector, headerSource, headers, env, url, command };
 }
 function profileServer(raw, layout) {
+  if (layout === "continue" && (raw.requestOptions !== void 0 && !isMap2(raw.requestOptions) || raw.apiKey !== void 0 && typeof raw.apiKey !== "string")) return null;
+  if (layout === "huggingchat-ui" || layout === "sim") {
+    if (raw.command !== void 0) return null;
+    return { url: raw.url, headers: layout === "huggingchat-ui" ? chatHeaders(raw.headers) : raw.headers };
+  }
   if (layout === "llama-server")
     return { command: raw.command, args: raw.args, env: raw.env };
   if (layout === "llama-cpp" || layout === "llama-ui") {
@@ -8164,6 +8188,10 @@ function serverLocator(lines, list, key, raw, codex, layout) {
       const parent = name === "enabled" ? raw : name === "headers" ? fields.headerSource : source;
       const actual = name === "command" || name === "headers" || name === "url" || name === "env" ? fields[name] : name;
       const values = parent[actual];
+      if (layout === "huggingchat-ui" && name === "headers" && Array.isArray(values)) {
+        const header = values.find((pair) => pair.key.trim() === item);
+        return lines.get(header, "value") ?? fallback;
+      }
       if (layout === "qwenpaw-card" && item !== void 0 && isMap2(values)) {
         if (hasLegacyBindings(values))
           return lines.get(values.public, item) ?? lines.get(values.secret_refs, item) ?? fallback;
@@ -8392,6 +8420,7 @@ function candidates(platform, home, cwd, env) {
   const managed = win ? join(env.ProgramFiles || env.PROGRAMFILES || "C:\\Program Files", "ClaudeCode") : platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
   const user = (source, file, client2 = source, shared = false) => ({ source, file, origin: { client: client2, scope: "user" }, shared });
   const extension = (id, name) => join(app, "Code", "User", "globalStorage", id, "settings", name);
+  const continueHome = env.CONTINUE_GLOBAL_DIR || join(home, ".continue");
   const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join);
   const deployment = [];
   if (env.LLAMA_ARG_MCP_SERVERS_CONFIG) deployment.push({
@@ -8419,16 +8448,20 @@ function candidates(platform, home, cwd, env) {
     user("Cline", extension("saoudrizwan.claude-dev", "cline_mcp_settings.json")),
     user("Roo Code", extension("rooveterinaryinc.roo-cline", "mcp_settings.json")),
     user("Zed", join(win ? app : xdg, win ? "Zed" : "zed", "settings.json"), "Zed", true),
-    user("Continue", join(home, ".continue", "config.json"), "Continue", true),
+    user("Continue", join(continueHome, "config.json"), "Continue", true),
     user("Gemini CLI user", join(home, ".gemini", "settings.json"), "Gemini CLI", true),
     gemini,
     user("Codex user", join(env.CODEX_HOME || join(home, ".codex"), "config.toml"), "Codex", true),
     codex,
     user("VS Code Copilot", join(env.COPILOT_HOME || join(home, ".copilot"), "mcp-config.json"), "GitHub Copilot CLI"),
     user("Cline CLI", env.CLINE_MCP_SETTINGS_PATH || join(home, ".cline", "data", "settings", "cline_mcp_settings.json"), "Cline"),
-    { ...user("Continue YAML", join(home, ".continue", "config.yaml"), "Continue", true), layout: "mcpServers[]" },
+    { ...user("Continue YAML", join(continueHome, "config.yaml"), "Continue", true), layout: "mcpServers[]" },
     mcp,
     servers,
+    { ...user("Continue user", join(continueHome, "mcpServers"), "Continue"), directory: "continue", layout: "continue" },
+    { ...user("VS Code profile", join(app, "Code", "User", "profiles"), "VS Code"), directory: "vscode" },
+    user("VS Code Insiders user", join(app, "Code - Insiders", "User", "mcp.json"), "VS Code"),
+    { ...user("VS Code Insiders profile", join(app, "Code - Insiders", "User", "profiles"), "VS Code"), directory: "vscode" },
     exportsDirectory(home, "user", join),
     exportsDirectory(cwd, "project", join),
     ...templates.map(({ input, base, parts }) => {
@@ -8454,8 +8487,11 @@ function parseJsonConfig(text, mark) {
   if (mark) indexJson(cleaned, doc, mark);
   return doc;
 }
+function inputFailure(code) {
+  return Object.assign(new Error(), { code });
+}
 function inputError(code) {
-  throw Object.assign(new Error(), { code });
+  throw inputFailure(code);
 }
 function errorCode(error) {
   return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
@@ -8498,23 +8534,59 @@ function assertSafeChain(full, expectDir = false) {
   if (st.isSymbolicLink()) inputError("SYMLINK");
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? "NOT_DIRECTORY" : "NOT_FILE");
 }
-function expandDirectory(input, lines) {
-  const dir = resolveLocalPath(input.file);
-  lines?.relative(dir);
+function boundedEntries(dir, remaining) {
   assertSafeChain(dir, true);
   const entries = [];
   const handle = fs.opendirSync(dir);
   try {
     for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
-      if (entries.length >= 512) inputError("DISCOVERY_LIMIT");
-      entries.push(entry.name);
+      if (entries.length >= remaining) inputError("DISCOVERY_LIMIT");
+      entries.push(entry);
     }
   } finally {
     handle.closeSync();
   }
+  return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+function expandDirectory(input, onError, lines) {
+  const dir = resolveLocalPath(input.file);
+  lines?.relative(dir);
   const found = [];
   const { source, origin, layout } = input;
-  for (const name of entries.sort()) {
+  if (input.directory === "continue") {
+    let walk2 = function(root, depth) {
+      const entries = boundedEntries(root, remaining);
+      remaining -= entries.length;
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") && entry.name !== ".mcp.json" || skippedWalkDirs.has(entry.name)) continue;
+        const file = path2.join(root, entry.name);
+        if (entry.isSymbolicLink()) {
+          onError(inputFailure("SYMLINK"));
+        } else if (entry.isDirectory()) {
+          if (depth >= MAX_WALK_DEPTH) inputError("DISCOVERY_LIMIT");
+          try {
+            walk2(file, depth + 1);
+          } catch (error) {
+            const code = errorCode(error);
+            if (code === "DISCOVERY_LIMIT") throw error;
+            onError(code === "ENOENT" || code === "ENOTDIR" ? inputFailure("NOT_FOUND") : error);
+          }
+        } else if (/\.(json|ya?ml)$/.test(entry.name)) {
+          found.push({
+            source: source + " #" + (found.length + 1),
+            origin,
+            file,
+            layout: entry.name.endsWith(".json") ? layout : "mcpServers[]"
+          });
+        }
+      }
+    };
+    var walk = walk2;
+    let remaining = MAX_DISCOVERY_ENTRIES;
+    walk2(dir, 0);
+    return found;
+  }
+  for (const { name } of boundedEntries(dir, MAX_DISCOVERY_ENTRIES)) {
     if (input.directory === "exports") {
       const id = /^([a-z0-9-]+)\.(jsonc?|ya?ml|toml)$/.exec(name);
       const profile = id && exportProfiles.get(id[1]);
@@ -8530,6 +8602,8 @@ function expandDirectory(input, lines) {
     }
     let file;
     if (input.directory === "studio" && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
+      file = path2.join(dir, name, "mcp.json");
+    else if (input.directory === "vscode" && /^-?[0-9a-f]{1,8}$/.test(name))
       file = path2.join(dir, name, "mcp.json");
     else if (input.directory === "archon" && /^[^.].*\.json$/.test(name))
       file = path2.join(dir, name);
@@ -8563,7 +8637,7 @@ function automaticInputs(platform, home, cwd, env, onError) {
     try {
       if (input.directory === "qwenpaw")
         input.file = qwenPawDirectory(input.file, home, env.QWENPAW_WORKING_DIR);
-      return expandDirectory(input);
+      return expandDirectory(input, (error) => onError(reportError(input.source, error)));
     } catch (error) {
       if (!["ENOENT", "ENOTDIR"].includes(errorCode(error))) onError(reportError(input.source, error));
       return [];
@@ -8657,17 +8731,20 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
     for (const { input, parts } of projects) {
       if (names2.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path2.join(dir, ...parts) });
     }
+    function discoveryError(error) {
+      const code = errorCode(error);
+      if (code !== "ENOENT" && code !== "ENOTDIR" && (code !== "SYMLINK" || comparing)) onError(error);
+    }
     function collect(input) {
       try {
         if (input.directory) {
-          for (const child of expandDirectory(input, lines)) collect(child);
+          for (const child of expandDirectory(input, discoveryError, lines)) collect(child);
         } else {
           assertSafeChain(input.file);
           found.push(input);
         }
       } catch (error) {
-        const code = errorCode(error);
-        if (code !== "ENOENT" && code !== "ENOTDIR" && (code !== "SYMLINK" || comparing)) onError(error);
+        discoveryError(error);
       }
     }
     inputs.forEach(collect);
@@ -8675,6 +8752,7 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
       if (entry.name.toLowerCase() === "clients" && path2.basename(dir).toLowerCase() === ".mcp-security-audit") continue;
+      if (entry.name.toLowerCase() === "mcpservers" && path2.basename(dir).toLowerCase() === ".continue") continue;
       if (skippedWalkDirs.has(entry.name)) continue;
       if (depth === MAX_WALK_DEPTH) {
         limits.add("DEPTH_LIMIT");
@@ -8697,7 +8775,7 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
   walk(fullRoot, 0);
   return { found, limits };
 }
-var MAX_BYTES, MAX_WALK_DIRS, MAX_WALK_DEPTH, skippedWalkDirs, templates, projects, exportProfiles, inputMessages;
+var MAX_BYTES, MAX_WALK_DIRS, MAX_WALK_DEPTH, MAX_DISCOVERY_ENTRIES, skippedWalkDirs, templates, projects, exportProfiles, inputMessages;
 var init_inputs = __esm({
   "scanner/src/inputs.ts"() {
     "use strict";
@@ -8709,6 +8787,7 @@ var init_inputs = __esm({
     MAX_BYTES = 8 * 1024 * 1024;
     MAX_WALK_DIRS = 2e3;
     MAX_WALK_DEPTH = 5;
+    MAX_DISCOVERY_ENTRIES = 512;
     skippedWalkDirs = /* @__PURE__ */ new Set([
       ".git",
       "node_modules",
@@ -8750,7 +8829,7 @@ var init_inputs = __esm({
       SYMLINK: "Symlink or junction rejected. Inspect the real local file with --path.",
       NOT_FILE: "Expected a regular configuration file.",
       NOT_DIRECTORY: "Expected a configuration or workspace directory.",
-      DISCOVERY_LIMIT: "Too many directory entries for bounded discovery. Select individual files with --path.",
+      DISCOVERY_LIMIT: "Directory size or depth exceeded the discovery limit. Select individual files with --path.",
       TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
       CHANGED: "File size changed during the scan. Retry after saving.",
       SNAPSHOT_REQUIRED: "Select a detached Cherry Studio SQLite snapshot created with VACUUM INTO. Do not use the live database.",
@@ -19569,13 +19648,20 @@ var reference = /^(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/;
 var secretFlag = /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)[-_]?key|token|pat|secret|password|passwd|credential|authorization|bearer))(?:=(.*))?$/i;
 var dbPassword = /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:([^/@\s]+)@/i;
 var knownTokenLiteral = /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/;
-function isCredentialReference(value, braceEnv = false) {
+function credentialValue(value, layout) {
+  if (layout === "sim") return value.replace(/\{\{\s*([a-z_]\w*)\s*\}\}/gi, "${$1}");
+  if (layout === "continue")
+    return value.replace(/\$\{\{\s*(?:secrets|inputs)\.([\w.-]+)\s*\}\}/g, "${$1}");
+  return value;
+}
+function isCredentialReference(value, layout) {
   const token = value.replace(/^(?:Bearer|Basic|Token)\s+/i, "");
+  const braceEnv = layout === "opencode" || layout === "mcp";
   return reference.test(token) || braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token);
 }
-function literalHeader(key, value, braceEnv = false) {
-  const v2 = value.trim();
-  return v2 && !isCredentialReference(v2, braceEnv) && (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v2) || knownTokenLiteral.test(v2));
+function literalHeader(key, value, layout) {
+  const v2 = credentialValue(value.trim(), layout);
+  return v2 && !isCredentialReference(v2, layout) && (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v2) || knownTokenLiteral.test(v2));
 }
 function hasSecretQuery(params) {
   for (const [key, value] of params) {
@@ -19625,10 +19711,12 @@ function inspectRemoteUrl(rawUrl, field, add) {
     );
   }
 }
-function checkEndpoints(server2, codex, add, braceEnv) {
+function checkEndpoints(server2, options, add) {
+  const codex = options.origin?.client === "Codex";
+  const { layout } = options;
   for (const urlField of ["url", "serverUrl", "httpUrl"]) {
     if (typeof server2[urlField] === "string" && server2[urlField].trim()) {
-      inspectRemoteUrl(server2[urlField].trim(), "." + urlField, add);
+      inspectRemoteUrl(credentialValue(server2[urlField].trim(), layout), "." + urlField, add);
     }
   }
   if (codex && typeof server2.oauthClientSecret === "string" && server2.oauthClientSecret.trim() && !reference.test(server2.oauthClientSecret.trim())) {
@@ -19640,8 +19728,10 @@ function checkEndpoints(server2, codex, add, braceEnv) {
       { value: MASK }
     );
   }
+  if (layout === "continue" && server2.url && server2.apiKey && literalHeader("Authorization", server2.apiKey, layout))
+    add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
   for (const [hk, hv] of Object.entries(server2.headers ?? {})) {
-    if (literalHeader(hk, hv, braceEnv)) {
+    if (literalHeader(hk, hv, layout)) {
       add(
         "HIGH",
         "REMOTE_SECRET",
@@ -19705,14 +19795,14 @@ function checkArguments(command, args, add) {
     );
   }
 }
-function checkEnvironment(configured, env, args, command, add, braceEnv) {
+function checkEnvironment(configured, env, args, command, add, layout) {
   const vars = Object.keys(configured).filter((k2) => sensitive.test(k2) && configured[k2].trim());
   if (vars.length) {
     const values = /* @__PURE__ */ new Set([...Object.values(configured), ...Object.values(env), ...args, command]);
     const keys = vars.map(
       (k2) => !values.has(k2) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k2) ? k2 : MASK
     );
-    const literalCount = vars.filter((k2) => !isCredentialReference(configured[k2].trim(), braceEnv)).length;
+    const literalCount = vars.filter((k2) => !isCredentialReference(credentialValue(configured[k2].trim(), layout), layout)).length;
     add("INFO", "ENV_CREDENTIALS", ".env", "Review credential lifetime and storage.", {
       count: keys.length,
       keys,
@@ -19936,8 +20026,7 @@ function checkServer(server2, location, inherited, home, findings, options, loca
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
   if (name === "@notionhq/notion-mcp-server")
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
-  const braceEnv = options.layout === "opencode" || options.layout === "mcp";
-  checkEndpoints(server2, options.origin?.client === "Codex", add, braceEnv);
+  checkEndpoints(server2, options, add);
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add);
   }
@@ -20082,7 +20171,7 @@ function checkServer(server2, location, inherited, home, findings, options, loca
       ".args",
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
-  checkEnvironment(configured, env, args, command, add, braceEnv);
+  checkEnvironment(configured, env, args, command, add, options.layout);
   return { launch: launchInfo, context, capabilities, unrestrictedGit };
 }
 
@@ -20626,8 +20715,9 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   const entries = options.supplyChain ? [] : void 0;
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
-  const layout = options.layout === "standard" ? void 0 : options.layout;
-  const client2 = layout === "llama-server" ? llamaServer : origin.client;
+  const continueImport = options.layout === "continue";
+  const selection = options.layout === "standard" || continueImport ? void 0 : options.layout;
+  const client2 = selection === "llama-server" ? llamaServer : origin.client;
   const codex = client2 === "Codex";
   const scanList = (list, prefix, scope = origin.scope, project, container = prefix, array = false, encoded) => {
     matchedContainer = true;
@@ -20639,6 +20729,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       invalid2++;
       return;
     }
+    const layout = client2 === "Continue" && (prefix === "mcpServers" || project !== void 0 || prefix === "server") ? "continue" : selection;
+    const checks = layout === options.layout ? options : { ...options, layout };
     Object.entries(list).forEach(([key, entry], index) => {
       if (layout === "extensions" && isMap2(entry) && typeof entry.type === "string" && ["builtin", "platform", "frontend", "inline_python"].includes(entry.type)) return;
       const server2 = codex ? normalizeCodex(entry) : layout && isMap2(entry) ? profileServer(entry, layout) : normalizeServerEntry(entry);
@@ -20651,7 +20743,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const before = findings.length;
       const lines = options.lines;
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
-      const evidence = checkServer(server2, location, host, home, findings, options, locate);
+      const evidence = checkServer(server2, location, host, home, findings, checks, locate);
       const { launch: launch2 } = evidence;
       if (options.observe && isMap2(entry)) {
         options.observe({
@@ -20675,8 +20767,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         inventory.push(inventoryEntry(server2, launch2, location, { client: client2, scope }, findings.length - before));
     });
   };
-  if (layout) {
-    selectServers(doc, layout, (list, label, array, encoded) => scanList(list, label, origin.scope, void 0, label, array, encoded));
+  if (selection) {
+    selectServers(doc, selection, (list, label, array, encoded) => scanList(list, label, origin.scope, void 0, label, array, encoded));
   } else if (!isMap2(doc)) inputError("INVALID_CONFIG");
   else if (codex) {
     if (Object.hasOwn(doc, "mcp_servers")) scanList(doc.mcp_servers, "mcp_servers");
@@ -20701,6 +20793,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         if (isMap2(project) && Object.hasOwn(project, "mcpServers"))
           scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project", key);
       });
+    if (continueImport && !matchedContainer && (Object.hasOwn(doc, "command") || Object.hasOwn(doc, "url")))
+      scanList([doc], "server", origin.scope, void 0, "server", true);
   }
   return { findings, servers, invalid: invalid2, matchedContainer, ...inventory && { inventory }, ...entries && { entries } };
 }

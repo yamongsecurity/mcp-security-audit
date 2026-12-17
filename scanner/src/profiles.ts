@@ -60,9 +60,14 @@ function llamaSettings(doc: Record<string, unknown>, exported: boolean, visit: V
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
-  if (layout === 'list' || ((layout === 'nomi' || layout === 'llama-cpp') && Array.isArray(doc)))
+  if (layout === 'huggingchat-ui' || ((layout === 'nomi' || layout === 'llama-cpp') && Array.isArray(doc)))
     return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'sim') {
+    if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
+    if (Object.hasOwn(doc, 'url')) visit([doc], 'server', true)
+    return
+  }
   if (layout === 'browser-use') return browserUse(doc, visit)
   if (layout === 'llama-ui' || layout === 'llama-cpp')
     return llamaSettings(doc, layout === 'llama-cpp' && Object.hasOwn(doc, 'config'), visit)
@@ -172,10 +177,28 @@ function nativeServer(raw: Record<string, unknown>, endpoint: Record<string, unk
   }
 }
 
+// Chat UI stores custom headers as pairs. Reject ambiguous credentials
+// instead of letting one spelling silently overwrite another.
+function chatHeaders(value: unknown) {
+  if (!Array.isArray(value)) return value
+  const headers: Record<string, string> = Object.create(null)
+  const seen = new Set<string>()
+  for (const pair of value) {
+    if (!isMap(pair) || typeof pair.key !== 'string' || !pair.key.trim() ||
+      typeof pair.value !== 'string') return null
+    const key = pair.key.trim()
+    if (seen.has(key.toLowerCase())) return null
+    seen.add(key.toLowerCase())
+    headers[key] = pair.value
+  }
+  return headers
+}
+
 // Select the source of each value once so that normalized security checks
 // and repository SARIF both refer to the same field.
 export function profileFields(raw: Record<string, unknown>, layout: Layout) {
-  if (layout === 'llama-server' || layout === 'llama-ui' || layout === 'llama-cpp') {
+  if (layout === 'llama-server' || layout === 'llama-ui' || layout === 'llama-cpp' ||
+    layout === 'huggingchat-ui' || layout === 'sim') {
     return {
       native: false, source: raw, vector: false, headerSource: raw,
       headers: 'headers', env: 'env', url: 'url', command: 'command',
@@ -192,7 +215,8 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
   const goose = layout === 'extensions'
   const vector = Array.isArray(raw.command)
   const auth = layout === 'mcp_servers[]' && isMap(raw.auth) ? raw.auth : undefined
-  const request = isMap(raw.requestInit) ? raw.requestInit : undefined
+  const options = layout === 'continue' && raw.requestOptions !== undefined ? raw.requestOptions : raw.requestInit
+  const request = isMap(options) ? options : undefined
   const headerSource = auth?.headers !== undefined ? auth : request?.headers !== undefined ? request : raw
   const headers = headerSource === raw && raw.requestHeaders !== undefined ? 'requestHeaders' : 'headers'
   const env = goose ? 'envs' : raw.environment !== undefined ? 'environment' : 'env'
@@ -202,6 +226,14 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
 }
 
 export function profileServer(raw: Record<string, unknown>, layout: Layout) {
+  if (layout === 'continue' && (
+    (raw.requestOptions !== undefined && !isMap(raw.requestOptions)) ||
+    (raw.apiKey !== undefined && typeof raw.apiKey !== 'string')
+  )) return null
+  if (layout === 'huggingchat-ui' || layout === 'sim') {
+    if (raw.command !== undefined) return null
+    return { url: raw.url, headers: layout === 'huggingchat-ui' ? chatHeaders(raw.headers) : raw.headers }
+  }
   if (layout === 'llama-server')
     return { command: raw.command, args: raw.args, env: raw.env }
   if (layout === 'llama-cpp' || layout === 'llama-ui') {

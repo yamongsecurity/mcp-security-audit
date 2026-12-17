@@ -22,6 +22,7 @@ export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
 export const MAX_BYTES = 8 * 1024 * 1024
 const MAX_WALK_DIRS = 2000
 const MAX_WALK_DEPTH = 5
+const MAX_DISCOVERY_ENTRIES = 512
 const skippedWalkDirs = new Set([
   '.git',
   'node_modules',
@@ -115,6 +116,7 @@ function candidates(platform: string, home: string, cwd: string, env: Environmen
     ({ source, file, origin: { client, scope: 'user' }, shared })
   const extension = (id: string, name: string) =>
     join(app, 'Code', 'User', 'globalStorage', id, 'settings', name)
+  const continueHome = env.CONTINUE_GLOBAL_DIR || join(home, '.continue')
   const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join)
   // llama-server reads these paths from its launch environment. A missing
   // configured file is an input error, unlike an absent conventional path.
@@ -141,15 +143,19 @@ function candidates(platform: string, home: string, cwd: string, env: Environmen
     user('Cline', extension('saoudrizwan.claude-dev', 'cline_mcp_settings.json')),
     user('Roo Code', extension('rooveterinaryinc.roo-cline', 'mcp_settings.json')),
     user('Zed', join(win ? app : xdg, win ? 'Zed' : 'zed', 'settings.json'), 'Zed', true),
-    user('Continue', join(home, '.continue', 'config.json'), 'Continue', true),
+    user('Continue', join(continueHome, 'config.json'), 'Continue', true),
     user('Gemini CLI user', join(home, '.gemini', 'settings.json'), 'Gemini CLI', true),
     gemini,
     user('Codex user', join(env.CODEX_HOME || join(home, '.codex'), 'config.toml'), 'Codex', true),
     codex,
     user('VS Code Copilot', join(env.COPILOT_HOME || join(home, '.copilot'), 'mcp-config.json'), 'GitHub Copilot CLI'),
     user('Cline CLI', env.CLINE_MCP_SETTINGS_PATH || join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json'), 'Cline'),
-    { ...user('Continue YAML', join(home, '.continue', 'config.yaml'), 'Continue', true), layout: 'mcpServers[]' },
+    { ...user('Continue YAML', join(continueHome, 'config.yaml'), 'Continue', true), layout: 'mcpServers[]' },
     mcp, servers,
+    { ...user('Continue user', join(continueHome, 'mcpServers'), 'Continue'), directory: 'continue', layout: 'continue' },
+    { ...user('VS Code profile', join(app, 'Code', 'User', 'profiles'), 'VS Code'), directory: 'vscode' },
+    user('VS Code Insiders user', join(app, 'Code - Insiders', 'User', 'mcp.json'), 'VS Code'),
+    { ...user('VS Code Insiders profile', join(app, 'Code - Insiders', 'User', 'profiles'), 'VS Code'), directory: 'vscode' },
     exportsDirectory(home, 'user', join), exportsDirectory(cwd, 'project', join),
     ...templates.map(({ input, base, parts }) => {
       const file = win && base === '~' && parts[0] === '.gitlab'
@@ -193,7 +199,7 @@ const inputMessages = {
   SYMLINK: 'Symlink or junction rejected. Inspect the real local file with --path.',
   NOT_FILE: 'Expected a regular configuration file.',
   NOT_DIRECTORY: 'Expected a configuration or workspace directory.',
-  DISCOVERY_LIMIT: 'Too many directory entries for bounded discovery. Select individual files with --path.',
+  DISCOVERY_LIMIT: 'Directory size or depth exceeded the discovery limit. Select individual files with --path.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
   SNAPSHOT_REQUIRED: 'Select a detached Cherry Studio SQLite snapshot created with VACUUM INTO. Do not use the live database.',
@@ -216,8 +222,11 @@ const inputMessages = {
   PERMISSION_DENIED: 'Permission denied. Check local read access.',
   READ_FAILED: 'Could not read the local input.',
 }
+function inputFailure(code: keyof typeof inputMessages) {
+  return Object.assign(new Error(), { code })
+}
 export function inputError(code: keyof typeof inputMessages): never {
-  throw Object.assign(new Error(), { code })
+  throw inputFailure(code)
 }
 export function errorCode(error: unknown): string {
   return error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : ''
@@ -266,23 +275,57 @@ function assertSafeChain(full: string, expectDir = false) {
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
 }
 
-function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
-  const dir = resolveLocalPath(input.file)
-  lines?.relative(dir)
+function boundedEntries(dir: string, remaining: number) {
   assertSafeChain(dir, true)
-  const entries: string[] = []
+  const entries: fs.Dirent[] = []
   const handle = fs.opendirSync(dir)
   try {
     for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
-      if (entries.length >= 512) inputError('DISCOVERY_LIMIT')
-      entries.push(entry.name)
+      if (entries.length >= remaining) inputError('DISCOVERY_LIMIT')
+      entries.push(entry)
     }
   } finally {
     handle.closeSync()
   }
+  return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+}
+
+function expandDirectory(input: Candidate, onError: (error: unknown) => void, lines?: SourceLines): Input[] {
+  const dir = resolveLocalPath(input.file)
+  lines?.relative(dir)
   const found: Input[] = []
   const { source, origin, layout } = input
-  for (const name of entries.sort()) {
+  // Continue loads nested blocks. Charge all descendants to one budget
+  // and discard the listing on overflow, including already visited files.
+  if (input.directory === 'continue') {
+    let remaining = MAX_DISCOVERY_ENTRIES
+    function walk(root: string, depth: number) {
+      const entries = boundedEntries(root, remaining)
+      remaining -= entries.length
+      for (const entry of entries) {
+        if ((entry.name.startsWith('.') && entry.name !== '.mcp.json') || skippedWalkDirs.has(entry.name)) continue
+        const file = path.join(root, entry.name)
+        if (entry.isSymbolicLink()) {
+          onError(inputFailure('SYMLINK'))
+        } else if (entry.isDirectory()) {
+          if (depth >= MAX_WALK_DEPTH) inputError('DISCOVERY_LIMIT')
+          try {
+            walk(file, depth + 1)
+          } catch (error) {
+            const code = errorCode(error)
+            if (code === 'DISCOVERY_LIMIT') throw error
+            onError(code === 'ENOENT' || code === 'ENOTDIR' ? inputFailure('NOT_FOUND') : error)
+          }
+        } else if (/\.(json|ya?ml)$/.test(entry.name)) {
+          found.push({ source: source + ' #' + (found.length + 1), origin, file,
+            layout: entry.name.endsWith('.json') ? layout : 'mcpServers[]' })
+        }
+      }
+    }
+    walk(dir, 0)
+    return found
+  }
+  for (const { name } of boundedEntries(dir, MAX_DISCOVERY_ENTRIES)) {
     if (input.directory === 'exports') {
       const id = /^([a-z0-9-]+)\.(jsonc?|ya?ml|toml)$/.exec(name)
       const profile = id && exportProfiles.get(id[1])
@@ -296,6 +339,8 @@ function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
     }
     let file: string
     if (input.directory === 'studio' && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
+      file = path.join(dir, name, 'mcp.json')
+    else if (input.directory === 'vscode' && /^-?[0-9a-f]{1,8}$/.test(name))
       file = path.join(dir, name, 'mcp.json')
     else if (input.directory === 'archon' && /^[^.].*\.json$/.test(name))
       file = path.join(dir, name)
@@ -335,7 +380,7 @@ export function automaticInputs(
     try {
       if (input.directory === 'qwenpaw')
         input.file = qwenPawDirectory(input.file, home, env.QWENPAW_WORKING_DIR)
-      return expandDirectory(input)
+      return expandDirectory(input, error => onError(reportError(input.source, error)))
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(errorCode(error))) onError(reportError(input.source, error))
       return []
@@ -441,26 +486,30 @@ export function discoverWorkspaceConfigs(
     for (const { input, parts } of projects) {
       if (names.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path.join(dir, ...parts) })
     }
+    function discoveryError(error: unknown) {
+      // Skipping a linked config during comparison could look like a removal.
+      const code = errorCode(error)
+      if (code !== 'ENOENT' && code !== 'ENOTDIR' && (code !== 'SYMLINK' || comparing)) onError(error)
+    }
     function collect(input: Candidate) {
       try {
         if (input.directory) {
-          for (const child of expandDirectory(input, lines)) collect(child)
+          for (const child of expandDirectory(input, discoveryError, lines)) collect(child)
         } else {
           assertSafeChain(input.file)
           found.push(input)
         }
       } catch (error) {
-        // Skipping a linked config during comparison could look like a removal.
-        const code = errorCode(error)
-        if (code !== 'ENOENT' && code !== 'ENOTDIR' && (code !== 'SYMLINK' || comparing)) onError(error)
+        discoveryError(error)
       }
     }
     inputs.forEach(collect)
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue
-      // Only the export reader should decide what is a profile file here.
+      // The directory readers own these subtrees, including their limits.
       if (entry.name.toLowerCase() === 'clients' && path.basename(dir).toLowerCase() === '.mcp-security-audit') continue
+      if (entry.name.toLowerCase() === 'mcpservers' && path.basename(dir).toLowerCase() === '.continue') continue
       if (skippedWalkDirs.has(entry.name)) continue
       // Reaching the boundary is harmless until a real candidate subtree is omitted.
       if (depth === MAX_WALK_DEPTH) {
