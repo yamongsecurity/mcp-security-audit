@@ -16,7 +16,7 @@ const single = path.basename(script)
 const archive = name.replace(/^@/, '').replace('/', '-') + '-' + version + '.tgz'
 const contents = [
   'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'package.json', script,
-  'docs/README.md', 'docs/scanning.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md', 'docs/policy.md',
+  'docs/README.md', 'docs/scanning.md', 'docs/clients.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md', 'docs/policy.md',
   ...['ko', 'ja', 'zh-CN', 'es'].flatMap(lang => ['docs/' + lang + '/README.md', 'docs/' + lang + '/rules.md']),
   'schemas/report-v1.json', 'schemas/baseline-v1.json', 'schemas/policy-v1.json',
 ]
@@ -108,6 +108,7 @@ async function verify(files) {
   for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json']) {
     fs.copyFileSync(path.join(root, 'tests/fixtures', file), path.join(temp, file))
   }
+  fs.writeFileSync(path.join(temp, 'goose.yaml'), 'extensions:\n  example:\n    type: stdio\n    cmd: node\n    args: [server.js]\n')
   const saved = runInstalled(['--path', '../codex.toml', '--emit-baseline'], 0)
   fs.writeFileSync(path.join(temp, 'baseline.json'), saved.stdout)
   fs.writeFileSync(path.join(temp, 'policy.json'), JSON.stringify({
@@ -121,6 +122,7 @@ async function verify(files) {
     }
   }
   for (const [file, code, options = []] of [
+    ['goose.yaml', 0, ['--client', 'goose']],
     ['codex.toml', 0], ['risky.json', 1], ['absent.json', 2],
     ['hardened.json', 1, ['--baseline', '../baseline.json', '--policy', '../policy.json']],
     ['supply-chain.json', 1, ['--supply-chain', '--lockfile', '../npm-evidence.json']],

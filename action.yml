@@ -4,6 +4,9 @@ inputs:
   path:
     description: A repository-relative MCP configuration file. Choose either path or workspace.
     required: false
+  client:
+    description: Client profile ID from --list-clients. Requires path.
+    required: false
   workspace:
     description: A repository-relative directory for bounded discovery. Use a dot for the checkout root.
     required: false
@@ -52,6 +55,7 @@ runs:
       shell: bash
       env:
         MCP_FILE: ${{ inputs.path }}
+        MCP_CLIENT: ${{ inputs.client }}
         MCP_WORKSPACE: ${{ inputs.workspace }}
         MCP_SUPPLY_CHAIN: ${{ inputs.supply-chain }}
         MCP_LOCKFILE: ${{ inputs.lockfile }}
@@ -101,6 +105,13 @@ runs:
         report="$(mktemp -d "$RUNNER_TEMP/mcp.XXXXXXXX")/report.sarif"
         code=0
         args=("$mode" "./$target" --sarif)
+        if [[ -n "$MCP_CLIENT" ]]; then
+          if [[ -z "$MCP_FILE" || ! "$MCP_CLIENT" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "::error::client requires a path and a valid client ID."
+            exit 2
+          fi
+          args+=(--client "$MCP_CLIENT")
+        fi
         if [[ "$MCP_ANNOTATIONS" == true || "$MCP_UPLOAD_SARIF" == true ]]; then
           args+=(--repository-root "$GITHUB_WORKSPACE")
         fi
@@ -117,6 +128,10 @@ runs:
           fi
         fi
         node "$GITHUB_ACTION_PATH/scanner/check-mcp-posture.mjs" "${args[@]}" > "$report" || code=$?
+        if [[ "$code" == 2 && ! -s "$report" ]]; then
+          echo "::error::Invalid scan options. Check the client ID against --list-clients."
+          exit 2
+        fi
         coverage=$(jq -er '.runs[0].properties | select(.schemaVersion == 1) | .coverage.status' "$report")
         {
           echo "sarif-file=$report"

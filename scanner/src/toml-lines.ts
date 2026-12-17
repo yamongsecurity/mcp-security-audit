@@ -9,6 +9,7 @@ export function indexToml(text: string, doc: unknown, mark: Mark) {
   let offset = 0
   let line = 1
   let table = doc
+  const positions = new WeakMap<unknown[], number>()
 
   function advance() {
     const ch = text[offset++]
@@ -60,13 +61,13 @@ export function indexToml(text: string, doc: unknown, mark: Mark) {
         while (offset < text.length && /[A-Za-z0-9_-]/.test(text[offset])) advance()
         key = text.slice(start, offset)
       }
-      if (parent === doc && key !== 'mcp_servers') parent = undefined
       if (isMap(parent) && Object.hasOwn(parent, key)) {
         mark(parent, key, line)
         parent = parent[key]
       } else parent = undefined
       trivia()
       if (text[offset] !== '.') break
+      if (Array.isArray(parent)) parent = parent[(positions.get(parent) ?? 0) - 1]
       advance()
     } while (offset < text.length)
     return parent
@@ -112,10 +113,14 @@ export function indexToml(text: string, doc: unknown, mark: Mark) {
       if (arrayTable) advance()
       table = keyPath(doc)
       expect(']')
-      // Arrays of tables are outside the supported Codex server map.
       if (arrayTable) {
         expect(']')
-        table = undefined
+        if (Array.isArray(table)) {
+          const index = positions.get(table) ?? 0
+          positions.set(table, index + 1)
+          mark(table, String(index), line)
+          table = table[index]
+        } else table = undefined
       }
     } else assignment(table)
     trivia()

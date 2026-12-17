@@ -14,6 +14,8 @@ node scanner/check-mcp-posture.mjs
 
 | Task | Arguments to append |
 | --- | --- |
+| List profiles without reading any settings | `--list-clients` |
+| Select the format of one named input | `--client opencode --path ./example.jsonc` |
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
 | Compare with a [private baseline](policy.md) | `--path .mcp.json --baseline .mcp-baseline.json` |
@@ -28,7 +30,7 @@ node scanner/check-mcp-posture.mjs
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
-For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC and Codex TOML and writes the report to standard output. It does not run configured commands, expand credential references or contact a server.
+For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules and other inputs use the common server containers. It does not run configured commands, expand credential references or contact a server.
 
 ## Server inventory
 
@@ -51,29 +53,30 @@ Add `--json` to include an `inventory` array. Without `--inventory`, the report 
 | Field | Interpretation |
 | --- | --- |
 | `location`, `findingCount` | Match the location to the start of a finding's location in this report. Positions can change when you edit a configuration. |
-| `client`, `scope` | Discovery uses file conventions and recognized containers. Scope can be `user`, `project`, `managed` or `unknown`. An explicit `--path` usually leaves scope unknown. The client is `null` for explicit JSON files. |
+| `client`, `scope` | Discovery uses file conventions and recognized containers. Scope can be `user`, `project`, `managed` or `unknown`. An explicit `--path` usually leaves scope unknown. For an explicit file, `--client` sets the label. Without it the label is Codex for TOML or `null` otherwise. |
 | `transport`, `runner` | Local commands use `stdio`. URL entries use `http` or `sse` where identifiable, otherwise `remote`. Mixed endpoints can be `unknown`. Unrecognized commands appear as `custom`. |
 | `package`, `declaredVersion` | The scanner reports recognized package names and simple numeric versions from launch arguments. Private names, free-form tags, image tags and unavailable versions are omitted or `null`. The scanner never looks up installed versions. |
 | `enabled` | Explicit `enabled` or inverted `disabled` boolean. Missing or conflicting settings give `null`. Disabled entries still receive the same checks and can affect the exit code. |
 
 ## Auto-discovered client locations
 
-With no explicit input, the scanner checks known user, managed and current-project locations for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI and Codex**.
+With no explicit input, the scanner checks known user, managed and current-project settings. The [client catalog](clients.md#automatic-discovery) lists all profiles, their input layouts, sources and discovery modes. The table below details platform paths and overrides for the original locations.
 
 <details>
-<summary>Show configuration paths for all 11 clients</summary>
+<summary>Show platform paths and overrides</summary>
 
 | Client | Discovered paths |
 | --- | --- |
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
 | Claude Code | `~/.claude.json` (global and per-project `mcpServers`), `./.mcp.json`, and system `managed-mcp.json` |
 | Cursor | `~/.cursor/mcp.json` and `./.cursor/mcp.json` |
-| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` overrides `~/.copilot`), `./.mcp.json`, user `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
+| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | `./.mcp.json`, user `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` overrides `~/.copilot`), `./.github/mcp.json`, shared `./.mcp.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | [Cline](https://github.com/cline/cline/blob/main/docs/mcp/mcp-overview.mdx) | CLI `~/.cline/data/settings/cline_mcp_settings.json` (override with `CLINE_MCP_SETTINGS_PATH`) and extension `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | Roo Code | `Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` |
 | Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
-| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) |
+| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) and [`~/.continue/config.yaml`](https://docs.continue.dev/reference) (inline `mcpServers` array) |
 | Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
 | [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml` ([`CODEX_HOME`](https://developers.openai.com/codex/config-advanced/) overrides `~/.codex`) and `./.codex/config.toml` |
 
@@ -83,13 +86,13 @@ The scanner uses the platform's application settings directory for paths startin
 
 **Codex TOML.** The scanner reads top-level `[mcp_servers.<name>]` declarations with a `command` or `url`. Each file is inspected independently. It does not merge layers, infer project trust, resolve credential references, run header helpers or check whether a server is running. A partial declaration without a launch target produces `INVALID_ENTRY`. Discovery skips valid shared settings without an MCP list. Passing such a file directly with `--path` reports `UNSUPPORTED`.
 
-**Workspace discovery has a narrower scope.** It looks for `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json` and `.codex/config.toml` up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files. Excluded directories and links are outside the workspace search scope.
+**Workspace discovery.** The scanner looks for the project files listed above and the `./` paths in the [catalog](clients.md#automatic-discovery) up to five levels deep, visiting at most 2,000 directories per root. It skips linked entries and common dependency and build directories. Use `--path` for other files. Excluded directories and links are outside the workspace search scope.
 
 The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if that directory might be empty. This tells you where discovery stopped. The scanner cannot tell whether the skipped directory contains MCP settings.
 
 ## Scanning dotfiles
 
-Use regular files on local storage. The scanner rejects UNC paths and files larger than 8 MiB. A network mount can still appear local to the OS.
+Use regular files on local storage. The scanner rejects UNC paths and files larger than 8 MiB. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.
 
 <details>
 <summary>Using a dotfile manager or seeing a SYMLINK error?</summary>

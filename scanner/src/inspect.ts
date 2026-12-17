@@ -1,6 +1,7 @@
 import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
+import { profileServer, selectServers } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
@@ -84,15 +85,26 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const codex = origin.client === 'Codex'
+  const layout = options.layout === 'standard' ? undefined : options.layout
 
-  const scanList = (list: unknown, prefix: string, scope = origin.scope, project?: string, container = prefix) => {
+  const scanList = (
+    list: unknown, prefix: string, scope = origin.scope, project?: string, container = prefix, array = false,
+  ) => {
     matchedContainer = true
-    if (!isMap(list) && !(Array.isArray(list) && prefix === 'experimental.modelContextProtocolServers')) {
+    if (!isMap(list) && !Array.isArray(list)) {
+      invalid++
+      return
+    }
+    if (prefix !== 'experimental.modelContextProtocolServers' && Array.isArray(list) !== array) {
       invalid++
       return
     }
     Object.entries(list).forEach(([key, entry], index) => {
-      const server = codex ? normalizeCodex(entry) : normalizeServerEntry(entry)
+      // Goose also stores its own built-in tools in the extensions map.
+      if (layout === 'extensions' && isMap(entry) && typeof entry.type === 'string' &&
+        ['builtin', 'platform', 'frontend', 'inline_python'].includes(entry.type)) return
+      const server = codex ? normalizeCodex(entry) :
+        layout && isMap(entry) ? profileServer(entry, layout) : normalizeServerEntry(entry)
       if (!isServer(server)) {
         invalid++
         return
@@ -100,7 +112,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
       servers++
       const before = findings.length
-      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex)
+      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex, layout)
       const evidence = checkServer(server, location, host, home, findings, options, locate)
       const { launch } = evidence
       if (options.observe && isMap(entry)) {
@@ -120,12 +132,17 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     })
   }
 
-  if (!isMap(doc)) inputError('INVALID_CONFIG')
-  if (codex) {
+  if (layout) {
+    selectServers(doc, layout, (list, label, array) => scanList(list, label, origin.scope, undefined, label, array))
+  } else if (!isMap(doc)) inputError('INVALID_CONFIG')
+  else if (codex) {
     if (Object.hasOwn(doc, 'mcp_servers')) scanList(doc.mcp_servers, 'mcp_servers')
   } else {
     for (const key of ['mcpServers', 'servers', 'managedMcpServers', 'context_servers']) {
-      if (Object.hasOwn(doc, key)) scanList(doc[key], key, key === 'managedMcpServers' ? 'managed' : origin.scope)
+      if (Object.hasOwn(doc, key)) {
+        const array = key === 'mcpServers' && origin.client === 'Continue' && Array.isArray(doc[key])
+        scanList(doc[key], key, key === 'managedMcpServers' ? 'managed' : origin.scope, undefined, key, array)
+      }
     }
     const mcp = doc.mcp
     const nested = isMap(mcp) && Object.hasOwn(mcp, 'servers')

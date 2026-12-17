@@ -11,13 +11,14 @@ const dbPassword =
 const knownTokenLiteral =
   /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/
 
-function isCredentialReference(value: string) {
-  return reference.test(value.replace(/^(?:Bearer|Basic|Token)\s+/i, ''))
+function isCredentialReference(value: string, braceEnv = false) {
+  const token = value.replace(/^(?:Bearer|Basic|Token)\s+/i, '')
+  return reference.test(token) || (braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token))
 }
 
-function literalHeader(key: string, value: string) {
+function literalHeader(key: string, value: string, braceEnv = false) {
   const v = value.trim()
-  return v && !isCredentialReference(v) &&
+  return v && !isCredentialReference(v, braceEnv) &&
     (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v) || knownTokenLiteral.test(v))
 }
 
@@ -77,7 +78,7 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
   }
 }
 
-export function checkEndpoints(server: Server, codex: boolean, add: Add) {
+export function checkEndpoints(server: Server, codex: boolean, add: Add, braceEnv: boolean) {
   for (const urlField of ['url', 'serverUrl', 'httpUrl'] as const) {
     if (typeof server[urlField] === 'string' && server[urlField].trim()) {
       inspectRemoteUrl(server[urlField].trim(), '.' + urlField, add)
@@ -96,7 +97,7 @@ export function checkEndpoints(server: Server, codex: boolean, add: Add) {
   }
 
   for (const [hk, hv] of Object.entries(server.headers ?? {})) {
-    if (literalHeader(hk, hv)) {
+    if (literalHeader(hk, hv, braceEnv)) {
       add(
         'HIGH',
         'REMOTE_SECRET',
@@ -159,7 +160,7 @@ export function checkArguments(command: string, args: string[], add: Add) {
 }
 
 export function checkEnvironment(
-  configured: Record<string, string>, env: Record<string, string>, args: string[], command: string, add: Add,
+  configured: Record<string, string>, env: Record<string, string>, args: string[], command: string, add: Add, braceEnv: boolean,
 ) {
   // Wrapper assignments are process arguments. Only summarize keys from the configured env block.
   const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim())
@@ -168,7 +169,7 @@ export function checkEnvironment(
     const keys = vars.map((k) =>
       !values.has(k) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k) ? k : MASK,
     )
-    const literalCount = vars.filter((k) => !isCredentialReference(configured[k].trim())).length
+    const literalCount = vars.filter((k) => !isCredentialReference(configured[k].trim(), braceEnv)).length
     add('INFO', 'ENV_CREDENTIALS', '.env', 'Review credential lifetime and storage.', {
       count: keys.length,
       keys,

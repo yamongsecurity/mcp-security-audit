@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Expand to [111 client profiles](docs/clients.md) with 60 automatic and 51 explicit file inputs. Use `--list-clients`, `--client ID --path FILE` or the GitHub Action's optional `client` input. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Read additional JSON layouts, TOML tables and arrays, and bounded YAML. Preserve physical source locations for normalized fields in repository SARIF.
+- Workspace scans now look for more project settings. Check the inventory before adopting a new baseline. Use the same client selection for both scans.
+
 ## 1.0.0-rc.1 · 2026-12-17
 
 First public release candidate for the offline scanner and GitHub Action. This preview is for evaluating configuration coverage, findings and CI integration before 1.0.0. The [GitHub release](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1) includes the standalone script and an offline package. No npm registry publication is planned for this candidate.

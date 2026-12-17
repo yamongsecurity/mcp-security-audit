@@ -1,3 +1,4 @@
+import type { Layout } from './clients'
 import type { Observer } from './baseline'
 import type { Point, SourceLines } from './source-lines'
 import type { SupplyInputs } from './supply-chain'
@@ -12,6 +13,7 @@ export interface Options {
   requireProxy?: boolean
   inventory?: boolean
   origin?: Origin
+  layout?: Layout
   supplyChain?: SupplyInputs
   lines?: SourceLines
   observe?: Observer
