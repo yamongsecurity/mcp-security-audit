@@ -1,0 +1,14 @@
+{
+  "policyVersion": 1,
+  "rules": {
+    "PERMISSION_EXPANSION": "HIGH"
+  },
+  "exceptions": [
+    {
+      "rule": "PERMISSION_EXPANSION",
+      "changeId": "72849ed56ffcabc58c49c21d154b55fab5a5135ad9928cb507bad7e4ecf2712b",
+      "expires": "2099-01-01",
+      "reason": "Approved synthetic read grant"
+    }
+  ]
+}
