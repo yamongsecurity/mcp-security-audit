@@ -14,6 +14,12 @@ node scanner/check-mcp-posture.mjs --path ./config.json --inventory --json
 3. Confirm `coverage.status` is `COMPLETE` and the expected servers are present. Check the affected server for the original rule ID and review any new findings. Positions can shift when you edit the file.
 4. A few findings call for review even after mitigation. For example, check `literalCount` for `ENV_CREDENTIALS` and verify the browser profile separately for `BROWSER_SCOPE`. Removing or disabling a server is a different change from fixing its settings. Disabled declarations are still inspected.
 
+## Supply chain
+
+| Rule | Trigger example | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `PACKAGE_ADVISORY` · HIGH or WARN | With `--supply-chain`, `npx mcp-remote@0.1.15` matches [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). A declared high or critical match gives HIGH. Moderate or lockfile-only matches give WARN. | Check the upstream fix, update the declaration and relevant lockfile, and repeat the scan. `0.1.16` falls outside this advisory's range. | Only [selected ranges](supply-chain.md#included-advisories) and exact numeric versions are compared. Review the snapshot date and both evidence sources. |
+
 ## Credentials
 
 | Rule | Trigger example | Change and recheck | Limit |

@@ -51,11 +51,60 @@
         }
       }
     },
+    "supplyChain": {
+      "type": "object",
+      "required": ["snapshot", "entries"],
+      "properties": {
+        "snapshot": {
+          "type": "object",
+          "required": ["status", "source", "revision", "asOf", "expires", "sha256"],
+          "properties": {
+            "status": { "enum": ["FRESH", "EXPIRED", "INVALID"] },
+            "source": { "type": ["string", "null"] },
+            "revision": { "type": ["string", "null"], "pattern": "^[a-f0-9]{40}$" },
+            "asOf": { "$ref": "#/definitions/date" },
+            "expires": { "$ref": "#/definitions/date" },
+            "sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+          }
+        },
+        "entries": { "type": "array", "items": { "$ref": "#/definitions/package" } }
+      }
+    },
     "inventory": { "type": "array", "items": { "$ref": "#/definitions/server" } }
   },
   "definitions": {
     "count": { "type": "integer", "minimum": 0 },
     "strings": { "type": "array", "items": { "type": "string" } },
+    "date": { "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "advisory": { "type": "string", "pattern": "^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$" },
+    "evidence": {
+      "type": "object",
+      "required": ["status", "version"],
+      "properties": {
+        "status": { "enum": ["MATCH", "NO_MATCH", "EXPIRED", "INVALID", "NO_DATA", "UNKNOWN_VERSION", "UNSUPPORTED", "NOT_PROVIDED", "MISSING"] },
+        "version": { "type": ["string", "null"], "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}$" },
+        "advisories": { "type": "array", "items": { "$ref": "#/definitions/advisory" } }
+      }
+    },
+    "package": {
+      "type": "object",
+      "required": ["location", "ecosystem", "package", "declared", "locked", "conflict"],
+      "properties": {
+        "location": { "type": "string" },
+        "ecosystem": { "enum": ["npm", "PyPI", null] },
+        "package": { "type": ["string", "null"] },
+        "declared": { "$ref": "#/definitions/evidence" },
+        "locked": {
+          "allOf": [
+            { "$ref": "#/definitions/evidence" },
+            { "type": "object", "required": ["integrity"], "properties": {
+              "integrity": { "enum": ["RECORDED", "MISSING", "UNRECOGNIZED", null] }
+            } }
+          ]
+        },
+        "conflict": { "type": "boolean" }
+      }
+    },
     "finding": {
       "type": "object",
       "required": ["severity", "rule", "location", "message"],
@@ -65,6 +114,7 @@
         "location": { "type": "string" },
         "message": { "type": "string" },
         "package": { "type": "string" },
+        "advisory": { "$ref": "#/definitions/advisory" },
         "value": { "const": "<redacted>" },
         "keys": { "$ref": "#/definitions/strings" },
         "count": { "$ref": "#/definitions/count" },

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "DEMO_BRIDGE_PRIVATE": { "command": "npx", "args": ["-y", "mcp-remote@0.1.15"] },
+    "DEMO_BROWSER_PRIVATE": { "command": "npx", "args": ["@playwright/mcp@0.0.40"] },
+    "DEMO_GIT_PRIVATE": { "command": "uvx", "args": ["mcp-server-git==2025.12.18", "--repository", "./docs"] }
+  }
+}

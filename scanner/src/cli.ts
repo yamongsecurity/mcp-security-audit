@@ -9,12 +9,15 @@ import {
 import { inspect } from './inspect'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
+import { advisorySnapshot, lockPackages, type SupplyInputs } from './supply-chain'
+
+export { advisorySnapshot }
 
 export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json | --sarif] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif] [--help]'
 const help = [
   usage,
   '',
@@ -24,6 +27,8 @@ const help = [
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
   '  --inventory       List all recognized servers, including those without findings.',
+  '  --supply-chain    Check selected npm and PyPI versions against bundled advisories.',
+  '  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.',
   '  --json            Print a versioned JSON report with redacted values.',
   '  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.',
   '',
@@ -40,12 +45,18 @@ function main(argv: string[]) {
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
+  const supplyChain = argv.includes('--supply-chain')
+  let lockfile: string | undefined
   const asSarif = argv.includes('--sarif')
   if (asSarif && (json || inventory)) return usageError(json)
   const custom: Input[] = []
   const workspaces = []
   for (let i = 0; i < argv.length; i++) {
-    if (['--json', '--sarif', '--require-proxy', '--inventory'].includes(argv[i])) continue
+    if (['--json', '--sarif', '--require-proxy', '--inventory', '--supply-chain'].includes(argv[i])) continue
+    if (argv[i] === '--lockfile' && !lockfile && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      lockfile = argv[++i]
+      continue
+    }
     if (argv[i] === '--help' || argv[i] === '-h') {
       console.log(help)
       return
@@ -61,11 +72,31 @@ function main(argv: string[]) {
     return usageError(json)
   }
 
+  if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json)
   const scan: Scan = {
     files: 0, servers: 0, counts: { HIGH: 0, WARN: 0, INFO: 0 }, findings: [], errors: [],
     coverage: { empty: [], unsupported: [], limits: [] },
   }
   if (inventory) scan.inventory = []
+  let supply: SupplyInputs | undefined
+  if (supplyChain) {
+    const snapshot = advisorySnapshot()
+    supply = { snapshot }
+    scan.supplyChain = { snapshot, entries: [] }
+    if (snapshot.status === 'INVALID')
+      scan.errors.push({
+        source: 'Advisories', code: 'INVALID_SNAPSHOT',
+        message: 'Advisory digest or date check failed. Verify the scanner and system clock.',
+      })
+    if (lockfile) {
+      try {
+        supply.lock = lockPackages(lockfile)
+      } catch (e) {
+        supply.lock = null
+        scan.errors.push(reportError('Lockfile', e))
+      }
+    }
+  }
   const paths: Input[] = []
 
   const automatic = !custom.length && !workspaces.length
@@ -93,7 +124,7 @@ function main(argv: string[]) {
       if (seen.has(full)) continue
       seen.add(full)
       const doc = readLocal(full, origin.client === 'Codex')
-      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin })
+      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin, supplyChain: supply })
       if (shared && !result.matchedContainer) {
         continue
       }
@@ -101,6 +132,7 @@ function main(argv: string[]) {
       if (!result.matchedContainer) scan.coverage.unsupported.push(source)
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source)
       scan.servers += result.servers
+      if (result.entries) for (const entry of result.entries) scan.supplyChain?.entries.push(entry)
       if (result.inventory) for (const entry of result.inventory) scan.inventory?.push(entry)
       if (result.invalid)
         scan.errors.push({ source, code: 'INVALID_ENTRY', message: 'Some server entries have an invalid shape.' })

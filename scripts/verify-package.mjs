@@ -29,7 +29,7 @@ try {
   const script = 'scanner/check-mcp-posture.mjs'
   const [packed] = JSON.parse(npm(['pack', '--json', '--pack-destination', temp], root))
   assert.deepEqual(packed.files.map(f => f.path).sort(), [
-    'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'docs/reporting.md', 'docs/rules.md',
+    'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md',
     'package.json', 'schemas/report-v1.json', script,
   ].sort(), 'Unexpected package contents')
 
@@ -53,11 +53,16 @@ try {
   const ajv = new Ajv({ strict: true })
   const validate = ajv.compile(read(path.join(pkg, 'schemas/report-v1.json')))
   const env = { PATH: process.env.PATH, HOME: temp, USERPROFILE: temp }
-  for (const [file, code] of [['codex.toml', 0], ['risky.json', 1], ['absent.json', 2]]) {
+  const lockfile = path.join(temp, 'npm-evidence.json')
+  fs.copyFileSync(path.join(root, 'tests/fixtures/npm-evidence.json'), lockfile)
+  for (const [file, code, options = []] of [
+    ['codex.toml', 0], ['risky.json', 1], ['absent.json', 2],
+    ['supply-chain.json', 1, ['--supply-chain', '--lockfile', lockfile]],
+  ]) {
     const input = path.join(temp, file)
     if (code !== 2) fs.copyFileSync(path.join(root, 'tests/fixtures', file), input)
     for (const format of [['--json'], ['--json', '--inventory'], ['--sarif']]) {
-      const args = ['--path', input, ...format]
+      const args = ['--path', input, ...options, ...format]
       const local = run(process.execPath, [copy, ...args], standalone, code, env)
       const packaged = run(installed, args, install, code, env)
       assert.equal(packaged.stdout, local.stdout, 'Installed and standalone reports differ for ' + file)
@@ -71,7 +76,10 @@ try {
       } else {
         assert.equal(report.version, '2.1.0')
         assert.equal(report.runs[0].invocations[0].exitCode, code)
-        if (code === 1) assert.ok(report.runs[0].results.some(f => f.ruleId === 'DB_PASSWORD' && f.level === 'error'))
+        if (code === 1) {
+          const rule = file === 'risky.json' ? 'DB_PASSWORD' : 'PACKAGE_ADVISORY'
+          assert.ok(report.runs[0].results.some(f => f.ruleId === rule && f.level === 'error'))
+        }
       }
     }
   }

@@ -9,7 +9,10 @@ interface ContainerOption {
   valueIndex: number
 }
 
+export type PackageSpec = { ecosystem: 'npm' | 'PyPI', name: string, version: string }
+
 export interface Launch {
+  packages?: PackageSpec[]
   name: string
   runner: string
   version?: string
@@ -42,6 +45,20 @@ function specOf(text: string) {
   const clean = text.replace(/^(?:npm|jsr):/, '')
   const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean)
   return { name: m?.[1] || '', version: m?.[2] || '' }
+}
+
+// Keep ecosystem and package syntax together. A binary, image or similarly
+// named package from another registry is insufficient evidence for a match.
+function packageSpec(text: string, python: boolean, version = '', uvShorthand = false): PackageSpec | null {
+  if (python) {
+    const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, '$1==') : text
+    const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request)
+    if (!m) return null
+    const name = m[1].toLowerCase().replace(/[-_.]+/g, '-')
+    return { ecosystem: 'PyPI', name, version: version && text !== m[1] ? '' : version || m[2] || '' }
+  }
+  const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text)
+  return m ? { ecosystem: 'npm', name: m[1], version: m[2] || '' } : null
 }
 
 const containerValueFlags = new Set([
@@ -270,13 +287,14 @@ export function launch(command: string, args: string[], start: number): Launch {
       if (denoValueFlags.has(flag)) i++
     }
     const target = args[i] || ''
+    const spec = target.startsWith('npm:') ? packageSpec(target.slice(4), false) : null
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target)
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
     return {
       name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1,
-      scriptIndex: i, denoAllIndex, denoWriteIndex,
+      scriptIndex: i, denoAllIndex, denoWriteIndex, packages: spec ? [spec] : [],
     }
   }
 
@@ -304,6 +322,8 @@ export function launch(command: string, args: string[], start: number): Launch {
   let version = ''
   let shellCommand
   const specs = []
+  const requests: string[] = []
+  const uv = runner === 'uvx' || uvTool
   let i = start
   for (; i < args.length; i++) {
     const arg = args[i]
@@ -318,8 +338,13 @@ export function launch(command: string, args: string[], start: number): Launch {
     // -p selects Python for uvx, requests parseable output for npm and selects a package for npx.
     else if (k === '-p' && (runner === 'uvx' || uvTool)) val()
     else if (k === '-p' && npmExec) continue
-    else if (['--from', '--package', '-p', '--spec'].includes(k)) specs.push(val())
-    else if (k === '--version' && python) version = val()
+    else if (['--from', '--package', '-p', '--spec'].includes(k)) {
+      const value = val()
+      specs.push(value)
+      // Attribute explicit requests only to launchers that own that option.
+      if ((k === '--from' && uv) || (k === '--spec' && pipxRun) || (k === '--package' && npm) ||
+          (k === '-p' && (runner === 'npx' || yarnDlx || bunX || runner === 'bunx'))) requests.push(value)
+    } else if (k === '--version' && python) version = val()
     else if (
       [
         '--with',
@@ -339,5 +364,7 @@ export function launch(command: string, args: string[], start: number): Launch {
   const parsed = source.map(specOf)
   const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0]
   const floating = parsed.some((p) => !exact.test(version || p.version))
-  return { name: selected?.name ?? '', runner, version: version || selected?.version, floating, offset: i + 1, shellCommand }
+  const packages = (specs.length ? requests : source).flatMap(text =>
+    packageSpec(text, python, uv ? version : '', uv && !specs.length) ?? [])
+  return { name: selected?.name ?? '', packages, runner, version: version || selected?.version, floating, offset: i + 1, shellCommand }
 }
