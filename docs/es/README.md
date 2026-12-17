@@ -16,6 +16,8 @@ El análisis es estático. Describe lo que indican los ajustes, pero no demuestr
 
 ## Inicio rápido
 
+Para probar la **[versión candidata v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**, descargue `check-mcp-posture.mjs` y `LICENSE`, [verifique los archivos](../reporting.md#verify-a-github-release) y ejecute `node check-mcp-posture.mjs --help`. Los ejemplos siguientes se incluyen en el repositorio de código fuente.
+
 El escáner funciona con Node.js 18 o posterior en Linux, macOS y Windows.
 
 Clone el repositorio y ejecute el ejemplo desde su directorio raíz.

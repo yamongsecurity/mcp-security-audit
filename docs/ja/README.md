@@ -15,6 +15,8 @@ MCP Security Audit は、AI 開発ツールに接続された Model Context Prot
 
 ## すぐ試す
 
+**[リリース候補 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** を試すには、`check-mcp-posture.mjs` と `LICENSE` をダウンロードし、[ファイルを検証](../reporting.md#verify-a-github-release)してから `node check-mcp-posture.mjs --help` を実行します。以下のサンプルはソースリポジトリにあります。
+
 リポジトリを取得し、リポジトリのルートで Node.js 18 以降を実行します。
 
 ```sh

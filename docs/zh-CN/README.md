@@ -13,6 +13,8 @@ MCP Security Audit 是一款面向开发者和安全团队的开源静态扫描�
 
 ## 快速开始
 
+试用**[候选版本 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** 时，请下载 `check-mcp-posture.mjs` 和 `LICENSE`，先[验证文件](../reporting.md#verify-a-github-release)，再执行 `node check-mcp-posture.mjs --help`。下方示例文件位于源码仓库中。
+
 克隆仓库并进入仓库根目录，然后执行命令。先检查仓库提供的合成示例，避免读取自己的配置文件。
 
 ```sh
