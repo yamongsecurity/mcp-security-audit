@@ -58,7 +58,7 @@ The example inspects six servers. Its coverage section looks like this.
 | `PARTIAL` | A workspace limit omitted a subtree, or some recognized inputs were usable alongside unsupported or failed inputs. Review retained findings. |
 | `ERROR` | Input errors prevented inspection of any valid list. A missing explicit file or malformed JSON, TOML or YAML produces this status when scanned alone. |
 
-`coverage.empty` and `coverage.unsupported` contain file labels. `coverage.limits` lists workspace labels and `DEPTH_LIMIT` or `DIRECTORY_LIMIT` codes. Workspace and file numbers start at 1. Files with the same resolved path are counted once. See `errors` for invalid entries and read failures. Invalid CLI arguments produce a usage error before scanning.
+`coverage.empty` and `coverage.unsupported` contain file labels. `coverage.limits` lists workspace labels and `DEPTH_LIMIT` or `DIRECTORY_LIMIT` codes. Workspace and file numbers start at 1. Files with the same resolved path are counted once. See `errors` for invalid entries, read failures and [unresolved Flowise server IDs or masked Langflow values](scanning.md#flowise-and-langflow). Invalid CLI arguments produce a usage error before scanning.
 
 > [!IMPORTANT]
 > **Empty or incomplete scans can exit with code 0.** Unrecognized configurations and workspace limits alone do not change the exit code.

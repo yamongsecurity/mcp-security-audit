@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect [Flowise flow exports and Langflow JSON imports](docs/scanning.md#flowise-and-langflow). Flowise variable references no longer count as literal credentials. Langflow checks split `mcp-proxy` header arguments. Registered Flowise server IDs and masked Langflow values report incomplete coverage and exit 2.
+
 - Detect literal tokens and credentials referenced by headers in [RAGFlow JSON exports](docs/scanning.md#ragflow-and-weknora). The WeKnora profile also accepts a single remote `url` entry. Both profiles continue to use private JSON files.
 
 - Inspect [DeepChat and ChatWise snapshots](docs/scanning.md#sqlite-snapshots) with `--deepchat-snapshot FILE` or `--chatwise-snapshot FILE`. Automatic discovery stays unchanged. DeepChat JSON imports also check `customHeaders`.

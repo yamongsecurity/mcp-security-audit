@@ -113,12 +113,12 @@ var init_clients = __esm({
       client("dive", "Dive", "mcpServers", ["~/.dive/config/mcp_config.json"]),
       client("eigent", "Eigent", "mcpServers", ["~/.eigent/mcp.json"]),
       client("fastmcp", "FastMCP CLI", "mcpServers", "mcp.json"),
-      client("flowise", "Flowise", "single", []),
+      client("flowise", "Flowise", "flowise", []),
       client("hive", "Aden Hive", "servers[]", "mcp_servers.json"),
       client("huggingchat-ui", "Hugging Face Chat UI", "huggingchat-ui", []),
       client("jan", "Jan", "mcpServers", ["$data/Jan/data/mcp_config.json"]),
       client("jetbrains-ai", "JetBrains AI Assistant", "mcpServers", ["./.ai/mcp/mcp.json"]),
-      client("langflow", "Langflow", "mcpServers", []),
+      client("langflow", "Langflow", "langflow", []),
       client("litellm", "LiteLLM", "mcp_servers", ["./litellm_config.yaml"], true),
       llamaCpp,
       client("lobe", "LobeHub", "mcpServers", []),
@@ -7919,10 +7919,70 @@ function llamaSettings(doc, exported, visit3) {
   if (typeof value !== "string") return visit3(value, label, true);
   visit3(value.trim() ? decode(value) : [], label, true, { parent: settings, key: "mcpServers" });
 }
+function flowise(doc, visit3) {
+  const sections = ["ChatFlow", "AgentFlow", "AgentFlowV2", "AssistantFlow"].filter((key) => Object.hasOwn(doc, key));
+  if (!sections.length && !Object.hasOwn(doc, "nodes")) return visit3([doc], "server", true);
+  let unresolved = false;
+  function graph(flow, prefix, outer) {
+    if (!isMap2(flow) || !Array.isArray(flow.nodes)) return visit3(void 0, prefix);
+    function tool(name, inputs, label) {
+      if (name === "customMcpServerTool") {
+        if (isMap2(inputs) && typeof inputs.mcpServerId === "string" && inputs.mcpServerId.trim()) unresolved = true;
+        else visit3(void 0, label);
+      } else if (name === "customMCP") {
+        if (!isMap2(inputs)) return visit3(void 0, label);
+        const config = inputs.mcpServerConfig;
+        const encoded = typeof config === "string" ? { parent: inputs, key: "mcpServerConfig" } : void 0;
+        visit3([typeof config === "string" ? decode(config) : config], label + ".mcpServerConfig", true, outer ?? encoded);
+      }
+    }
+    flow.nodes.forEach((node, index) => {
+      const label = prefix + "nodes[" + (index + 1) + "]";
+      if (!isMap2(node) || !isMap2(node.data)) return visit3(void 0, label);
+      const { name, inputs } = node.data;
+      if (name === "agentAgentflow" && isMap2(inputs) && inputs.agentTools != null) {
+        if (!Array.isArray(inputs.agentTools)) return visit3(void 0, label);
+        inputs.agentTools.forEach((entry, i) => {
+          if (!isMap2(entry)) return visit3(void 0, label);
+          tool(entry.agentSelectedTool, entry.agentSelectedToolConfig, label + ".agentTools[" + (i + 1) + "]");
+        });
+      } else if (name === "toolAgentflow" && isMap2(inputs)) {
+        tool(
+          inputs.selectedTool || inputs.toolAgentflowSelectedTool,
+          inputs.selectedToolConfig || inputs.toolAgentflowSelectedToolConfig,
+          label
+        );
+      } else tool(name, inputs, label);
+    });
+  }
+  visit3([], "nodes", true);
+  if (!sections.length) graph(doc, "");
+  for (const key of sections) {
+    const rows = doc[key];
+    if (!Array.isArray(rows)) {
+      visit3(void 0, key);
+      continue;
+    }
+    rows.forEach((row, i) => {
+      if (!isMap2(row) || typeof row.flowData !== "string") return visit3(void 0, key);
+      graph(decode(row.flowData), key + "[" + (i + 1) + "].flowData.", { parent: row, key: "flowData" });
+    });
+  }
+  if (unresolved) return "unresolved";
+}
 function selectServers(doc, layout, visit3) {
   if (layout === "huggingchat-ui" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
     return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "flowise") return flowise(doc, visit3);
+  if (layout === "langflow") {
+    if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
+    const endpoint2 = (v2) => isMap2(v2) && (Object.hasOwn(v2, "command") || Object.hasOwn(v2, "url"));
+    const named = Object.entries(doc).filter(([, value2]) => endpoint2(value2));
+    if (named.length) return visit3(Object.fromEntries(named), "servers");
+    if (endpoint2(doc)) visit3([doc], "server", true);
+    return;
+  }
   if (layout === "deepchat-snapshot") {
     const global = doc.mcpEnabled === true ? "on" : doc.mcpEnabled === false ? "off" : "unknown";
     for (const group of ["stored", "plugins", "examples"]) visit3(doc[group], "global=" + global + " " + group, true);
@@ -19873,6 +19933,7 @@ var secretFlag = /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)
 var dbPassword = /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:([^/@\s]+)@/i;
 var knownTokenLiteral = /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/;
 function credentialValue(value, layout) {
+  if (layout === "flowise") return value.replace(/\{\{\$vars\.([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\}\}/g, "${$1}");
   if (layout === "sim") return value.replace(/\{\{\s*([a-z_]\w*)\s*\}\}/gi, "${$1}");
   if (layout === "continue")
     return value.replace(/\$\{\{\s*(?:secrets|inputs)\.([\w.-]+)\s*\}\}/g, "${$1}");
@@ -19883,7 +19944,17 @@ function isCredentialReference(value, layout) {
   const braceEnv = layout === "opencode" || layout === "mcp";
   return reference.test(token) || braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token);
 }
+function masked(value, layout) {
+  return layout === "langflow" && value === "********";
+}
+function headerArgument(args, index, start = 0) {
+  return index >= start + 2 && args[index - 2] === "--headers";
+}
+function hasMaskedCredentials(server, layout) {
+  return layout === "langflow" && ([server.env, server.headers].some((values) => Object.values(values ?? {}).some((value) => masked(value, layout))) || server.args?.some((value, i, args) => headerArgument(args, i) && masked(value, layout)));
+}
 function literalHeader(key, value, layout) {
+  if (masked(value, layout)) return false;
   const v2 = credentialValue(value.trim(), layout);
   return v2 && !isCredentialReference(v2, layout) && (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v2) || knownTokenLiteral.test(v2));
 }
@@ -20013,15 +20084,18 @@ function argumentHeader(arg) {
 var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
 var inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i;
-function checkArguments(command, args, add) {
+function checkArguments(command, args, add, launch2, layout) {
+  const proxy = layout === "langflow" && launch2.name === "mcp-proxy";
+  const argument = (value) => layout === "flowise" ? credentialValue(value, layout) : value;
   const expansion = "A credential reference may expand into process arguments. Use a credential provider outside argv.";
   let lastSecretIndex;
   for (let i = -1; i < args.length; i++) {
-    const arg = i === -1 ? command : args[i];
+    const arg = argument(i === -1 ? command : args[i]);
     if (!arg) continue;
     const at = i === -1 ? ".command" : ".args[" + i + "]";
+    const headerValue = proxy && headerArgument(args, i, launch2.offset) && literalHeader(args[i - 1], arg, layout);
     const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, "");
-    if (/^(?:https?|wss?):\/\//i.test(url)) {
+    if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
       inspectRemoteUrl(url, at, add);
       continue;
     }
@@ -20038,10 +20112,10 @@ function checkArguments(command, args, add) {
     }
     const flag = secretFlag.exec(arg);
     const separate = flag && flag[1] === void 0 && i >= 0;
-    const candidate = separate ? args[i + 1] : flag?.[1];
+    const candidate = separate ? argument(args[i + 1] ?? "") : flag?.[1];
     const flagValue = separate && /^--?[\w-]+(?:=|$)/.test(candidate ?? "") ? void 0 : candidate;
     const value = flagValue || assignment.exec(arg)?.[1] || inlineFlag.exec(arg)?.[1];
-    if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue;
+    if (!value && !headerValue && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue;
     const index = separate && flagValue ? i + 1 : i;
     if (index === lastSecretIndex) continue;
     lastSecretIndex = index;
@@ -20061,7 +20135,7 @@ function checkEnvironment(configured, env, args, command, add, layout) {
     const keys = vars.map(
       (k2) => !values.has(k2) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k2) ? k2 : MASK
     );
-    const literalCount = vars.filter((k2) => !isCredentialReference(credentialValue(configured[k2].trim(), layout), layout)).length;
+    const literalCount = vars.filter((k2) => !masked(configured[k2], layout) && !isCredentialReference(credentialValue(configured[k2].trim(), layout), layout)).length;
     add("INFO", "ENV_CREDENTIALS", ".env", "Review credential lifetime and storage.", {
       count: keys.length,
       keys,
@@ -20289,7 +20363,7 @@ function checkServer(server, location, inherited, home, findings, options, locat
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add);
   }
-  checkArguments(command, args, add);
+  checkArguments(command, args, add, launchInfo, options.layout);
   const unsafeScope = (value) => broadDirectory(value, home) || sensitiveHostPath(value, home) || env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME));
   if (runner !== "docker" && runner !== "podman") {
     toolArgs.forEach((arg, i) => {
@@ -20971,6 +21045,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   let servers = 0;
   let invalid2 = 0;
   let matchedContainer = false;
+  let incomplete2;
   const entries = options.supplyChain ? [] : void 0;
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
@@ -20999,6 +21074,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         return;
       }
       const location = source + " " + prefix + "[" + (index + 1) + "]";
+      if (hasMaskedCredentials(server, layout)) incomplete2 = "REDACTED_VALUE";
       servers++;
       const before = findings.length;
       const lines = options.lines;
@@ -21028,7 +21104,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
     });
   };
   if (selection) {
-    selectServers(doc, selection, (list, label, array, encoded) => scanList(list, label, origin.scope, void 0, label, array, encoded));
+    const result = selectServers(doc, selection, (list, label, array, encoded) => scanList(list, label, origin.scope, void 0, label, array, encoded));
+    if (result === "unresolved") incomplete2 = "UNRESOLVED_REFERENCE";
   } else if (!isMap2(doc)) inputError("INVALID_CONFIG");
   else if (codex) {
     if (Object.hasOwn(doc, "mcp_servers")) scanList(doc.mcp_servers, "mcp_servers");
@@ -21056,7 +21133,15 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
     if (continueImport && !matchedContainer && (Object.hasOwn(doc, "command") || Object.hasOwn(doc, "url")))
       scanList([doc], "server", origin.scope, void 0, "server", true);
   }
-  return { findings, servers, invalid: invalid2, matchedContainer, ...inventory && { inventory }, ...entries && { entries } };
+  return {
+    findings,
+    servers,
+    invalid: invalid2,
+    matchedContainer,
+    ...incomplete2 && { incomplete: incomplete2 },
+    ...inventory && { inventory },
+    ...entries && { entries }
+  };
 }
 
 // scanner/src/cli.ts
@@ -21471,7 +21556,10 @@ async function main(argv) {
       }
       seen.add(full);
       scan.files++;
-      if (!result.matchedContainer) scan.coverage.unsupported.push(source);
+      if (result.incomplete) {
+        const message = result.incomplete === "UNRESOLVED_REFERENCE" ? "Flowise references a registered MCP server. Inspect its connection settings separately." : "Langflow has masked values. Inspect the original private MCP configuration.";
+        scan.errors.push({ source, code: result.incomplete, message });
+      } else if (!result.matchedContainer) scan.coverage.unsupported.push(source);
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source);
       scan.servers += result.servers;
       if (result.entries) for (const entry of result.entries) scan.supplyChain?.entries.push(entry);
