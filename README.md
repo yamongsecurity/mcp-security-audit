@@ -69,7 +69,7 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). The scanner checks **89 profiles at known locations**, **6 through shared project files** and **one through [llama.cpp environment variables](docs/scanning.md#llamacpp-deployments-and-web-ui)** when set. Each shared file is inspected once. For the **15 other profiles**, select a file directly or save a [prepared export](docs/clients.md#prepared-exports) such as `~/.mcp-security-audit/clients/msty.json`. Refresh saved copies when settings change.
 
-Use `--client ID --path FILE` for one-off reviews or files stored elsewhere.
+The default scan includes [VS Code profiles and Continue blocks](docs/scanning.md#vs-code-and-continue). Use `--client ID --path FILE` for one-off reviews, including [Chat UI and Sim settings](docs/scanning.md#chat-ui-and-sim).
 
 JSON, JSONC, TOML and a restricted subset of YAML are supported. You can also inspect a [detached Cherry Studio SQLite snapshot](docs/scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. The scanner never searches for app databases. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
 

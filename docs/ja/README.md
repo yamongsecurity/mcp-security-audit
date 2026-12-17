@@ -33,6 +33,8 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 現行のソースには [111 件のクライアント設定プロファイル](../clients.md)があります。`auto` は既知のパスを探す 89 件と、[llama.cpp の環境変数](../scanning.md#llamacpp-deployments-and-web-ui)で指定されたファイルを調べる 1 件です。共通のプロジェクトファイルを一度だけ調べる `shared` が 6 件、利用者が入力を選ぶ `export` が 15 件です。ブラウザー内の設定は、llama.cpp や [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) から保存したファイルを指定して確認できます。この機能は v1.0.0-rc.1 の後に追加されました。
 
+通常のスキャンでは [VS Code と Insiders のプロファイル別の `mcp.json`、Continue の設定](../scanning.md#vs-code-and-continue)を検索します。Continue のユーザー設定は `CONTINUE_GLOBAL_DIR` または `~/.continue` にあります。プロジェクトの `.continue/mcpServers/` は `--workspace` でも検索します。[Chat UI と Sim](../scanning.md#chat-ui-and-sim) は MCP 設定の JSON ファイルを指定してください。
+
 [エクスポートした設定](../clients.md#prepared-exports)を `~/.mcp-security-audit/clients/<id>.json` に保存すると、次回から自動で検出されます。プロジェクト用の保存先は `./.mcp-security-audit/clients/` です。アプリの設定を変更したら、保存したファイルも更新してください。
 
 Cherry Studio v2.2.8 の [SQLite スナップショット](../scanning.md#cherry-studio-snapshots)は `--cherry-snapshot FILE --inventory` で明示的に指定します。`VACUUM INTO` で作成した独立したコピーだけを使用してください。会話や認証情報が含まれる場合があるため、非公開で保管してください。通常のスキャンではアプリのデータベースを開きません。

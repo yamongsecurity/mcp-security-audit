@@ -106,6 +106,10 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
       const parent = name === 'enabled' ? raw : name === 'headers' ? fields.headerSource : source
       const actual = name === 'command' || name === 'headers' || name === 'url' || name === 'env' ? fields[name] : name
       const values = parent[actual]
+      if (layout === 'huggingchat-ui' && name === 'headers' && Array.isArray(values)) {
+        const header = values.find(pair => pair.key.trim() === item)
+        return lines.get(header, 'value') ?? fallback
+      }
       if (layout === 'qwenpaw-card' && item !== undefined && isMap(values)) {
         if (hasLegacyBindings(values))
           return lines.get(values.public, item) ?? lines.get(values.secret_refs, item) ?? fallback

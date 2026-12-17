@@ -40,7 +40,7 @@ Any profile accepts `--client ID` with exactly one `--path FILE` for relocated f
 
 GitLab Duo uses `%APPDATA%/GitLab/duo/mcp.json` on Windows for user settings. The scanner checks listed locations even if an app is inactive. A deployment file can exist alongside a different live configuration. For example, changes in an app database may supersede a file. Encrypted values such as [Nomi secrets](https://withnomi.app/docs/mcp-skills.html) stay opaque and can trigger literal-value warnings.
 
-Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON files, OpenAkita server directories and QwenPaw MCP files use one level of discovery. Archon, OpenAkita and QwenPaw skip dot-prefixed entries. Each directory listing for these profiles or prepared exports is limited to 512 entries, including unrelated names. Exceeding the limit reports `DISCOVERY_LIMIT` and skips that listing. The scanner never follows a path specified inside a configuration.
+[VS Code profiles and Continue MCP blocks](scanning.md#vs-code-and-continue) have separate directory limits. Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON files, OpenAkita server directories and QwenPaw MCP files use one level of discovery. Archon, OpenAkita and QwenPaw skip dot-prefixed entries. Each directory listing for these profiles or prepared exports is limited to 512 entries, including unrelated names. Exceeding the limit reports `DISCOVERY_LIMIT` and skips that listing. The scanner never follows a path specified inside a configuration.
 
 | Client and source | ID | Configuration | Known locations |
 | --- | --- | --- | --- |
@@ -62,7 +62,7 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [Cline](scanning.md#auto-discovered-client-locations) | `cline` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [CodeBuddy](https://www.codebuddy.cn/docs/ide/User-guide/MCP) | `codebuddy` | JSON `mcpServers` | `~/.codebuddy/mcp.json` |
 | [Codex](scanning.md#auto-discovered-client-locations) | `codex` | mcp_servers (TOML) | [Platform paths](scanning.md#auto-discovered-client-locations) |
-| [Continue](scanning.md#auto-discovered-client-locations) | `continue` | JSON or YAML `mcpServers[]` | [Platform paths](scanning.md#auto-discovered-client-locations) |
+| [Continue](scanning.md#auto-discovered-client-locations) | `continue` | JSON imports and YAML `mcpServers[]` | [User and project files](scanning.md#vs-code-and-continue) including `./.continue/mcpServers/` |
 | [Cursor](scanning.md#auto-discovered-client-locations) | `cursor` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [DeerFlow](https://github.com/bytedance/deer-flow/blob/fc1d09915b17d175d4a41832ead6a1ef7bd12873/backend/packages/harness/deerflow/config/extensions_config.py) | `deerflow` | JSON `mcpServers` | `./extensions_config.json` · Deployment file only |
 | [Dive](https://github.com/OpenAgentPlatform/Dive/blob/5fb62b91b55c4b781af71e43750574a2a1642416/src-tauri/src/host.rs) | `dive` | JSON `mcpServers` | `~/.dive/config/mcp_config.json` · [Release builds](https://github.com/OpenAgentPlatform/Dive/blob/5fb62b91b55c4b781af71e43750574a2a1642416/src-tauri/src/shared.rs) |
@@ -129,7 +129,7 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [TRAE](https://docs.trae.cn/ide_add-mcp-servers) | `trae` | JSON, CN project `mcpServers` | `./.trae/mcp.json` |
 | [Trae Agent](https://github.com/bytedance/trae-agent/blob/e839e559ac61bdd0e057c375dd1dee391fee797d/README.md) | `trae-agent` | YAML `mcp_servers` | `./trae_config.yaml` |
 | [Visual Studio](https://learn.microsoft.com/visualstudio/ide/mcp-servers) | `visual-studio` | JSON `servers` | `./.vs/mcp.json` |
-| [VS Code](scanning.md#auto-discovered-client-locations) | `vscode` | servers, mcp.servers | [Platform paths](scanning.md#auto-discovered-client-locations) |
+| [VS Code](scanning.md#auto-discovered-client-locations) | `vscode` | `servers`, `mcp.servers` | [Platform paths](scanning.md#auto-discovered-client-locations) and [profiles](scanning.md#vs-code-and-continue) |
 | [Warp](https://docs.warp.dev/agents/capabilities/mcp/) | `warp` | JSON `mcpServers` | `~/.warp/.mcp.json` · `./.warp/.mcp.json` |
 | [Windsurf](scanning.md#auto-discovered-client-locations) | `windsurf` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [Zed](scanning.md#auto-discovered-client-locations) | `zed` | context_servers | [Platform paths](scanning.md#auto-discovered-client-locations) |
@@ -179,17 +179,17 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/utils/mcp_client.py#L34-L38) | `browser-use` | MCP upload or [UI save](scanning.md#browser-use-webui-and-mcpo) | `mcpServers`, bare map or two agent settings |
 | [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import | `mcpServers` |
 | [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) | `cherry-studio` | MCP JSON export or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
-| [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON | `mcpServers` |
+| [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON. The workflow supplies actual environment values separately. | `mcpServers` |
 | [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import. The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
 | [Flowise](https://github.com/FlowiseAI/Flowise/blob/9291856d1ea4a4ceea9f8fef8ce14f4f6c81e8eb/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts) | `flowise` | Custom MCP JSON | `one entry` |
-| [Hugging Face Chat UI](https://github.com/huggingface/chat-ui/blob/cb524e11a5d6f3fb3ab0b7f5e1b051ce43667d48/docs/source/configuration/mcp-tools.md) | `huggingchat-ui` | MCP_SERVERS JSON value | `bare array` |
+| [Hugging Face Chat UI](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/docs/source/configuration/mcp-tools.md) | `huggingchat-ui` | [`MCP_SERVERS` or custom entries](scanning.md#chat-ui-and-sim) | `bare array` |
 | [Langflow](https://github.com/langflow-ai/langflow/blob/b9ba7fa3c00f41809ed0ba8e012e84b2f302e741/docs/docs/Tutorials/mcp-tutorial.mdx) | `langflow` | JSON import | `mcpServers` |
-| [LobeHub](https://github.com/lobehub/lobehub/blob/7592043c5530cdc921fec07e2095ca908fa78c1b/docs/usage/community/mcp-market.mdx) | `lobe` | JSON import | `mcpServers` |
-| [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/36dccd1aa116ac5d526a55f1e5601bc3c9704b2b/apps/common/mcp/config.py) | `maxkb` | Remote server map | `bare map` |
+| [LobeHub](https://github.com/lobehub/lobehub/blob/7592043c5530cdc921fec07e2095ca908fa78c1b/docs/usage/community/mcp-market.mdx) | `lobe` | JSON import. [User, workspace and agent settings](https://github.com/lobehub/lobehub/blob/ce641c2fbedbb00ed615068fdc06e5a6c04a56b5/packages/database/src/schemas/connector.ts#L65-L147) can differ. | `mcpServers` |
+| [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/common/mcp/config.py) | `maxkb` | Remote server map for a selected app or [workflow node](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/application/workflow/nodes/mcp_node/mcp_node.py#L18-L68). Referenced tools are not resolved. | `bare map` |
 | [mcpo](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/README.md) | `mcpo` | JSON config | `mcpServers` |
 | [Msty Studio](https://msty.ai/resources/blog/tools-calendar-example/) | `msty` | Tool JSON | `one entry` |
 | [RAGFlow](https://github.com/infiniflow/ragflow/blob/fb53dc9b4515fb79956d733e13055fe73e605869/example/mcp/parallel_search.json) | `ragflow` | JSON import | `mcpServers` |
-| [Sim](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx) | `sim` | Remote JSON | `mcpServers` |
+| [Sim](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx) | `sim` | [Remote JSON](scanning.md#chat-ui-and-sim) | `mcpServers` or one `url` entry |
 | [WeKnora](https://github.com/Tencent/WeKnora/blob/9934eb99935cae283c988a4abb340e0244b4f8a3/website-docs/03-features/08-mcp.md) | `weknora` | JSON import | `mcpServers` |
 
 ## Selection and verification

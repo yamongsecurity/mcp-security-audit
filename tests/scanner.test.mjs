@@ -291,6 +291,128 @@ test('user discovery restricts version directories and exports to safe local can
   assert.deepEqual(scan().errors.map(e => e.code), ['DISCOVERY_LIMIT'])
 })
 
+test('VS Code named profiles and Insiders expose only their MCP files to user discovery', t => {
+  const home = temp(t)
+  const project = temp(t)
+  const app = process.platform === 'darwin' ? path.join(home, 'Library/Application Support') : home
+  const env = { HOME: home, USERPROFILE: home, APPDATA: app, XDG_CONFIG_HOME: app }
+  for (const build of ['Code', 'Code - Insiders']) {
+    const user = path.join(app, build, 'User')
+    for (const id of ['', 'profiles/-4ea21ad', 'profiles/1b4fe900', 'profiles/backup']) {
+      const folder = path.join(user, id)
+      fs.mkdirSync(folder, { recursive: true })
+      fs.writeFileSync(path.join(folder, 'mcp.json'), JSON.stringify({
+        servers: { DEMO_NAME_PRIVATE: { url: 'http://host.invalid' } },
+      }))
+      if (id) fs.writeFileSync(path.join(folder, 'settings.json'), 'unrelated')
+    }
+  }
+  const run = (...flags) => JSON.parse(execute(['--inventory', '--json', ...flags], project, env).stdout)
+  const scan = run()
+  assert.equal(scan.coverage.status, 'COMPLETE')
+  assert.equal(scan.files, 6)
+  assert.equal(scan.servers, 6)
+  assert.ok(scan.inventory.every(s => s.client === 'VS Code' && s.scope === 'user'))
+  assert.equal(new Set(scan.inventory.map(s => s.location)).size, 6)
+  assert.doesNotMatch(JSON.stringify(scan), /4ea21ad|1b4fe900/)
+  assert.equal(run('--workspace', '.').coverage.status, 'NO_INPUTS')
+})
+
+test('Continue finds nested project and user blocks and respects the selected global directory', t => {
+  const home = temp(t)
+  const project = temp(t)
+  const env = { HOME: home, USERPROFILE: home, CONTINUE_GLOBAL_DIR: 'DEMO_HOME_PRIVATE' }
+  const block = ['name: demo', 'version: 0.0.1', 'schema: v1', 'mcpServers:',
+    '  - name: DEMO_ALIAS_PRIVATE', '    type: streamable-http', '    url: https://host.invalid',
+    '    apiKey: ${{ secrets.API_KEY }}', '    requestOptions:', '      headers:',
+    '        X-Api-Key: DEMO_KEY_PRIVATE'].join('\n')
+  const local = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'] }
+  const write = (base, file, doc) => {
+    const target = path.join(base, file)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, typeof doc === 'string' ? doc : JSON.stringify(doc))
+  }
+  write(home, '.continue/config.yaml', 'invalid: [')
+  write(home, '.continue/mcpServers/unused.json', 'invalid')
+  write(project, 'DEMO_HOME_PRIVATE/config.json', { experimental: { modelContextProtocolServers: [{ transport: local }] } })
+  write(project, 'DEMO_HOME_PRIVATE/mcpServers/local.json', local)
+  write(project, 'DEMO_HOME_PRIVATE/config.yaml', {
+    mcpServers: [{ command: 'node', env: { API_KEY: '${{ secrets.MCP_TOKEN }}' } }],
+  })
+  write(project, '.continue/mcpServers/remote.yaml', block)
+  write(project, '.continue/mcpServers/nested/mcp.json', {
+    mcpServers: { first: local }, projects: { DEMO_PATH_PRIVATE: { mcpServers: { second: local } } },
+  })
+  for (const file of ['.hidden.yml', 'node_modules/ignored.json', 'notes.md', 'bad.json.bak'])
+    write(project, '.continue/mcpServers/' + file, 'invalid')
+  const run = (...flags) => JSON.parse(execute(['--inventory', '--json', ...flags], project, env).stdout)
+  const scan = run()
+  assert.equal(scan.coverage.status, 'COMPLETE')
+  assert.equal(scan.files, 5)
+  assert.deepEqual(scan.inventory.map(s => s.scope).sort(), ['project', 'project', 'project', 'user', 'user', 'user'])
+  assert.ok(scan.inventory.every(s => s.client === 'Continue'))
+  assert.equal(scan.findings.find(f => f.rule === 'ENV_CREDENTIALS').literalCount, 0)
+  assert.equal(scan.findings.filter(f => f.rule === 'REMOTE_SECRET').length, 1)
+  const workspace = run('--workspace', '.')
+  assert.equal(workspace.servers, 3)
+  assert.equal(workspace.files, 2)
+  assert.ok(workspace.inventory.every(s => s.scope === 'project'))
+  const sarif = execute([...repoArgs, '--workspace', '.'], project, env)
+  assert.equal(sarif.status, 1)
+  const remote = JSON.parse(sarif.stdout).runs[0].results.find(r => r.properties.rule === 'REMOTE_SECRET')
+  assert.deepEqual(point(remote), ['REMOTE_SECRET', '.continue/mcpServers/remote.yaml', 11])
+})
+
+test('Continue JSON checks credentials in single, named and project servers without resolving references', t => {
+  const dir = temp(t)
+  const home = temp(t)
+  const folder = path.join(dir, '.continue/mcpServers')
+  fs.mkdirSync(folder, { recursive: true })
+  const remote = { url: 'https://host.invalid' }
+  const literal = { ...remote, apiKey: 'DEMO_KEY_PRIVATE' }
+  const headers = { Authorization: 'Bearer DEMO_TOKEN_PRIVATE' }
+  const doc = {
+    mcpServers: { first: literal, second: { ...remote, apiKey: '${{ secrets.TOKEN }}' } },
+    projects: { DEMO_PATH_PRIVATE: { mcpServers: {
+      third: { ...remote, requestOptions: { headers } },
+      fourth: { ...remote, headers: { Authorization: 'Bearer ${{ inputs.TOKEN }}' } },
+    } } },
+  }
+  fs.writeFileSync(path.join(folder, '.mcp.json'), JSON.stringify(doc))
+  fs.writeFileSync(path.join(folder, 'one.json'), JSON.stringify(literal))
+  for (const flags of [[], ['--workspace', '.'], ['--client', 'continue', '--path', '.continue/mcpServers/.mcp.json']]) {
+    const scan = JSON.parse(execute(['--json', ...flags], dir, { HOME: home, USERPROFILE: home }).stdout)
+    const selected = flags[0] === '--client'
+    assert.equal(scan.servers, selected ? 4 : 5)
+    assert.equal(scan.coverage.status, 'COMPLETE')
+    assert.equal(scan.findings.filter(f => f.rule === 'REMOTE_SECRET').length, selected ? 2 : 3)
+  }
+})
+
+test('Continue limits apply to the whole subtree without a second pass through shared project files', t => {
+  const dir = temp(t)
+  const project = path.join(dir, '.continue', 'mcpServers')
+  const nested = path.join(project, 'nested')
+  fs.mkdirSync(nested, { recursive: true })
+  fs.writeFileSync(path.join(project, 'mcp.json'), '{"mcpServers":{"demo":{"command":"node"}}}')
+  for (let i = 0; i < 510; i++) fs.writeFileSync(path.join(nested, String(i)), '')
+  const home = temp(t)
+  const run = (...flags) => JSON.parse(execute(['--json', ...flags], dir, { HOME: home, USERPROFILE: home }).stdout)
+  assert.equal(run().servers, 1)
+  fs.writeFileSync(path.join(nested, 'extra'), '')
+  for (const flags of [[], ['--workspace', '.']]) {
+    const report = run(...flags)
+    assert.equal(report.servers, 0)
+    assert.deepEqual(report.errors.map(e => e.code), ['DISCOVERY_LIMIT'])
+  }
+  fs.rmSync(nested, { recursive: true })
+  const deepest = path.join(project, 'a/b/c/d/e')
+  fs.mkdirSync(deepest, { recursive: true })
+  assert.equal(run().servers, 1)
+  fs.mkdirSync(path.join(deepest, 'f'))
+  assert.deepEqual(run().errors.map(e => e.code), ['DISCOVERY_LIMIT'])
+})
+
 test('llama.cpp deployment files use separate launch and UI settings in the current environment', t => {
   const dir = temp(t)
   const remote = { url: 'http://host.invalid', enabled: false, headers: '{"Authorization":"DEMO_TOKEN_PRIVATE"}' }
@@ -372,6 +494,42 @@ test('saved web settings decode only documented MCP fields and retain valid sibl
       assert.deepEqual(report.errors.map(e => e.code), ['INVALID_ENTRY'])
     }
   }
+})
+
+test('Chat UI custom headers and Sim saved secret references stay scoped to the selected profile', t => {
+  const dir = temp(t)
+  const url = 'https://host.invalid/mcp'
+  const auth = { key: 'Authorization', value: 'Bearer DEMO_TOKEN_PRIVATE' }
+  const custom = { name: 'DEMO_SERVER_PRIVATE', type: 'custom', url, headers: [auth] }
+  const check = (client, doc, status, coverage, count, rules) => {
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(doc))
+    const p = execute(['--client', client, '--path', 'settings.json', '--json', '--inventory'], dir)
+    assert.equal(p.status, status)
+    const report = JSON.parse(p.stdout)
+    assert.equal(report.coverage.status, coverage)
+    assert.equal(report.servers, count)
+    assert.deepEqual(report.findings.map(f => f.rule), rules)
+    return report
+  }
+  const chat = check('huggingchat-ui', [
+    { name: 'base', url, headers: { Authorization: '$TOKEN' } }, custom,
+  ], 1, 'COMPLETE', 2, ['REMOTE_SECRET'])
+  assert.ok(chat.inventory.every(s => s.enabled === null && s.transport === 'remote'))
+  for (const invalid of [null, { key: '', value: 'demo' }, { ...auth, value: 42 },
+    { key: 'authorization', value: '$REF' }]) {
+    const partial = check('huggingchat-ui', [
+      { ...custom, headers: [auth, invalid] }, custom,
+    ], 2, 'PARTIAL', 1, ['REMOTE_SECRET'])
+    assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY'])
+  }
+  const reference = { url: url + '?token={{API_KEY}}', headers: { Authorization: 'Bearer {{ TOKEN }}' } }
+  check('sim', reference, 0, 'COMPLETE', 1, [])
+  check('sim', { mcpServers: { a: reference, b: { url, headers: { Authorization: 'DEMO_KEY_PRIVATE' } } } },
+    1, 'COMPLETE', 2, ['REMOTE_SECRET'])
+  check('sim', { url: url + '?token=DEMO_KEY_PRIVATE{{API_KEY}}', headers: { Cookie: '{{BAD-KEY}}' } },
+    1, 'COMPLETE', 1, ['REMOTE_SECRET', 'REMOTE_SECRET'])
+  check('sim', { mcpServers: { a: { command: 'node' } } }, 2, 'ERROR', 0, [])
+  check('huggingchat-ui', [{ name: 'base', ...reference }], 1, 'COMPLETE', 1, ['REMOTE_SECRET', 'REMOTE_SECRET'])
 })
 
 const cherrySnapshot = file('./fixtures/cherry.snapshot.sqlite')
@@ -596,13 +754,16 @@ test('linked profile directories and export files never become scan inputs', { s
   fs.copyFileSync(fixture('risky'), path.join(other, 'DEMO_NAME_PRIVATE.json'))
   fs.mkdirSync(path.join(root, '.archon'))
   fs.symlinkSync(other, path.join(root, '.archon', 'mcp'))
+  const blocks = path.join(root, '.continue', 'mcpServers')
+  fs.mkdirSync(blocks, { recursive: true })
+  fs.symlinkSync(other, path.join(blocks, 'nested'))
   const exportsDir = path.join(root, '.mcp-security-audit', 'clients')
   fs.mkdirSync(exportsDir, { recursive: true })
   fs.symlinkSync(path.join(other, 'DEMO_NAME_PRIVATE.json'), path.join(exportsDir, 'cherry-studio.json'))
   fs.symlinkSync(other, path.join(home, '.copaw'))
   const automatic = JSON.parse(execute(['--json'], root, env).stdout)
   assert.equal(automatic.servers, 0)
-  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK', 'SYMLINK'])
+  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK', 'SYMLINK', 'SYMLINK'])
   const workspace = JSON.parse(execute(['--json', '--workspace', '.'], root, env).stdout)
   assert.equal(workspace.coverage.status, 'NO_INPUTS')
   const capture = execute(['--workspace', '.', '--emit-baseline'], root, env)
@@ -1176,6 +1337,14 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['continue', 'yaml', ['mcpServers:', '  - name: demo', '    url: https://host.invalid',
+      '    apiKey: DEMO_KEY_PRIVATE', '    requestOptions:', '      headers:',
+      '        Authorization: Bearer ${{ secrets.TOKEN }}'], [['REMOTE_SECRET', 4]]],
+    ['huggingchat-ui', 'json', ['[{"name":"demo","type":"custom","url":"https://host.invalid","headers":[',
+      '{"key":"Accept","value":"application/json"},', '{"key":"Authorization",',
+      '"value":"Bearer DEMO_TOKEN_PRIVATE"}]}]'], [['REMOTE_SECRET', 4]]],
+    ['sim', 'json', ['{', '"url":"http://host.invalid",', '"headers":{', '"X-Api-Key":"DEMO_KEY_PRIVATE"}}'],
+      [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 4]]],
     ['llama-cpp', 'json', ['{"version":1,"config":{',
       '"mcpServers":' + JSON.stringify(JSON.stringify([entry])), '}}'],
       [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],

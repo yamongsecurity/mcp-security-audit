@@ -31,6 +31,8 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 当前源码提供 [111 个客户端配置档案](../clients.md)。`auto` 包括 89 个有已知路径的档案和 1 个通过 [llama.cpp 环境变量](../scanning.md#llamacpp-deployments-and-web-ui)指定部署文件的档案。6 个使用共享项目文件（`shared`），每个文件只检查一次。其余 15 个需要用户选择输入（`export`）。可直接指定 llama.cpp 网页端导出的设置或 [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) 保存的文件。此功能在 v1.0.0-rc.1 之后加入。
 
+默认扫描会查找 [VS Code 和 Insiders 各配置文件下的 `mcp.json` 以及 Continue 设置](../scanning.md#vs-code-and-continue)。Continue 的用户设置目录为 `CONTINUE_GLOBAL_DIR` 或 `~/.continue`。使用 `--workspace` 也能检查项目下的 `.continue/mcpServers/`。对于 [Chat UI 和 Sim](../scanning.md#chat-ui-and-sim)，请指定仅包含 MCP 设置的 JSON 文件。
+
 将[导出的配置](../clients.md#prepared-exports)保存到 `~/.mcp-security-audit/clients/<id>.json`，下次扫描即可自动找到。项目专用文件放在 `./.mcp-security-audit/clients/`。应用设置变更后，请更新导出的文件。
 
 使用 `--cherry-snapshot FILE --inventory` 可手动指定 Cherry Studio v2.2.8 的 [SQLite 快照](../scanning.md#cherry-studio-snapshots)。请仅使用通过 `VACUUM INTO` 生成的独立副本。快照可能包含对话和凭据，请妥善保管。默认扫描不会打开应用数据库。

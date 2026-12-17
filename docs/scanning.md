@@ -106,7 +106,7 @@ With no explicit input, the scanner checks known user, managed and current-proje
 
 Default discovery checks [Chatbox Desktop settings and QwenPaw MCP files](clients.md#automatic-discovery) in the user scope. To inspect a relocated file, use `--client chatbox --path ./config.json` or `--client qwenpaw --path ./server.yaml`. These profiles still accept a single Chatbox entry or a QwenPaw `mcpServers` import. A saved copy and the corresponding native file count separately.
 
-Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or `./.mcp-security-audit/clients/` for a project. Use the profile ID as the filename stem, for example `msty.json`. The scanner reads these files on each scan and cannot refresh them for you. Never commit private exports. Directory lookups for exports, Android Studio, Archon, OpenAkita and QwenPaw stop at 512 entries. A `DISCOVERY_LIMIT` error means the listing was skipped. Use `--client ID --path FILE` for a specific file.
+Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or `./.mcp-security-audit/clients/` for a project. Use the profile ID as the filename stem, for example `msty.json`. The scanner reads these files on each scan and cannot refresh them for you. Never commit private exports. Directory lookups for exports, VS Code profiles, Android Studio, Archon, OpenAkita and QwenPaw stop at 512 entries. A `DISCOVERY_LIMIT` error means the listing was skipped. Use `--client ID --path FILE` for a specific file.
 
 <details>
 <summary>Show platform paths and overrides</summary>
@@ -116,19 +116,44 @@ Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or 
 | Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
 | Claude Code | `~/.claude.json` (global and per-project `mcpServers`), `./.mcp.json`, and system `managed-mcp.json` |
 | Cursor | `~/.cursor/mcp.json` and `./.cursor/mcp.json` |
-| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | `./.mcp.json`, user `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, and `./.vscode/settings.json` |
+| [VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | `./.mcp.json`, user `Code/User/mcp.json`, `Code/User/settings.json` (`mcp.servers`), `./.vscode/mcp.json`, `./.vscode/settings.json` and [profile files](#vs-code-and-continue) |
 | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers) | `~/.copilot/mcp-config.json` (`COPILOT_HOME` overrides `~/.copilot`), `./.github/mcp.json`, shared `./.mcp.json` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | [Cline](https://github.com/cline/cline/blob/main/docs/mcp/mcp-overview.mdx) | CLI `~/.cline/data/settings/cline_mcp_settings.json` (override with `CLINE_MCP_SETTINGS_PATH`) and extension `Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | Roo Code | `Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` |
 | Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
-| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) and [`~/.continue/config.yaml`](https://docs.continue.dev/reference) (inline `mcpServers` array) |
+| Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) and [`~/.continue/config.yaml`](https://docs.continue.dev/reference) (inline `mcpServers` array), plus [MCP directories](#vs-code-and-continue) |
 | Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
 | [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml` ([`CODEX_HOME`](https://developers.openai.com/codex/config-advanced/) overrides `~/.codex`) and `./.codex/config.toml` |
 
 The scanner uses the platform's application settings directory for paths starting with `Code/`. On Linux, it respects `XDG_CONFIG_HOME` for application settings.
 
 </details>
+
+### VS Code and Continue
+
+**VS Code.** The scanner checks `User/mcp.json` and `User/profiles/<id>/mcp.json` under both `Code` and `Code - Insiders` in the [platform application directory](clients.md#automatic-discovery). It recognizes [generated profile IDs](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L365-L404) with up to eight lowercase hexadecimal digits and an optional minus sign. Reports use ordinals. A [profile sharing the default file](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L196-L204) needs no second copy.
+
+These files describe [editor-managed Local settings](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#editor-managed-configuration-for-local-harness-compatibility). A saved file may belong to an inactive profile. The scanner also checks Copilot's separate `~/.copilot/mcp-config.json` and project `.mcp.json`. Select custom or portable data locations with `--client vscode --path FILE`.
+
+**Continue.** The scanner looks for `config.json`, `config.yaml` and `mcpServers/` under [`CONTINUE_GLOBAL_DIR` or `~/.continue`](https://github.com/continuedev/continue/blob/5522c6f44ca0ac3528b37244818fbfa39b5af470/core/util/paths.ts#L27-L36). A relative override starts in the working directory. Both default discovery and `--workspace` check [project files](https://docs.continue.dev/customize/deep-dives/mcp) in `./.continue/mcpServers/`. Only default discovery selects the user directory.
+
+- [JSON imports](https://github.com/continuedev/continue/blob/5522c6f44ca0ac3528b37244818fbfa39b5af470/core/context/mcp/json/loadJsonMcpConfigs.ts) can contain a server, an `mcpServers` map or project maps. Each declaration counts, even if Continue would merge duplicate names.
+- [YAML blocks](https://github.com/continuedev/continue/blob/5522c6f44ca0ac3528b37244818fbfa39b5af470/packages/config-yaml/src/schemas/mcp/index.ts) use `mcpServers` arrays. For remote entries, the scanner checks `apiKey` and `requestOptions.headers`. It also flags literals in these fields when stored in a JSON import, even if the [JSON adapter](https://github.com/continuedev/continue/blob/5522c6f44ca0ac3528b37244818fbfa39b5af470/packages/config-yaml/src/schemas/mcp/json.ts) ignores them. It never fetches referenced blocks, loads an `envFile` or executes `config.ts`.
+- Each `mcpServers/` tree accepts `.json`, `.yaml` and `.yml` files up to five subdirectories deep. The scanner skips common dependency and build directories and dot-prefixed entries except `.mcp.json`. The tree shares one budget of 512 entries, including skipped names. If it exceeds either limit, the scanner skips the listing with `DISCOVERY_LIMIT`. Use `--client continue --path FILE` for individual files.
+
+### Chat UI and Sim
+
+Choose a private JSON file containing only the intended MCP configuration. The scanner does not load a deployment's `.env`, read browser storage or request service data.
+
+```sh
+node scanner/check-mcp-posture.mjs --client huggingchat-ui --path ./chat-servers.json --inventory
+node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
+```
+
+**Hugging Face Chat UI v0.10.0.** Supply the [administrator's `MCP_SERVERS` array](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/server/mcp/registry.ts) with a header map, or an array of [custom URL entries](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/components/mcp/AddServerForm.svelte#L76-L105) with `headers` as `{key, value}` pairs. Repeated header names in a pair list, ignoring case, yield `INVALID_ENTRY`. A server list alone cannot establish [which servers a browser selected](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/stores/mcpServers.ts#L16-L65).
+
+**Sim.** Supply [Edit JSON](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx#L27-L45) with a direct `url` and optional `headers`, or a named `mcpServers` map. The scanner reviews every declared URL. The editor imports only the first map entry. Command configurations are unsupported. A saved secret reference like `Bearer {{MCP_TOKEN}}` stays unresolved. The report does not cover workspace membership, organization policy or OAuth state.
 
 ### llama.cpp deployments and Web UI
 

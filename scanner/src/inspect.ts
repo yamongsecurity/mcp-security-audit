@@ -85,8 +85,9 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const entries: SupplyEntry[] | undefined = options.supplyChain ? [] : undefined
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
-  const layout = options.layout === 'standard' ? undefined : options.layout
-  const client = layout === 'llama-server' ? llamaServer : origin.client
+  const continueImport = options.layout === 'continue'
+  const selection = options.layout === 'standard' || continueImport ? undefined : options.layout
+  const client = selection === 'llama-server' ? llamaServer : origin.client
   const codex = client === 'Codex'
 
   const scanList = (
@@ -102,6 +103,11 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       invalid++
       return
     }
+    // A Continue import can wrap the same server fields in a single object,
+    // a named map or a project map. Keep legacy transport handling separate.
+    const layout = client === 'Continue' && (prefix === 'mcpServers' || project !== undefined || prefix === 'server')
+      ? 'continue' : selection
+    const checks = layout === options.layout ? options : { ...options, layout }
     Object.entries(list).forEach(([key, entry], index) => {
       // Goose also stores its own built-in tools in the extensions map.
       if (layout === 'extensions' && isMap(entry) && typeof entry.type === 'string' &&
@@ -119,7 +125,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const lines = options.lines
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key)
         : serverLocator(lines, list, key, entry, codex, layout))
-      const evidence = checkServer(server, location, host, home, findings, options, locate)
+      const evidence = checkServer(server, location, host, home, findings, checks, locate)
       const { launch } = evidence
       if (options.observe && isMap(entry)) {
         options.observe({
@@ -138,8 +144,8 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     })
   }
 
-  if (layout) {
-    selectServers(doc, layout, (list, label, array, encoded) =>
+  if (selection) {
+    selectServers(doc, selection, (list, label, array, encoded) =>
       scanList(list, label, origin.scope, undefined, label, array, encoded))
   } else if (!isMap(doc)) inputError('INVALID_CONFIG')
   else if (codex) {
@@ -165,6 +171,9 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         if (isMap(project) && Object.hasOwn(project, 'mcpServers'))
           scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project', key)
       })
+    // A single server is valid in an import, never infer one from config.json.
+    if (continueImport && !matchedContainer && (Object.hasOwn(doc, 'command') || Object.hasOwn(doc, 'url')))
+      scanList([doc], 'server', origin.scope, undefined, 'server', true)
   }
   return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }), ...(entries && { entries }) }
 }

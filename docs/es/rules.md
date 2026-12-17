@@ -32,7 +32,7 @@ El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha 
 |---|---|---|
 | `DB_PASSWORD` · HIGH | Una URI como `postgres://user:demo@db.invalid/app` contiene una contraseña. | Use un proveedor de credenciales y una URI sin contraseña, como `postgres://user@db.invalid/app`. |
 | `ARG_SECRET` · HIGH | Un argumento como `--token demo`, un encabezado literal o una asignación puede exponer el secreto en la lista de procesos. | Saque la autenticación de los argumentos. Las referencias en opciones secretas también merecen revisión porque pueden expandirse al iniciar. |
-| `REMOTE_SECRET` · HIGH | Una URL con `access_token`, un encabezado `Authorization` literal o un secreto OAuth de Codex contiene una credencial. | Elimine el literal y use una referencia compatible con el cliente cuando exista. Mantenga privados los secretos OAuth necesarios. |
+| `REMOTE_SECRET` · HIGH | Una URL con `access_token`, un encabezado `Authorization` literal, una `apiKey` de Continue o un secreto OAuth de Codex contiene una credencial. | Elimine el literal y use una referencia compatible con el cliente cuando exista. Mantenga privados los secretos OAuth necesarios. |
 | `ENV_CREDENTIALS` · INFO | Una variable como `API_KEY=demo` podría contener un valor secreto. | Use referencias de variables admitidas o un proveedor de credenciales. Compruebe `literalCount`. El escáner no recupera el valor referido. |
 
 Los patrones de credenciales son heurísticos. Un resultado no demuestra que el valor sea válido. Los informes pueden incluir nombres de variables de entorno. Revise los informes antes de compartirlos.

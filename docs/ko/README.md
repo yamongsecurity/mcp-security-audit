@@ -70,6 +70,10 @@ node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --i
 
 [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui)는 실행 환경의 `LLAMA_ARG_MCP_SERVERS_CONFIG`에서 서버 실행 설정을, `LLAMA_ARG_UI_CONFIG_FILE`에서 웹 UI 기본값을 찾습니다. 두 변수 모두 없으면 자동 탐색하지 않습니다. 브라우저에서 바꾼 개별 설정은 웹 UI에서 내보낸 파일을 `--client llama-cpp --path FILE`로 지정하세요. 기본 내보내기에는 사용자 지정 헤더가 빠집니다. [Browser Use WebUI의 UI 저장본](../scanning.md#browser-use-webui-and-mcpo)은 `--client browser-use --path FILE`로 검사할 수 있습니다.
 
+기본 검사는 [VS Code와 Insiders의 프로필별 `mcp.json` 및 Continue 설정](../scanning.md#vs-code-and-continue)을 찾습니다. Continue는 사용자 설정 폴더(`CONTINUE_GLOBAL_DIR` 또는 `~/.continue`)와 프로젝트의 `.continue/mcpServers/`에서 JSON과 YAML을 읽습니다. `--workspace`에서는 프로젝트 위치만 검사합니다. 프로필에 남은 설정만으로 현재 사용 여부를 판단하지 않습니다.
+
+[Hugging Face Chat UI와 Sim](../scanning.md#chat-ui-and-sim)은 MCP 설정만 담은 JSON 파일을 각각 `--client huggingchat-ui --path FILE`, `--client sim --path FILE`로 지정하세요. 브라우저 저장소나 계정에 접근하지 않습니다.
+
 Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스의 MCP 설정은 [원본 파일](../clients.md#automatic-discovery)에서 찾습니다. 기존 사본이 남아 있으면 원본과 사본이 각각 집계됩니다. QwenPaw의 다른 워크스페이스는 `--client qwenpaw --path FILE`로 서버별 YAML을 지정하세요. 별도 자격 증명 파일은 읽지 않습니다.
 
 예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.

@@ -2,12 +2,12 @@
 // paths, container names or report labels from the contents of a settings file.
 export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 'opencode' |
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
-  'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'list' | 'map' |
+  'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
   'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
-  'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server'
+  'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
-export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw'
+export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw' | 'vscode' | 'continue'
 type ClientPath = Location | { root: Location, directory: Directory }
 export type Convention = '.mcp.json' | 'mcp.json' | 'mcp_servers.json'
 type Paths = ClientPath[] | Convention
@@ -44,7 +44,7 @@ export const clients: Client[] = [
   client('cline', 'Cline', 'mcpServers'),
   client('roo-code', 'Roo Code', 'mcpServers'),
   client('zed', 'Zed', 'standard'),
-  client('continue', 'Continue', 'standard'),
+  client('continue', 'Continue', 'continue', [{ root: './.continue/mcpServers', directory: 'continue' }]),
   client('gemini-cli', 'Gemini CLI', 'mcpServers'),
   client('codex', 'Codex', 'standard'),
   client('copilot-cli', 'GitHub Copilot CLI', 'mcpServers', ['./.github/mcp.json']),
@@ -121,7 +121,7 @@ export const clients: Client[] = [
   client('fastmcp', 'FastMCP CLI', 'mcpServers', 'mcp.json'),
   client('flowise', 'Flowise', 'single', []),
   client('hive', 'Aden Hive', 'servers[]', 'mcp_servers.json'),
-  client('huggingchat-ui', 'Hugging Face Chat UI', 'list', []),
+  client('huggingchat-ui', 'Hugging Face Chat UI', 'huggingchat-ui', []),
   client('jan', 'Jan', 'mcpServers', ['$data/Jan/data/mcp_config.json']),
   client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', ['./.ai/mcp/mcp.json']),
   client('langflow', 'Langflow', 'mcpServers', []),
@@ -149,6 +149,6 @@ export const clients: Client[] = [
   client('ragflow', 'RAGFlow', 'mcpServers', []),
   client('reasonix', 'DeepSeek Reasonix', 'mcpServers', '.mcp.json'),
   client('rowboat', 'Rowboat', 'mcpServers', ['~/.rowboat/config/mcp.json']),
-  client('sim', 'Sim', 'mcpServers', []),
+  client('sim', 'Sim', 'sim', []),
   client('weknora', 'WeKnora', 'mcpServers', []),
 ]

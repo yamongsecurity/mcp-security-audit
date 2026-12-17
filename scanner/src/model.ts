@@ -24,6 +24,7 @@ export interface Server {
   args?: string[]
   env?: Record<string, string>
   headers?: Record<string, string>
+  apiKey?: string
   oauthClientSecret?: unknown
   url?: string
   serverUrl?: string

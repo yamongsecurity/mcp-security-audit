@@ -42,6 +42,8 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 El código actual ofrece [111 perfiles de cliente](../clients.md). El modo `auto` cubre 89 perfiles con rutas conocidas y uno que usa las [variables de entorno de llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. En los 15 restantes, el usuario elige el archivo (`export`). También se pueden analizar los ajustes exportados de la interfaz web de llama.cpp y los archivos guardados por [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo). Esta función se añadió después de v1.0.0-rc.1.
 
+El análisis predeterminado busca [archivos `mcp.json` de los perfiles de VS Code e Insiders y configuraciones de Continue](../scanning.md#vs-code-and-continue). Continue usa `CONTINUE_GLOBAL_DIR` o `~/.continue` para los ajustes del usuario. Con `--workspace` también se revisa `.continue/mcpServers/` en el proyecto. Para [Chat UI y Sim](../scanning.md#chat-ui-and-sim), seleccione un archivo JSON con la configuración de MCP.
+
 Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 
 Para revisar una [instantánea SQLite de Cherry Studio v2.2.8](../scanning.md#cherry-studio-snapshots), use `--cherry-snapshot FILE --inventory`. Seleccione una copia independiente creada con `VACUUM INTO`. Puede contener conversaciones y credenciales. Manténgala en privado. El análisis predeterminado no abre la base de datos de la aplicación.
