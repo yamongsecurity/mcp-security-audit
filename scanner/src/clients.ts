@@ -2,21 +2,32 @@
 // paths, container names or report labels from the contents of a settings file.
 export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 'opencode' |
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
-  'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'list' | 'map'
+  'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'list' | 'map' |
+  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen'
 
-type ClientPath = `${'~' | '.' | '$config'}/${string}`
+type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
+export type Directory = 'studio' | 'archon' | 'openakita'
+type ClientPath = Location | { root: Location, directory: Directory }
+export type Convention = '.mcp.json' | 'mcp.json' | 'mcp_servers.json'
+type Paths = ClientPath[] | Convention
 
 export interface Client {
   id: string
   name: string
   layout: Layout
-  // Omitting paths preserves legacy platform discovery. An empty array is file-only.
-  paths?: ClientPath[]
+  // Omitted paths use the original platform rules. A single filename is
+  // a shared project convention. Empty paths require a prepared export.
+  paths?: Paths
   shared?: boolean
 }
 
-function client(id: string, name: string, layout: Layout, paths?: ClientPath[], shared = false): Client {
+function client(id: string, name: string, layout: Layout, paths?: Paths, shared = false): Client {
   return { id, name, layout, paths, shared }
+}
+
+export function discoveryMode(profile: Client) {
+  if (typeof profile.paths === 'string') return 'shared'
+  return profile.paths?.length === 0 ? 'export' : 'auto'
 }
 
 export const clients: Client[] = [
@@ -84,56 +95,56 @@ export const clients: Client[] = [
   client('warp', 'Warp', 'mcpServers', ['~/.warp/.mcp.json', './.warp/.mcp.json']),
   client('zeroclaw', 'ZeroClaw', 'mcp.servers[]', ['~/.zeroclaw/config.toml'], true),
 
-  // Explicit inputs only. See docs/clients.md for formats and sources.
-  client('5ire', '5ire', 'mcpServers', []),
-  client('agent-zero', 'Agent Zero', 'mcpServers', []),
-  client('airi', 'AIRI', 'mcpServers', []),
-  client('android-studio', 'Android Studio', 'mcpServers', []),
-  client('anythingllm', 'AnythingLLM', 'mcpServers', []),
-  client('archon', 'Archon', 'mcpServers', []),
-  client('astrbot', 'AstrBot', 'mcpServers', []),
-  client('better-chatbot', 'Better Chatbot', 'map', []),
+  // See docs/clients.md for file locations and the limits of each profile.
+  client('5ire', '5ire', 'mcpServers', ['$app/5ire/mcp.json']),
+  client('agent-zero', 'Agent Zero', 'mcpServers', ['./.a0proj/mcp_servers.json']),
+  client('airi', 'AIRI', 'mcpServers', ['$app/AIRI/mcp.json']),
+  client('android-studio', 'Android Studio', 'mcpServers', [{ root: '$app/Google', directory: 'studio' }]),
+  client('anythingllm', 'AnythingLLM', 'mcpServers', ['$app/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json', './storage/plugins/anythingllm_mcp_servers.json']),
+  client('archon', 'Archon', 'wrapped-map', [{ root: './.archon/mcp', directory: 'archon' }]),
+  client('astrbot', 'AstrBot', 'mcpServers', ['~/.astrbot/data/mcp_server.json', './data/mcp_server.json']),
+  client('better-chatbot', 'Better Chatbot', 'map', ['./.mcp-config.json']),
   client('browser-use', 'Browser Use WebUI', 'mcpServers', []),
   client('chatbox', 'Chatbox', 'single', []),
   client('chatwise', 'ChatWise', 'mcpServers', []),
   client('cherry-studio', 'Cherry Studio', 'mcpServers', []),
   client('cloudera', 'Cloudera AI Agent Studio', 'mcpServers', []),
-  client('copilot-ide', 'GitHub Copilot for JetBrains', 'servers', []),
+  client('copilot-ide', 'GitHub Copilot for JetBrains', 'servers', ['$local/github-copilot/intellij/mcp.json']),
   client('deepchat', 'DeepChat', 'mcpServers', []),
-  client('deerflow', 'DeerFlow', 'mcpServers', []),
-  client('dive', 'Dive', 'mcpServers', []),
-  client('eigent', 'Eigent', 'mcpServers', []),
-  client('fastmcp', 'FastMCP CLI', 'mcpServers', []),
+  client('deerflow', 'DeerFlow', 'mcpServers', ['./extensions_config.json'], true),
+  client('dive', 'Dive', 'mcpServers', ['~/.dive/config/mcp_config.json']),
+  client('eigent', 'Eigent', 'mcpServers', ['~/.eigent/mcp.json']),
+  client('fastmcp', 'FastMCP CLI', 'mcpServers', 'mcp.json'),
   client('flowise', 'Flowise', 'single', []),
-  client('hive', 'Aden Hive', 'servers[]', []),
+  client('hive', 'Aden Hive', 'servers[]', 'mcp_servers.json'),
   client('huggingchat-ui', 'Hugging Face Chat UI', 'list', []),
-  client('jan', 'Jan', 'mcpServers', []),
-  client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', []),
+  client('jan', 'Jan', 'mcpServers', ['$data/Jan/data/mcp_config.json']),
+  client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', ['./.ai/mcp/mcp.json']),
   client('langflow', 'Langflow', 'mcpServers', []),
-  client('litellm', 'LiteLLM', 'mcp_servers', []),
+  client('litellm', 'LiteLLM', 'mcp_servers', ['./litellm_config.yaml'], true),
   client('llama-cpp', 'llama.cpp Web UI', 'list', []),
   client('lobe', 'LobeHub', 'mcpServers', []),
   client('maxkb', 'MaxKB', 'map', []),
-  client('mcpc', 'Apify mcpc', 'mcpServers', []),
-  client('mcphub', 'MCPHub', 'mcpServers', []),
+  client('mcpc', 'Apify mcpc', 'mcpServers', 'mcp.json'),
+  client('mcphub', 'MCPHub', 'mcpServers', ['./data/mcp_settings.json']),
   client('mcpo', 'mcpo', 'mcpServers', []),
-  client('mini-agent', 'MiniMax Mini-Agent', 'mcpServers', []),
+  client('mini-agent', 'MiniMax Mini-Agent', 'mcpServers', ['~/.mini-agent/config/mcp.json', './mini_agent/config/mcp.json']),
   client('msty', 'Msty Studio', 'single', []),
-  client('nextchat', 'NextChat', 'mcpServers', []),
-  client('nomi', 'Nomi', 'mcpServers', []),
-  client('note-gen', 'NoteGen', 'mcpServers', []),
-  client('ollama-bridge', 'Ollama MCP Bridge', 'mcpServers', []),
-  client('open-llm-vtuber', 'Open-LLM-VTuber', 'mcp_servers', []),
-  client('openakita', 'OpenAkita', 'single', []),
-  client('openclaude', 'OpenClaude', 'mcpServers', []),
-  client('openexecutive', 'Open Executive', 'map', []),
-  client('openhands', 'OpenHands', 'mcpServers', []),
-  client('openmanus', 'OpenManus', 'mcpServers', []),
-  client('owl', 'OWL', 'mcpServers', []),
+  client('nextchat', 'NextChat', 'mcpServers', ['./app/mcp/mcp_config.json']),
+  client('nomi', 'Nomi', 'nomi', ['$app/Nomi/extensions/mcp.json']),
+  client('note-gen', 'NoteGen', 'note-gen', ['$data/com.codexu.NoteGen/store.json'], true),
+  client('ollama-bridge', 'Ollama MCP Bridge', 'mcpServers', ['./bridge_config.json'], true),
+  client('open-llm-vtuber', 'Open-LLM-VTuber', 'mcp_servers', 'mcp_servers.json'),
+  client('openakita', 'OpenAkita', 'single', [{ root: './data/mcp/servers', directory: 'openakita' }]),
+  client('openclaude', 'OpenClaude', 'mcpServers', '.mcp.json'),
+  client('openexecutive', 'Open Executive', 'wrapped-map', ['./company/mcp_servers.json']),
+  client('openhands', 'OpenHands', 'mcpServers', ['~/.openhands/mcp.json']),
+  client('openmanus', 'OpenManus', 'mcpServers', ['./config/mcp.json']),
+  client('owl', 'OWL', 'mcpServers', ['./mcp_servers_config.json']),
   client('qwenpaw', 'QwenPaw (CoPaw)', 'mcpServers', []),
   client('ragflow', 'RAGFlow', 'mcpServers', []),
-  client('reasonix', 'DeepSeek Reasonix', 'mcpServers', []),
-  client('rowboat', 'Rowboat', 'mcpServers', []),
+  client('reasonix', 'DeepSeek Reasonix', 'mcpServers', '.mcp.json'),
+  client('rowboat', 'Rowboat', 'mcpServers', ['~/.rowboat/config/mcp.json']),
   client('sim', 'Sim', 'mcpServers', []),
   client('weknora', 'WeKnora', 'mcpServers', []),
 ]

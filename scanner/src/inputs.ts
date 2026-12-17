@@ -1,4 +1,4 @@
-import { clients, type Layout } from './clients'
+import { clients, type Convention, type Directory, type Layout } from './clients'
 import { parseYaml } from './yaml'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,30 +34,46 @@ const skippedWalkDirs = new Set([
   '__pycache__',
 ])
 
-// Only static, product-specific paths belong in discovery. Selected profiles
-// without a path describe an import or an export supplied by the user.
-const templates = clients.flatMap(profile => (profile.paths ?? []).map(pattern => {
-  const [base, ...parts] = pattern.split('/')
-  const scope: Origin['scope'] = base === '.' ? 'project' : 'user'
-  const sameScope = profile.paths?.filter(p => p.startsWith('./') === (scope === 'project')) ?? []
-  const suffix = sameScope.length > 1 ? ' #' + (sameScope.indexOf(pattern) + 1) : ''
-  return {
-    base, parts,
-    input: {
+// Resolve only fixed path components. Variable names are matched in exactly
+// one directory, never interpolated from config data or expanded as globs.
+type Candidate = Input & { directory?: Directory | 'exports' }
+
+const templates = clients.flatMap(profile => {
+  if (!Array.isArray(profile.paths)) return []
+  const patterns = profile.paths.map(p => typeof p === 'string' ? { root: p, directory: undefined } : p)
+  return patterns.map(pattern => {
+    const [base, ...parts] = pattern.root.split('/')
+    const scope = base === '.' ? 'project' : 'user'
+    const sameScope = patterns.filter(p => p.root.startsWith('./') === (scope === 'project'))
+    const suffix = sameScope.length > 1 ? ' #' + (sameScope.indexOf(pattern) + 1) : ''
+    const input: Omit<Candidate, 'file'> = {
       source: profile.name + ' ' + scope + suffix,
       origin: { client: profile.name, scope },
-      layout: profile.layout, shared: profile.shared,
-    },
-  }
-}))
+      layout: profile.layout, shared: profile.shared, directory: pattern.directory,
+    }
+    return { base, parts, input }
+  })
+})
 const projects = templates.filter(t => t.base === '.')
+const exportProfiles = new Map(clients.map(client => [client.id, client]))
+
+function exportsDirectory(root: string, scope: 'project' | 'user', join: typeof path.join): Candidate {
+  return {
+    source: 'Client exports ' + scope, file: join(root, '.mcp-security-audit', 'clients'),
+    origin: { client: null, scope }, directory: 'exports',
+  }
+}
 
 // Keep public client labels separate from private filesystem paths.
 function projectInputs(root: string, join: typeof path.join) {
   const project = (source: string, client: string, file: string, shared = false): Input =>
     ({ source, file, origin: { client, scope: 'project' }, shared })
+  const convention = (name: Convention, source: string, client: string, layout?: Layout): Input =>
+    ({ ...project(source, client, join(root, name)), layout })
   return {
-    root: project('Claude Code project', 'Claude Code / VS Code', join(root, '.mcp.json')),
+    root: convention('.mcp.json', 'Claude Code project', 'Claude Code / VS Code'),
+    mcp: convention('mcp.json', 'Shared project mcp.json', 'Shared MCP project', 'either'),
+    servers: convention('mcp_servers.json', 'Shared project mcp_servers.json', 'Shared MCP project', 'project-servers'),
     cursor: project('Cursor project', 'Cursor', join(root, '.cursor', 'mcp.json')),
     vscode: project('VS Code project', 'VS Code', join(root, '.vscode', 'mcp.json')),
     gemini: project('Gemini CLI project', 'Gemini CLI', join(root, '.gemini', 'settings.json'), true),
@@ -71,7 +87,7 @@ export function explicitInput(source: string, file: string): Input {
   return { source, file, origin: { client, scope: 'unknown' } }
 }
 
-export function automaticInputs(platform: string, home: string, cwd: string, env: Environment): Input[] {
+function candidates(platform: string, home: string, cwd: string, env: Environment): Candidate[] {
   const win = platform === 'win32'
   const paths = win ? path.win32 : path.posix
   // Preserve network prefixes for rejection before path normalization.
@@ -83,6 +99,11 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
       ? join(home, 'Library', 'Application Support')
       : env.XDG_CONFIG_HOME || join(home, '.config')
   const xdg = win ? app : env.XDG_CONFIG_HOME || join(home, '.config')
+  const bases: Record<string, string> = {
+    '.': cwd, '~': home, $config: xdg, $app: app,
+    $local: win ? env.LOCALAPPDATA || join(home, 'AppData', 'Local') : xdg,
+    $data: win || platform === 'darwin' ? app : env.XDG_DATA_HOME || join(home, '.local', 'share'),
+  }
   const managed = win
     ? join(env.ProgramFiles || env.PROGRAMFILES || 'C:\\Program Files', 'ClaudeCode')
     : platform === 'darwin'
@@ -92,7 +113,7 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
     ({ source, file, origin: { client, scope: 'user' }, shared })
   const extension = (id: string, name: string) =>
     join(app, 'Code', 'User', 'globalStorage', id, 'settings', name)
-  const { root, cursor, vscode, codex, gemini, settings } = projectInputs(cwd, join)
+  const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join)
   return [
     user('Claude Desktop', join(app, 'Claude', 'claude_desktop_config.json')),
     user('Cursor user', join(home, '.cursor', 'mcp.json'), 'Cursor'),
@@ -116,10 +137,12 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
     user('VS Code Copilot', join(env.COPILOT_HOME || join(home, '.copilot'), 'mcp-config.json'), 'GitHub Copilot CLI'),
     user('Cline CLI', env.CLINE_MCP_SETTINGS_PATH || join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json'), 'Cline'),
     { ...user('Continue YAML', join(home, '.continue', 'config.yaml'), 'Continue', true), layout: 'mcpServers[]' },
+    mcp, servers,
+    exportsDirectory(home, 'user', join), exportsDirectory(cwd, 'project', join),
     ...templates.map(({ input, base, parts }) => {
       const file = win && base === '~' && parts[0] === '.gitlab'
         ? join(app, 'GitLab', ...parts.slice(1))
-        : join(base === '.' ? cwd : base === '$config' ? xdg : home, ...parts)
+        : join(bases[base], ...parts)
       return { ...input, file }
     }),
   ]
@@ -127,7 +150,7 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
 
 // Preserve the exported label/path tuples for callers that enumerate locations.
 export function locations(platform: string, home: string, cwd: string, env: Environment = {}) {
-  return automaticInputs(platform, home, cwd, env).map(({ source, file }) => [source, file] as const)
+  return candidates(platform, home, cwd, env).filter(input => !input.directory).map(({ source, file }) => [source, file] as const)
 }
 
 // JSONC support for editor settings. Skip quoted strings before stripping comments or trailing commas.
@@ -155,7 +178,8 @@ const inputMessages = {
   UNSAFE_PATH: 'UNC and device paths are not supported. Use a local directory.',
   SYMLINK: 'Symlink or junction rejected. Inspect the real local file with --path.',
   NOT_FILE: 'Expected a regular configuration file.',
-  NOT_DIRECTORY: 'Expected a workspace directory.',
+  NOT_DIRECTORY: 'Expected a configuration or workspace directory.',
+  DISCOVERY_LIMIT: 'Too many directory entries for bounded discovery. Select individual files with --path.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
   INVALID_BASELINE: 'Invalid baseline version, scope or server evidence. Export a new baseline for this input.',
@@ -221,6 +245,61 @@ function assertSafeChain(full: string, expectDir = false) {
   const st = fs.lstatSync(full)
   if (st.isSymbolicLink()) inputError('SYMLINK')
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
+}
+
+function expandDirectory(input: Candidate, lines?: SourceLines): Input[] {
+  const dir = resolveLocalPath(input.file)
+  lines?.relative(dir)
+  assertSafeChain(dir, true)
+  const entries: string[] = []
+  const handle = fs.opendirSync(dir)
+  try {
+    for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
+      if (entries.length >= 512) inputError('DISCOVERY_LIMIT')
+      entries.push(entry.name)
+    }
+  } finally {
+    handle.closeSync()
+  }
+  const found: Input[] = []
+  const { source, origin, layout } = input
+  for (const name of entries.sort()) {
+    if (input.directory === 'exports') {
+      const id = /^([a-z0-9-]+)\.(jsonc?|ya?ml|toml)$/.exec(name)
+      const profile = id && exportProfiles.get(id[1])
+      if (!profile) continue
+      found.push({
+        source: profile.name + ' ' + origin.scope + ' export (' + id[2] + ')',
+        origin: { client: profile.name, scope: origin.scope },
+        layout: profile.layout, file: path.join(dir, name),
+      })
+      continue
+    }
+    let file: string
+    if (input.directory === 'studio' && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
+      file = path.join(dir, name, 'mcp.json')
+    else if (input.directory === 'archon' && /^[^.].*\.json$/.test(name))
+      file = path.join(dir, name)
+    else if (input.directory === 'openakita' && /^[^.][^\\/:]*$/.test(name))
+      file = path.join(dir, name, 'SERVER_METADATA.json')
+    else continue
+    found.push({ source: source + ' #' + (found.length + 1), file, origin, layout })
+  }
+  return found
+}
+
+export function automaticInputs(
+  platform: string, home: string, cwd: string, env: Environment, onError: (error: ScanError) => void,
+): Input[] {
+  return candidates(platform, home, cwd, env).flatMap(input => {
+    if (!input.directory) return [input]
+    try {
+      return expandDirectory(input)
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes(errorCode(error))) onError(reportError(input.source, error))
+      return []
+    }
+  })
 }
 
 export function repositoryLines(root: string) {
@@ -312,24 +391,31 @@ export function discoverWorkspaceConfigs(
     // Avoid a full filesystem lookup per product in every directory. Keep
     // checking the original candidates even on case-insensitive filesystems.
     const names = new Set(entries.map(e => e.name.toLowerCase()))
-    const inputs = Object.values(projectInputs(dir, path.join))
+    const inputs: Candidate[] = Object.values(projectInputs(dir, path.join))
+    if (names.has('.mcp-security-audit')) inputs.push(exportsDirectory(dir, 'project', path.join))
     for (const { input, parts } of projects) {
-      if (names.has(parts[0])) inputs.push({ ...input, file: path.join(dir, ...parts) })
+      if (names.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path.join(dir, ...parts) })
     }
-    for (const input of inputs) {
+    function collect(input: Candidate) {
       try {
-        // Check parent directories before looking up a file inside a project settings directory.
-        assertSafeChain(input.file)
-        found.push(input)
+        if (input.directory) {
+          for (const child of expandDirectory(input, lines)) collect(child)
+        } else {
+          assertSafeChain(input.file)
+          found.push(input)
+        }
       } catch (error) {
         // Skipping a linked config during comparison could look like a removal.
         const code = errorCode(error)
         if (code !== 'ENOENT' && code !== 'ENOTDIR' && (code !== 'SYMLINK' || comparing)) onError(error)
       }
     }
+    inputs.forEach(collect)
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue
+      // Only the export reader should decide what is a profile file here.
+      if (entry.name.toLowerCase() === 'clients' && path.basename(dir).toLowerCase() === '.mcp-security-audit') continue
       if (skippedWalkDirs.has(entry.name)) continue
       // Reaching the boundary is harmless until a real candidate subtree is omitted.
       if (depth === MAX_WALK_DEPTH) {

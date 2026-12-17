@@ -88,6 +88,16 @@ test('default discovery reads each advertised client from a synthetic home or pr
     expected.push(name + (root === project ? '/project' : '/user'))
   }
   const app = process.platform === 'darwin' ? path.join(home, 'Library/Application Support') : cfg
+  const data = process.platform === 'win32' || process.platform === 'darwin' ? app : path.join(home, 'xdg-data')
+  const local = process.platform === 'win32' ? path.join(home, 'local') : cfg
+  put('android-studio', app, 'Google/AndroidStudio2026.1/mcp.json')
+  put('5ire', app, '5ire/mcp.json')
+  put('airi', app, 'AIRI/mcp.json')
+  put('anythingllm', app, 'anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json')
+  put('copilot-ide', local, 'github-copilot/intellij/mcp.json', { servers: map })
+  put('jan', data, 'Jan/data/mcp_config.json')
+  put('nomi', app, 'Nomi/extensions/mcp.json', [{ id: 'test', ...endpoint }])
+  put('note-gen', data, 'com.codexu.NoteGen/store.json', { 'mcp.servers': [endpoint], other: map })
   put('claude-desktop', app, 'Claude/claude_desktop_config.json')
   put('cline', home, '.cline/data/settings/cline_mcp_settings.json')
   put('roo-code', app, 'Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json')
@@ -97,9 +107,15 @@ test('default discovery reads each advertised client from a synthetic home or pr
     codebuddy: '.codebuddy/mcp.json', forge: 'forge/.mcp.json', iflow: '.iflow/settings.json',
     inspector: '.mcp-inspector/mcp.json', 'lm-studio': '.lmstudio/mcp.json', 'mcp-cli': '.mcp_servers.json',
     'mcphub-nvim': '.config/mcphub/servers.json', openmausbot: '.openmausbot/config.json',
-    optillm: '.optillm/mcp_config.json',
+    optillm: '.optillm/mcp_config.json', dive: '.dive/config/mcp_config.json',
+    'mini-agent': '.mini-agent/config/mcp.json', eigent: '.eigent/mcp.json',
+    openhands: '.openhands/mcp.json', rowboat: '.rowboat/config/mcp.json',
   })) put(id, home, relative)
   for (const [id, relative] of Object.entries({
+    'agent-zero': '.a0proj/mcp_servers.json', astrbot: 'data/mcp_server.json',
+    deerflow: 'extensions_config.json', 'jetbrains-ai': '.ai/mcp/mcp.json',
+    mcphub: 'data/mcp_settings.json', nextchat: 'app/mcp/mcp_config.json', 'ollama-bridge': 'bridge_config.json',
+    openexecutive: 'company/mcp_servers.json', openmanus: 'config/mcp.json', owl: 'mcp_servers_config.json',
     cursor: '.cursor/mcp.json', 'copilot-cli': '.github/mcp.json', 'gemini-cli': '.gemini/settings.json',
     'amazon-q': '.amazonq/default.json', antigravity: '.agents/mcp_config.json', bob: '.bob/mcp.json',
     comate: '.comate/mcp.json', droid: '.factory/mcp.json', 'firebase-studio': '.idx/mcp.json',
@@ -108,6 +124,9 @@ test('default discovery reads each advertised client from a synthetic home or pr
     pi: '.pi/mcp.json', qoder: '.qoder/settings.local.json', 'qwen-code': '.qwen/settings.json',
     tabnine: '.tabnine/mcp_servers.json', trae: '.trae/mcp.json', warp: '.warp/.mcp.json',
   })) put(id, project, relative)
+  put('archon', project, '.archon/mcp/DEMO_NAME_PRIVATE.json', map)
+  put('openakita', project, 'data/mcp/servers/DEMO_SERVER_PRIVATE/SERVER_METADATA.json', endpoint)
+  put('better-chatbot', project, '.mcp-config.json', map)
   put('visual-studio', project, '.vs/mcp.json', { servers: map })
   put('vscode', project, '.vscode/mcp.json', { servers: map })
   put('amp', project, '.amp/settings.json', { 'amp.mcpServers': map })
@@ -129,13 +148,16 @@ test('default discovery reads each advertised client from a synthetic home or pr
   put('goose', cfg, 'goose/config.yaml', 'extensions:\n  gui: {type: builtin}\n  demo: {type: stdio, cmd: node, args: [-e, DEMO_COMMAND_PRIVATE]}')
   put('kubectl-ai', cfg, 'kubectl-ai/mcp.yaml', 'servers:\n  - ' + launch)
   put('hermes', home, '.hermes/config.yaml', 'mcp_servers:\n  demo: ' + launch)
+  put('litellm', project, 'litellm_config.yaml', 'mcp_servers:\n  demo: ' + launch)
   put('trae-agent', project, 'trae_config.yaml', 'mcp_servers:\n  demo: ' + launch)
   put('kit', project, '.kit.yml', 'mcpServers:\n  demo: {type: local, command: [node, -e, DEMO_COMMAND_PRIVATE]}')
   put('librechat', project, 'librechat.yaml', 'mcpServers:\n  demo: ' + launch)
   put('mcp-agent', project, 'mcp_agent.config.yaml', 'mcp:\n  servers:\n    demo: ' + launch)
 
   assert.equal(expected.length, nameById.size)
-  const env = { HOME: home, USERPROFILE: home, APPDATA: cfg, XDG_CONFIG_HOME: cfg }
+  const env = {
+    HOME: home, USERPROFILE: home, APPDATA: cfg, XDG_CONFIG_HOME: cfg, LOCALAPPDATA: local, XDG_DATA_HOME: data,
+  }
   for (const extra of [[], ['--workspace', '.']]) {
     const result = execute([...extra, '--json', '--inventory'], project, env)
     const scan = JSON.parse(result.stdout)
@@ -158,6 +180,8 @@ test('explicit client profiles select documented file layouts, never paths or us
   assert.equal(names.size, all.length)
   assert.equal(new Set(names.values()).size, names.size)
   const tested = []
+  const exportsDir = path.join(dir, '.mcp-security-audit', 'clients')
+  fs.mkdirSync(exportsDir, { recursive: true })
   function check(ids, doc, rule = 'REMOTE_SECRET') {
     const filename = typeof doc === 'string' ? 'input.yaml' : 'input.json'
     fs.writeFileSync(path.join(dir, filename), typeof doc === 'string' ? doc : JSON.stringify(doc))
@@ -170,6 +194,7 @@ test('explicit client profiles select documented file layouts, never paths or us
       assert.equal(scan.inventory[0].client, names.get(id))
       assert.equal(scan.inventory[0].scope, 'unknown')
       assert.deepEqual(scan.findings.map(f => f.rule), [rule])
+      fs.copyFileSync(path.join(dir, filename), path.join(exportsDir, id + path.extname(filename)))
       tested.push(id)
     }
   }
@@ -185,7 +210,95 @@ test('explicit client profiles select documented file layouts, never paths or us
   check('better-chatbot maxkb openexecutive', map)
   check('huggingchat-ui llama-cpp', [endpoint])
   check('hive', { servers: [{ name: 'demo', ...local }] }, 'INLINE_CODE')
-  assert.deepEqual(tested.sort(), all.filter(([, , mode]) => mode === 'file').map(([id]) => id).sort())
+  assert.equal(tested.length, 51)
+  const exported = all.filter(([, , mode]) => mode === 'export').map(([id]) => id)
+  assert.deepEqual(tested.filter(id => exported.includes(id)).sort(), exported.sort())
+  // A project filename inside the export directory still needs a known profile ID.
+  fs.writeFileSync(path.join(exportsDir, 'mcp.json'), 'invalid')
+  fs.writeFileSync(path.join(exportsDir, 'unknown.json'), 'invalid')
+  fs.writeFileSync(path.join(exportsDir, 'flowise.json.bak'), 'invalid')
+  const home = temp(t)
+  for (const args of [[], ['--workspace', '.']]) {
+    const p = execute([...args, '--inventory', '--json'], dir, { HOME: home, USERPROFILE: home })
+    assert.equal(p.status, 1)
+    const scan = JSON.parse(p.stdout)
+    assert.equal(scan.coverage.status, 'COMPLETE')
+    assert.equal(scan.files, tested.length)
+    assert.deepEqual(scan.inventory.map(s => s.client).sort(), tested.map(id => names.get(id)).sort())
+    assert.ok(scan.inventory.every(s => s.scope === 'project'))
+  }
+})
+
+test('shared project conventions inspect a file once and preserve the selected layout', t => {
+  const dir = temp(t)
+  const shared = profiles(dir).filter(([, , mode]) => mode === 'shared').map(([id]) => id)
+  const entry = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'] }
+  const config = { mcpServers: { demo: entry } }
+  const checked = []
+  for (const [file, ids, doc] of [
+    ['.mcp.json', ['openclaude', 'reasonix'], config],
+    ['mcp.json', ['fastmcp', 'mcpc'], config],
+    ['mcp_servers.json', ['hive'], { servers: [entry] }],
+    ['mcp_servers.json', ['open-llm-vtuber'], { mcp_servers: { demo: entry } }],
+  ]) {
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(doc))
+    for (const args of [[], ['--workspace', '.']]) {
+      const scan = JSON.parse(execute([...args, '--inventory', '--json'], dir).stdout)
+      assert.equal(scan.coverage.status, 'COMPLETE')
+      assert.equal(scan.files, 1)
+      assert.equal(scan.servers, 1)
+      assert.equal(scan.inventory[0].scope, 'project')
+      assert.deepEqual(scan.findings.map(f => f.rule), ['INLINE_CODE'])
+    }
+    fs.unlinkSync(path.join(dir, file))
+    checked.push(...ids)
+  }
+  assert.deepEqual(checked.sort(), shared.sort())
+})
+
+test('user discovery restricts version directories and exports to safe local candidates', t => {
+  const home = temp(t)
+  const project = temp(t)
+  const app = process.platform === 'darwin' ? path.join(home, 'Library/Application Support') : home
+  const env = { HOME: home, USERPROFILE: home, APPDATA: app, XDG_CONFIG_HOME: app }
+  const entry = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'] }
+  for (const name of ['AndroidStudioPreview2025.2.1', 'AndroidStudio2026.1', 'AndroidStudioBackup', 'Other']) {
+    const folder = path.join(app, 'Google', name)
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'mcp.json'), JSON.stringify({ mcpServers: { test: entry } }))
+  }
+  const exported = path.join(home, '.mcp-security-audit', 'clients')
+  fs.mkdirSync(exported, { recursive: true })
+  fs.writeFileSync(path.join(exported, 'chatbox.jsonc'), '// comment\n' + JSON.stringify(entry))
+  const scan = (...args) => JSON.parse(execute([...args, '--inventory', '--json'], project, env).stdout)
+  assert.deepEqual(scan().inventory.map(s => s.client).sort(), ['Android Studio', 'Android Studio', 'Chatbox'])
+  assert.equal(scan('--workspace', '.').coverage.status, 'NO_INPUTS')
+  fs.writeFileSync(path.join(exported, 'chatbox.jsonc'), '{ DEMO_SECRET_PRIVATE')
+  assert.deepEqual(scan().errors.map(e => e.code), ['INVALID_JSON'])
+  for (let i = 0; i < 512; i++) fs.writeFileSync(path.join(exported, 'DEMO_NAME_PRIVATE' + i), '')
+  assert.deepEqual(scan().errors.map(e => e.code), ['DISCOVERY_LIMIT'])
+})
+
+test('linked profile directories and export files never become scan inputs', { skip: process.platform === 'win32' }, t => {
+  const root = temp(t)
+  const home = temp(t)
+  const env = { HOME: home, USERPROFILE: home, APPDATA: home }
+  const other = temp(t)
+  fs.copyFileSync(fixture('risky'), path.join(other, 'DEMO_NAME_PRIVATE.json'))
+  fs.mkdirSync(path.join(root, '.archon'))
+  fs.symlinkSync(other, path.join(root, '.archon', 'mcp'))
+  const exportsDir = path.join(root, '.mcp-security-audit', 'clients')
+  fs.mkdirSync(exportsDir, { recursive: true })
+  fs.symlinkSync(path.join(other, 'DEMO_NAME_PRIVATE.json'), path.join(exportsDir, 'cherry-studio.json'))
+  const automatic = JSON.parse(execute(['--json'], root, env).stdout)
+  assert.equal(automatic.servers, 0)
+  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK'])
+  const workspace = JSON.parse(execute(['--json', '--workspace', '.'], root, env).stdout)
+  assert.equal(workspace.coverage.status, 'NO_INPUTS')
+  const capture = execute(['--workspace', '.', '--emit-baseline'], root, env)
+  assert.equal(capture.status, 2)
+  assert.equal(capture.stdout, '')
+  assert.match(capture.stderr, /Symlink or junction rejected/)
 })
 
 test('client selection rejects ambiguous inputs and skips unrelated shared settings', t => {

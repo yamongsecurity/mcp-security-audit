@@ -7,6 +7,7 @@ audit/tools/*
 .env.*
 .DS_Store
 .mcp.json
+.mcp-security-audit/clients/
 .mcp-baseline.json
 .mcp-baseline.json.*
 .mcp-policy.json

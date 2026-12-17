@@ -60,7 +60,9 @@ Add `--json` to include an `inventory` array. Without `--inventory`, the report 
 
 ## Auto-discovered client locations
 
-With no explicit input, the scanner checks known user, managed and current-project settings. The [client catalog](clients.md#automatic-discovery) lists all profiles, their input layouts, sources and discovery modes. The table below details platform paths and overrides for the original locations.
+With no explicit input, the scanner checks known user, managed and current-project settings. The [client catalog](clients.md#automatic-discovery) lists paths, input layouts and sources. `--list-clients` distinguishes product-specific locations (`auto`), [shared project files](clients.md#shared-project-files) (`shared`) and [prepared copies](clients.md#prepared-exports) (`export`). The table below details platform paths and overrides for the original locations.
+
+Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or `./.mcp-security-audit/clients/` for a project. Use the profile ID as the filename stem, for example `chatbox.json`. The scanner reads these files on each scan and cannot refresh them for you. Never commit private exports. Directory lookups for exports, Android Studio, Archon and OpenAkita stop at 512 entries. A `DISCOVERY_LIMIT` error means the listing was skipped. Use `--client ID --path FILE` for a specific file.
 
 <details>
 <summary>Show platform paths and overrides</summary>

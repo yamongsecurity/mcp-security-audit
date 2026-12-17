@@ -40,7 +40,9 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca automáticamente los archivos de 60 clientes. Para los otros 51, indique un archivo de configuración o datos de importación. Esta función se añadió después de v1.0.0-rc.1.
+El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca rutas propias de cada producto en 87 perfiles (`auto`). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. Los 18 restantes necesitan una copia guardada previamente (`export`). Esta función se añadió después de v1.0.0-rc.1.
+
+Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 
 Consulte los identificadores con `--list-clients`. Para seleccionar un perfil, indique un solo archivo, por ejemplo `--client opencode --path ./opencode.jsonc --inventory`. Los archivos exportados pueden incluir credenciales. Manténgalos en privado. Se admite un solo documento YAML de hasta 512 KiB sin anclas, alias ni etiquetas.
 
