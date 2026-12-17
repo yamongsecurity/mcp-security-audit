@@ -30,6 +30,13 @@ Use the [pinned migration journal](https://github.com/CherryHQ/cherry-studio/blo
 
 `tests/fixtures/cherry.snapshot.sqlite` is a synthetic `VACUUM INTO` database with the 52 migration pairs, a reduced registry and an unrelated message. Use synthetic data for every fixture. The CLI tests use the bundled reader across the support matrix. On Node.js 24 and later, the tests also use built-in SQLite to generate malformed and oversized variants.
 
+### Verify the DeepChat and ChatWise schemas
+
+Use a new, isolated profile with networking disabled. Compare the scanner's inventory before adding a synthetic MCP server, after saving it, after editing it and after deleting it. Keep app data outside the repository. Generate test fixtures from empty SQLite databases using reduced tables, synthetic values and `VACUUM INTO`. Never check in a database made by the app.
+
+- **DeepChat v1.1.5** uses [separate settings and registry tables](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/mcp/data/settingsTable.ts#L40-L75). Compare the maximum schema version and sorted configuration migration IDs with a fresh install. Check [the shipped presets](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/mcp/settings.ts#L254-L444) against `scanner/src/deepchat.ts`. Verify that a new profile reports no external servers and editing a preset's credentials brings it into scope.
+- **ChatWise 26.9.1** uses SQLx. The [Linux x64 AppImage](https://releases.chatwise.app/26.9.1/ChatWise-26.9.1.AppImage) SHA-512 was `513d42d1e3331dce3cd46b4c939e66e779fecfd384b3cb08626be309673ae1279853e8b294d793303772506b4142544c60e7db8471c25d6d82d20ae3b7bb2425`. Verify it against the [release manifest](https://releases.chatwise.app/releases). The migration fingerprint is the SHA-256 of the UTF-8 `JSON.stringify` representation of the 36 arrays `[version, success, hex(checksum)]` in ascending version order. Versions and success flags are numbers. Each checksum is a 48-byte blob rendered as uppercase hexadecimal.
+
 ## Update the documentation
 
 Start with the [documentation index](docs/README.md). English reference pages describe input formats, limits and output contracts. Keep the localized guides focused on tasks and the rule tables on what to review and how to fix it.

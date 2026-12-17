@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { readSnapshot, snapshotWorker } from './snapshot'
+import { readSnapshot, snapshotClients, snapshotWorker, type SnapshotClient } from './snapshot'
 import { Capture, newBaseline, parseBaseline, serialize } from './baseline'
 import { compare, incomplete, parsePolicy, type Policy } from './comparison'
 import {
@@ -25,7 +25,7 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--cherry-snapshot FILE | --client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--cherry-snapshot FILE | --deepchat-snapshot FILE | --chatwise-snapshot FILE | --client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
 const help = [
   usage,
   '',
@@ -36,6 +36,8 @@ const help = [
   '  --list-clients    Show client IDs and modes (auto, shared project file, export).',
   '  --client ID       Use the selected configuration layout for one --path file.',
   '  --cherry-snapshot FILE  Inspect one detached Cherry Studio SQLite snapshot (VACUUM INTO).',
+  '  --deepchat-snapshot FILE  Inspect one detached DeepChat SQLite snapshot (VACUUM INTO).',
+  '  --chatwise-snapshot FILE  Inspect one detached ChatWise SQLite snapshot (VACUUM INTO).',
   '                         Use alone or with reporting, --require-proxy or --supply-chain.',
   '  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.',
   '  --workspace DIR   Search for project configs up to five levels deep.',
@@ -65,7 +67,7 @@ async function main(argv: string[]) {
     return
   }
   let client: Client | undefined
-  let snapshot: string | undefined
+  let snapshot: SnapshotClient | undefined
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
@@ -107,8 +109,15 @@ async function main(argv: string[]) {
       if (!client) return usageError(json)
       continue
     }
-    if (argv[i] === '--cherry-snapshot' && !snapshot && argv[i + 1] && !argv[i + 1].startsWith('--')) {
-      snapshot = argv[++i]
+    const snapshotId = snapshotClients.get(argv[i])
+    if (snapshotId && !snapshot && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      snapshot = snapshotId
+      const profile = clients.find(c => c.id === snapshotId)!
+      custom.push({
+        source: profile.name + ' snapshot', file: argv[++i],
+        origin: { client: profile.name, scope: 'unknown' },
+        layout: snapshotId === 'deepchat' ? 'deepchat-snapshot' : profile.layout,
+      })
       continue
     }
     if (argv[i] === '--path' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
@@ -122,14 +131,8 @@ async function main(argv: string[]) {
     return usageError(json)
   }
 
-  if (snapshot) {
-    if (client || custom.length || workspaces.length || root || emit || baseline || lockfile) return usageError(json)
-    const cherry = clients.find(c => c.id === 'cherry-studio')!
-    custom.push({
-      source: cherry.name + ' snapshot', file: snapshot,
-      origin: { client: cherry.name, scope: 'unknown' }, layout: cherry.layout,
-    })
-  }
+  if (snapshot && (client || custom.length !== 1 || workspaces.length || root || emit || baseline || lockfile))
+    return usageError(json)
   if (client) {
     if (custom.length !== 1 || workspaces.length) return usageError(json)
     custom[0].origin.client = client.name
@@ -219,7 +222,7 @@ async function main(argv: string[]) {
     try {
       full = resolveLocalPath(file)
       if (seen.has(full)) continue
-      const doc = snapshot ? await readSnapshot(full) : configuredJson ? readLocalJson(full) : readLocal(full, lines)
+      const doc = snapshot ? await readSnapshot(full, snapshot) : configuredJson ? readLocalJson(full) : readLocal(full, lines)
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
@@ -308,7 +311,7 @@ async function run() {
   if (!isMainThread && workerData?.kind === snapshotWorker) {
     try {
       const { extractSnapshot } = await import('./sqlite')
-      parentPort!.postMessage({ doc: await extractSnapshot(workerData.fd, workerData.size) })
+      parentPort!.postMessage({ doc: await extractSnapshot(workerData.fd, workerData.size, workerData.client) })
     } catch (error) {
       parentPort!.postMessage({ error: errorCode(error) })
     }

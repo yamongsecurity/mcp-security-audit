@@ -3,13 +3,19 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { inputError, openLocal } from './inputs'
 
-export const snapshotWorker = 'mcp-security-audit/cherry-snapshot'
+export const snapshotWorker = 'mcp-security-audit/sqlite-snapshot'
+export type SnapshotClient = 'cherry-studio' | 'deepchat' | 'chatwise'
+export const snapshotClients: ReadonlyMap<string, SnapshotClient> = new Map([
+  ['--cherry-snapshot', 'cherry-studio'],
+  ['--deepchat-snapshot', 'deepchat'],
+  ['--chatwise-snapshot', 'chatwise'],
+])
 
-async function extract(fd: number, size: number): Promise<unknown> {
+async function extract(fd: number, size: number, client: SnapshotClient): Promise<unknown> {
   // Keep SQLite, its heap and diagnostics out of normal scans. The worker
   // receives only the already-open descriptor, never a user-controlled path.
   const worker = new Worker(new URL(import.meta.url), {
-    workerData: { kind: snapshotWorker, fd, size },
+    workerData: { kind: snapshotWorker, fd, size, client },
     env: {}, execArgv: [], stdout: true, stderr: true,
     resourceLimits: { maxOldGenerationSizeMb: 64 },
   })
@@ -42,8 +48,8 @@ function checkDetached(full: string, expected: string) {
   }
 }
 
-export async function readSnapshot(full: string) {
-  if (path.basename(full).toLowerCase() === 'cherrystudio.sqlite') inputError('SNAPSHOT_REQUIRED')
+export async function readSnapshot(full: string, client: SnapshotClient) {
+  if (['cherrystudio.sqlite', 'agent.db', 'app.db'].includes(path.basename(full).toLowerCase())) inputError('SNAPSHOT_REQUIRED')
   const fd = openLocal(full)
   try {
     const st = fs.fstatSync(fd, { bigint: true })
@@ -60,7 +66,7 @@ export async function readSnapshot(full: string) {
     if (pageSize < 512 || (pageSize & (pageSize - 1)) !== 0 ||
       header.readUInt32BE(24) !== header.readUInt32BE(92) ||
       header.readUInt32BE(28) * pageSize !== Number(st.size)) inputError('SNAPSHOT_UNREADABLE')
-    const doc = await extract(fd, Number(st.size))
+    const doc = await extract(fd, Number(st.size), client)
     if (identity(fs.fstatSync(fd, { bigint: true })) !== expected) inputError('SNAPSHOT_CHANGED')
     checkDetached(full, expected)
     return doc

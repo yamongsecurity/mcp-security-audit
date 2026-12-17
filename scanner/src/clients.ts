@@ -4,7 +4,8 @@ export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
   'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
-  'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue'
+  'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue' |
+  'deepchat-snapshot' | 'deepchat'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
 export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw' | 'vscode' | 'continue'
@@ -114,7 +115,7 @@ export const clients: Client[] = [
   client('cherry-studio', 'Cherry Studio', 'mcpServers', []),
   client('cloudera', 'Cloudera AI Agent Studio', 'mcpServers', []),
   client('copilot-ide', 'GitHub Copilot for JetBrains', 'servers', ['$local/github-copilot/intellij/mcp.json']),
-  client('deepchat', 'DeepChat', 'mcpServers', []),
+  client('deepchat', 'DeepChat', 'deepchat', []),
   client('deerflow', 'DeerFlow', 'mcpServers', ['./extensions_config.json'], true),
   client('dive', 'Dive', 'mcpServers', ['~/.dive/config/mcp_config.json']),
   client('eigent', 'Eigent', 'mcpServers', ['~/.eigent/mcp.json']),

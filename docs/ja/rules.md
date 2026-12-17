@@ -36,7 +36,7 @@
 | `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キーなどへのアクセスを示すパスを検出します。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
 | `GIT_SCOPE` | HIGH | `mcp-server-git` に対象リポジトリの制限がありません。意図したリポジトリを `--repository ./checkout` で明示します。 |
 | `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。専用保存先を設定し、ファイル権限を別途確認します。 |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` または `alwaysAllow` の `*` や書き込みツールは HIGH、読み取りツール名などの一覧は WARN です。確認を省略すべき項目だけに絞り、可能なら空にします。 |
+| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` または `alwaysAllow` の `*` や書き込みツールは HIGH、読み取りツール名などの一覧は WARN です。ChatWise のスナップショットで `autoRun` が有効な場合も HIGH です。確認を省略すべき項目だけに絞り、可能なら空にします。 |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno の全権限 `-A`、`--allow-all`、`--no-sandbox`、危険な権限回避は HIGH。広範な書き込み許可などは WARN です。隔離を有効にし、必要な権限だけを付与します。 |
 
 ## コマンド実行

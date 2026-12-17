@@ -533,6 +533,51 @@ test('Chat UI custom headers and Sim saved secret references stay scoped to the 
 })
 
 const cherrySnapshot = file('./fixtures/cherry.snapshot.sqlite')
+const deepChatSnapshot = file('./fixtures/deepchat.snapshot.sqlite')
+const chatWiseSnapshot = file('./fixtures/chatwise.snapshot.sqlite')
+
+test('ChatWise checks configured tools without exposing OAuth state, names or messages', t => {
+  const dir = temp(t)
+  const args = ['--chatwise-snapshot', chatWiseSnapshot]
+  const p = execute([...args, '--json', '--inventory'], dir)
+  assert.equal(p.status, 1)
+  assert.equal(p.stderr, '')
+  const scan = JSON.parse(p.stdout)
+  assert.equal(scan.coverage.status, 'COMPLETE')
+  assert.deepEqual(scan.inventory.map(s => [s.transport, s.enabled]), [
+    ['http', true], ['stdio', false], ['sse', true],
+  ])
+  assert.ok(scan.inventory.every(s => s.client === 'ChatWise' && s.scope === 'unknown'))
+  assert.deepEqual(scan.findings.map(f => f.rule), ['INSECURE_REMOTE_URL', 'REMOTE_SECRET', 'INLINE_CODE'])
+  const sarif = execute([...args, '--sarif'], dir)
+  assert.equal(sarif.status, 1)
+  const [run] = JSON.parse(sarif.stdout).runs
+  assert.equal(run.results.length, 3)
+  assert.ok(run.results.every(r => !r.locations[0].physicalLocation))
+})
+
+test('DeepChat separates plugin and preset declarations from the stored global switch', t => {
+  const dir = temp(t)
+  const args = ['--deepchat-snapshot', deepChatSnapshot]
+  const p = execute([...args, '--inventory', '--json'], dir)
+  assert.equal(p.status, 1)
+  const report = JSON.parse(p.stdout)
+  assert.equal(report.coverage.status, 'COMPLETE')
+  assert.equal(report.servers, 4)
+  assert.ok(report.inventory.every(s => s.client === 'DeepChat' && s.scope === 'unknown'))
+  assert.deepEqual(report.inventory.map(s => [s.location, s.transport, s.enabled]), [
+    ['DeepChat snapshot global=off stored[1]', 'http', false],
+    ['DeepChat snapshot global=off stored[2]', 'stdio', true],
+    ['DeepChat snapshot global=off plugins[1]', 'sse', true],
+    ['DeepChat snapshot global=off examples[1]', 'http', true],
+  ])
+  assert.deepEqual(report.findings.map(f => f.rule), ['REMOTE_SECRET', 'INLINE_CODE', 'INSECURE_REMOTE_URL'])
+  for (const flags of [args, ['--cherry-snapshot', cherrySnapshot], ['--path', 'input.json']]) {
+    const invalid = execute([...args, ...flags], dir)
+    assert.equal(invalid.status, 2)
+    assert.match(invalid.stderr, /Usage:/)
+  }
+})
 
 test('Cherry Studio snapshots are opt-in, read-only and use the ordinary rules and redaction', t => {
   const dir = temp(t)
@@ -573,11 +618,11 @@ test('Cherry Studio snapshots are opt-in, read-only and use the ordinary rules a
   }
 })
 
-test('Cherry Studio rejects live, linked, incomplete and unrecognized snapshots without recovery', t => {
+test('SQLite snapshots reject live, linked, incomplete and unrecognized inputs without recovery', t => {
   const dir = temp(t)
   const snapshot = path.join(dir, 'DEMO_PATH_PRIVATE.sqlite')
-  const reject = (code, filename = snapshot) => {
-    const result = execute(['--cherry-snapshot', filename, '--json'], dir)
+  const reject = (code, filename = snapshot, flag = '--cherry-snapshot') => {
+    const result = execute([flag, filename, '--json'], dir)
     assert.equal(result.status, 2)
     const report = JSON.parse(result.stdout)
     assert.equal(report.coverage.status, 'ERROR')
@@ -586,9 +631,16 @@ test('Cherry Studio rejects live, linked, incomplete and unrecognized snapshots 
   }
   reject('NOT_FOUND')
   const bytes = fs.readFileSync(cherrySnapshot)
-  const live = path.join(dir, 'cherrystudio.sqlite')
-  fs.writeFileSync(live, bytes)
-  reject('SNAPSHOT_REQUIRED', live)
+  for (const [flag, live, valid, mismatch] of [
+    ['--cherry-snapshot', 'cherrystudio.sqlite', cherrySnapshot, deepChatSnapshot],
+    ['--deepchat-snapshot', 'agent.db', deepChatSnapshot, chatWiseSnapshot],
+    ['--chatwise-snapshot', 'app.db', chatWiseSnapshot, cherrySnapshot],
+  ]) {
+    const target = path.join(dir, live)
+    fs.copyFileSync(valid, target)
+    reject('SNAPSHOT_REQUIRED', target, flag)
+    reject('SNAPSHOT_SCHEMA', mismatch, flag)
+  }
   fs.writeFileSync(snapshot, bytes)
   for (const suffix of ['-journal', '-wal', '-shm']) {
     fs.writeFileSync(snapshot + suffix, 'DEMO_SIDECAR_PRIVATE')
@@ -597,6 +649,7 @@ test('Cherry Studio rejects live, linked, incomplete and unrecognized snapshots 
     fs.unlinkSync(snapshot + suffix)
   }
   fs.unlinkSync(snapshot)
+  const live = path.join(dir, 'cherrystudio.sqlite')
   if (process.platform !== 'win32') {
     fs.symlinkSync(live, snapshot)
     reject('SYMLINK')
@@ -617,18 +670,74 @@ test('Cherry Studio rejects live, linked, incomplete and unrecognized snapshots 
 // Use the host SQLite API only to construct variants. The shipped reader and
 // fixture above run on every supported version, including Node 18.
 if (Number(process.versions.node.split('.')[0]) >= 24) {
-  test('Cherry Studio checks migration history, schema, input limits and incomplete rows', async t => {
+  async function variants(t, flag, fixture) {
     const { DatabaseSync } = await import('node:sqlite')
     const dir = temp(t)
-    const snapshot = path.join(dir, 'input.sqlite')
-    function scan(sql, status = 2) {
-      fs.copyFileSync(cherrySnapshot, snapshot)
+    const snapshot = path.join(dir, 'review.sqlite')
+    return (sql, status = 2) => {
+      fs.copyFileSync(fixture, snapshot)
       const db = new DatabaseSync(snapshot)
       try { db.exec(sql) } finally { db.close() }
-      const p = execute(['--cherry-snapshot', snapshot, '--json'], dir)
+      const p = execute([flag, snapshot, '--inventory', '--json'], dir)
       assert.equal(p.status, status, sql)
       return JSON.parse(p.stdout)
     }
+  }
+
+  test('ChatWise verifies all SQLx migration results and distinguishes deleted and malformed tools', async t => {
+    const scan = await variants(t, '--chatwise-snapshot', chatWiseSnapshot)
+    for (const sql of [
+      'UPDATE _sqlx_migrations SET checksum=zeroblob(48) WHERE version=20260226090029',
+      'UPDATE _sqlx_migrations SET success=0',
+      "INSERT INTO _sqlx_migrations VALUES(20261217000000,'future',1,1,zeroblob(48),0)",
+      'ALTER TABLE tool RENAME TO old; CREATE VIEW tool AS SELECT * FROM old',
+    ]) assert.equal(scan(sql).errors[0].code, 'SNAPSHOT_SCHEMA')
+    const auto = scan("UPDATE tool SET autoRun=1, enabled=NULL WHERE id='2'", 1)
+    assert.equal(auto.inventory[2].enabled, null)
+    assert.ok(auto.findings.some(f => f.rule === 'AUTO_APPROVE' && f.severity === 'HIGH'))
+    const config = value => "config='" + JSON.stringify(value).replaceAll("'", "''") + "'"
+    const local = { type: 'stdio', command: 'node "script name.js" --token DEMO_TOKEN_PRIVATE',
+      env: 'API_KEY="DEMO_VALUE_PRIVATE=x"\nPASSWORD="${env:PASS}"' }
+    const changed = scan("UPDATE tool SET " + config(local) + " WHERE id='1'", 1)
+    const arg = changed.findings.find(f => f.rule === 'ARG_SECRET')
+    assert.match(arg.location, /\.args\[2\]$/)
+    assert.equal(changed.findings.find(f => f.rule === 'ENV_CREDENTIALS').literalCount, 1)
+    for (const edit of ["config='invalid'", 'enabled=2', 'autoRun=3', config({ type: 'other' }),
+      config({ ...local, command: 'node "unterminated' }), config({ ...local, env: 'MISSING_EQUALS' }),
+      config({ type: 'http', url: 'https://host.invalid', headers: 'Auth="secret"\nauth="duplicate"' })]) {
+      const partial = scan('UPDATE tool SET ' + edit + " WHERE id='1'")
+      assert.equal(partial.coverage.status, 'PARTIAL')
+      assert.equal(partial.servers, 2)
+      assert.equal(partial.counts.HIGH, 2)
+    }
+    assert.equal(scan('DELETE FROM tool', 0).coverage.status, 'NO_SERVERS')
+  })
+
+  test('DeepChat checks storage migrations and retains findings for valid sibling rows', async t => {
+    const scan = await variants(t, '--deepchat-snapshot', deepChatSnapshot)
+    for (const sql of [
+      'INSERT INTO schema_versions VALUES(71,2)',
+      'DELETE FROM config_migrations',
+      "INSERT INTO config_migrations VALUES('newer',2)",
+      "UPDATE mcp_settings SET value_json='0' WHERE key='mcpEnabled'",
+      'ALTER TABLE mcp_servers RENAME COLUMN config_json TO other',
+    ]) assert.equal(scan(sql).errors[0].code, 'SNAPSHOT_SCHEMA')
+    const edited = scan(`UPDATE mcp_servers SET config_json=replace(config_json,'YOUR_MCP_TOKEN','DEMO_NEW_PRIVATE')
+      WHERE name='mcd-mcp'; UPDATE mcp_settings SET value_json='true' WHERE key='mcpEnabled'`, 1)
+    assert.equal(edited.servers, 5)
+    assert.equal(edited.findings.filter(f => f.rule === 'REMOTE_SECRET').length, 2)
+    assert.ok(edited.inventory.every(s => s.location.includes('global=on')))
+    const partial = scan("UPDATE mcp_servers SET config_json='invalid' WHERE name='DEMO_NAME_PRIVATE'")
+    assert.equal(partial.coverage.status, 'PARTIAL')
+    assert.equal(partial.servers, 3)
+    assert.equal(partial.counts.HIGH, 2)
+    const unknown = scan('DELETE FROM mcp_settings', 1)
+    assert.ok(unknown.inventory.every(s => s.location.includes('global=unknown')))
+    assert.equal(scan("DELETE FROM mcp_servers WHERE name NOT IN ('mcd-mcp','bochaSearch')", 0).coverage.status, 'NO_SERVERS')
+  })
+
+  test('Cherry Studio checks migration history, schema, input limits and incomplete rows', async t => {
+    const scan = await variants(t, '--cherry-snapshot', cherrySnapshot)
     for (const sql of [
       'UPDATE __drizzle_migrations SET hash=lower(hex(zeroblob(32))) WHERE id=2',
       "INSERT INTO __drizzle_migrations(hash, created_at) VALUES('newer', 2000000000000)",
@@ -1337,6 +1446,8 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['deepchat', 'json', ['{"mcpServers":{"demo":{"type":"http","baseUrl":"https://host.invalid",',
+      '"customHeaders":{', '"Authorization":"DEMO_TOKEN_PRIVATE"}}}}'], [['REMOTE_SECRET', 3]]],
     ['continue', 'yaml', ['mcpServers:', '  - name: demo', '    url: https://host.invalid',
       '    apiKey: DEMO_KEY_PRIVATE', '    requestOptions:', '      headers:',
       '        Authorization: Bearer ${{ secrets.TOKEN }}'], [['REMOTE_SECRET', 4]]],

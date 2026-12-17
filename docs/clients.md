@@ -156,7 +156,7 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 15 profiles need you to choose an input. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), you can point directly to an existing file. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, you can also explicitly select a [detached SQLite snapshot](scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. Discovery continues to use the JSON layout below.
+These 15 profiles need you to choose an input. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), you can point directly to an existing file. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, DeepChat and ChatWise you can also select a [detached SQLite snapshot](scanning.md#sqlite-snapshots) with the corresponding CLI flag. Discovery continues to use the JSON layout below.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
@@ -177,10 +177,10 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | Client and source | ID | Input | Layout |
 | --- | --- | --- | --- |
 | [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/utils/mcp_client.py#L34-L38) | `browser-use` | MCP upload or [UI save](scanning.md#browser-use-webui-and-mcpo) | `mcpServers`, bare map or two agent settings |
-| [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import | `mcpServers` |
+| [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import or [ChatWise snapshot](scanning.md#chatwise-snapshots) | `mcpServers` |
 | [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) | `cherry-studio` | MCP JSON export or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
 | [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON. The workflow supplies actual environment values separately. | `mcpServers` |
-| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import. The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
+| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import or [DeepChat snapshot](scanning.md#deepchat-snapshots). The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
 | [Flowise](https://github.com/FlowiseAI/Flowise/blob/9291856d1ea4a4ceea9f8fef8ce14f4f6c81e8eb/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts) | `flowise` | Custom MCP JSON | `one entry` |
 | [Hugging Face Chat UI](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/docs/source/configuration/mcp-tools.md) | `huggingchat-ui` | [`MCP_SERVERS` or custom entries](scanning.md#chat-ui-and-sim) | `bare array` |
 | [Langflow](https://github.com/langflow-ai/langflow/blob/b9ba7fa3c00f41809ed0ba8e012e84b2f302e741/docs/docs/Tutorials/mcp-tutorial.mdx) | `langflow` | JSON import | `mcpServers` |
