@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 실행 인자의 DB 또는 메시지 브로커 연결 문자열에 비밀번호가 있습니다. 비밀번호를 인자에서 제거하고 서버가 지원하는 인증정보 제공 방식을 사용하세요. |
 | `ARG_SECRET` | HIGH | `--token` 같은 인자나 인증 헤더에 비밀 값이 전달될 수 있습니다. 변수 참조도 실행 시 실제 값으로 바뀔 수 있으므로 명령행 밖에서 전달하세요. |
-| `REMOTE_SECRET` | HIGH | 원격 URL, HTTP 헤더, Continue의 `apiKey`, Codex의 `oauth.client_secret` 등에 인증정보가 직접 들어 있습니다. 값을 제거하고 클라이언트가 지원하는 보안 저장소나 변수 참조를 사용하세요. |
+| `REMOTE_SECRET` | HIGH | 원격 URL, HTTP 헤더, Continue의 `apiKey`, [RAGFlow의 `authorization_token`이나 헤더가 참조하는 변수](../scanning.md#ragflow-and-weknora), Codex의 `oauth.client_secret` 등에 인증정보가 직접 들어 있습니다. 값을 제거하고 클라이언트가 지원하는 보안 저장소나 변수 참조를 사용하세요. |
 | `ENV_CREDENTIALS` | INFO | 인증정보를 담을 가능성이 있는 환경변수입니다. `literalCount`를 확인하고 직접 적은 값이 있다면 안전한 참조 방식으로 바꾸세요. 변수 이름은 보고서에 남을 수 있습니다. |
 
 스캐너는 자격증명의 유효성을 확인하거나 변수에 저장된 비밀 값을 가져오지 않습니다.

@@ -24,6 +24,7 @@ export interface Server {
   args?: string[]
   env?: Record<string, string>
   headers?: Record<string, string>
+  ragflowVariables?: Readonly<Record<string, unknown>>
   apiKey?: string
   oauthClientSecret?: unknown
   url?: string

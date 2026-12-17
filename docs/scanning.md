@@ -188,6 +188,21 @@ node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
 
 **Sim.** Supply [Edit JSON](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx#L27-L45) with a direct `url` and optional `headers`, or a named `mcpServers` map. The scanner reviews every declared URL. The editor imports only the first map entry. Command configurations are unsupported. A saved secret reference like `Bearer {{MCP_TOKEN}}` stays unresolved. The report does not cover workspace membership, organization policy or OAuth state.
 
+### RAGFlow and WeKnora
+
+Keep the selected JSON private. These profiles inspect declarations in a file. They do not open the application's SQLite database or determine which services a workspace member can use.
+
+```sh
+node scanner/check-mcp-posture.mjs --client ragflow --path ./export.json --inventory
+node scanner/check-mcp-posture.mjs --client weknora --path ./connection.json --inventory
+```
+
+**RAGFlow v1.1.0.** The [JSON download](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/service/mcp_export.go#L24-L86) can include credentials masked in [ordinary responses](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/service/mcp.go#L257-L282). The scanner checks each entry in `mcpServers` for a literal `authorization_token`, including when `headers` is empty. For a header like `"X-Token": "${access}"`, a literal string stored as `access` in the same entry can also trigger `REMOTE_SECRET`. The report uses `.variables` to hide the variable name. Repository SARIF points to the stored value.
+
+The check recognizes a single [header reference](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/mcp/client/mcp_client.go#L133-L220) in the form `$name` or `${name}`, optionally prefixed with `Bearer`, `Basic` or `Token`. It checks the header name, authentication scheme, variable name and value for signs of a credential. It never constructs the outgoing header, follows nested references or reads the environment for a value. A stored token does not prove that [RAGFlow sends it](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/service/mcp.go#L791-L834).
+
+**WeKnora v0.9.1.** Supply the [JSON pasted into the import dialog](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/frontend/src/views/settings/components/McpServiceDialog.vue#L487-L607). A single object can contain a remote `url` and optional `headers`. For a named `mcpServers` map, the scanner reviews all declarations. The dialog takes the first one. WeKnora [supports SSE and Streamable HTTP](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/website-docs/03-features/08-mcp.md#L24-L36) and rejects stdio. The file cannot establish saved OAuth state or tool approvals.
+
 ### llama.cpp deployments and Web UI
 
 Run `node scanner/check-mcp-posture.mjs --inventory` from the same working directory and environment as llama-server. The scanner checks two [file variables in llama.cpp v1.2.0](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/tools/server/README.md#L203-L211) when present.

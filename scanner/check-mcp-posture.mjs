@@ -140,11 +140,11 @@ var init_clients = __esm({
       client("openmanus", "OpenManus", "mcpServers", ["./config/mcp.json"]),
       client("owl", "OWL", "mcpServers", ["./mcp_servers_config.json"]),
       client("qwenpaw", "QwenPaw (CoPaw)", "qwenpaw-card", [{ root: "~/.qwenpaw", directory: "qwenpaw" }]),
-      client("ragflow", "RAGFlow", "mcpServers", []),
+      client("ragflow", "RAGFlow", "ragflow", []),
       client("reasonix", "DeepSeek Reasonix", "mcpServers", ".mcp.json"),
       client("rowboat", "Rowboat", "mcpServers", ["~/.rowboat/config/mcp.json"]),
       client("sim", "Sim", "sim", []),
-      client("weknora", "WeKnora", "mcpServers", [])
+      client("weknora", "WeKnora", "weknora", [])
     ];
   }
 });
@@ -7928,11 +7928,11 @@ function selectServers(doc, layout, visit3) {
     for (const group of ["stored", "plugins", "examples"]) visit3(doc[group], "global=" + global + " " + group, true);
     return;
   }
-  if (layout === "deepchat") {
+  if (layout === "deepchat" || layout === "ragflow") {
     if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
     return;
   }
-  if (layout === "sim") {
+  if (layout === "sim" || layout === "weknora") {
     if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
     if (Object.hasOwn(doc, "url")) visit3([doc], "server", true);
     return;
@@ -7989,6 +7989,11 @@ function selectServers(doc, layout, visit3) {
 }
 function transportType(value) {
   return value === "streamable_http" || value === "streamableHttp" || value === "streamable" ? "streamable-http" : value;
+}
+function entryLayout(layout, prefix, entry) {
+  if (layout === "weknora" && prefix === "mcpServers") return "mcpServers";
+  if (layout === "ragflow" && isMap2(entry) && !Object.hasOwn(entry, "url")) return "mcpServers";
+  return layout;
 }
 function hasLegacyBindings(values) {
   return Object.hasOwn(values, "public") || Object.hasOwn(values, "secret_refs");
@@ -8051,7 +8056,7 @@ function chatHeaders(value) {
   return headers;
 }
 function profileFields(raw, layout) {
-  if (layout === "llama-server" || layout === "llama-ui" || layout === "llama-cpp" || layout === "huggingchat-ui" || layout === "sim") {
+  if (layout === "llama-server" || layout === "llama-ui" || layout === "llama-cpp" || layout === "huggingchat-ui" || layout === "sim" || layout === "weknora" || layout === "ragflow") {
     return {
       native: false,
       source: raw,
@@ -8090,6 +8095,19 @@ function profileFields(raw, layout) {
   return { native: false, source: raw, vector, headerSource, headers, env, url, command };
 }
 function profileServer(raw, layout) {
+  if (layout === "ragflow") {
+    if (raw.authorization_token !== void 0 && typeof raw.authorization_token !== "string") return null;
+    return { url: raw.url, type: transportType(raw.type), headers: raw.headers, ragflowVariables: raw };
+  }
+  if (layout === "weknora") {
+    if (raw.command !== void 0) return null;
+    const type = raw.type ?? raw.transport;
+    return {
+      url: raw.url,
+      headers: raw.headers,
+      type: type === "http-streamable" ? "streamable-http" : transportType(type)
+    };
+  }
   if (layout === "continue" && (raw.requestOptions !== void 0 && !isMap2(raw.requestOptions) || raw.apiKey !== void 0 && typeof raw.apiKey !== "string")) return null;
   if (layout === "huggingchat-ui" || layout === "sim") {
     if (raw.command !== void 0) return null;
@@ -8191,6 +8209,8 @@ function serverLocator(lines, list, key, raw, codex, layout) {
       const arg = /^\.args\[(\d+)\]$/.exec(field);
       const name = arg ? "args" : field.slice(1);
       const item = arg?.[1] ?? member;
+      if (layout === "ragflow" && name === "variables" && item !== void 0)
+        return lines.get(raw, item) ?? fallback;
       if (fields.vector && (name === "args" || name === "command")) {
         const index = name === "args" && item !== void 0 ? Number(item) + 1 : 0;
         return lines.get(raw.command, index) ?? fallback;
@@ -19867,6 +19887,39 @@ function literalHeader(key, value, layout) {
   const v2 = credentialValue(value.trim(), layout);
   return v2 && !isCredentialReference(v2, layout) && (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v2) || knownTokenLiteral.test(v2));
 }
+function checkRagflowBindings(variables, headers, add) {
+  const token = variables.authorization_token;
+  if (typeof token === "string" && literalHeader("Authorization", token))
+    add(
+      "HIGH",
+      "REMOTE_SECRET",
+      ".authorization_token",
+      "Literal RAGFlow authorization token. Remove the token and keep exports private.",
+      { value: MASK }
+    );
+  const bindings = /* @__PURE__ */ new Map();
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    const match = /^(?:(Bearer|Basic|Token)\s+)?\$(?:([a-z_]\w*)|\{([a-z_]\w*)\})$/i.exec(value.trim());
+    if (!match) continue;
+    const name = match[2] ?? match[3];
+    if (["type", "url", "tools", "headers", "authorization_token"].includes(name) || !Object.hasOwn(variables, name)) continue;
+    bindings.set(name, Boolean(match[1]) || sensitive.test(key) || bindings.get(name) === true);
+  }
+  for (const [name, credentialHeader] of bindings) {
+    const value = variables[name];
+    if (typeof value === "string" && literalHeader(credentialHeader ? "Authorization" : name, value)) {
+      add(
+        "HIGH",
+        "REMOTE_SECRET",
+        ".variables",
+        "A RAGFlow header references a credential stored in the same server entry. Remove the literal value.",
+        { value: MASK },
+        name
+      );
+      break;
+    }
+  }
+}
 function hasSecretQuery(params) {
   for (const [key, value] of params) {
     if (!value.trim() || isCredentialReference(value.trim())) continue;
@@ -19934,6 +19987,8 @@ function checkEndpoints(server, options, add) {
   }
   if (layout === "continue" && server.url && server.apiKey && literalHeader("Authorization", server.apiKey, layout))
     add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
+  if (layout === "ragflow" && server.ragflowVariables)
+    checkRagflowBindings(server.ragflowVariables, server.headers, add);
   for (const [hk, hv] of Object.entries(server.headers ?? {})) {
     if (literalHeader(hk, hv, layout)) {
       add(
@@ -20933,9 +20988,10 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       invalid2++;
       return;
     }
-    const layout = client2 === "Continue" && (prefix === "mcpServers" || project !== void 0 || prefix === "server") ? "continue" : selection;
-    const checks = layout === options.layout ? options : { ...options, layout };
+    const groupLayout = client2 === "Continue" && (prefix === "mcpServers" || project !== void 0 || prefix === "server") ? "continue" : selection;
     Object.entries(list).forEach(([key, entry], index) => {
+      const layout = entryLayout(groupLayout, prefix, entry);
+      const checks = layout === options.layout ? options : { ...options, layout };
       if (layout === "extensions" && isMap2(entry) && typeof entry.type === "string" && ["builtin", "platform", "frontend", "inline_python"].includes(entry.type)) return;
       const server = codex ? normalizeCodex(entry) : layout && isMap2(entry) ? profileServer(entry, layout) : normalizeServerEntry(entry);
       if (!isServer(server)) {
