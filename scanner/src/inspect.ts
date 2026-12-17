@@ -2,6 +2,7 @@ import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
 import { llamaServer } from './clients'
+import { hasMaskedCredentials } from './credentials'
 import { entryLayout, profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
@@ -81,6 +82,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   let servers = 0
   let invalid = 0
   let matchedContainer = false
+  let incomplete: 'UNRESOLVED_REFERENCE' | 'REDACTED_VALUE' | undefined
 
   const entries: SupplyEntry[] | undefined = options.supplyChain ? [] : undefined
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
@@ -120,6 +122,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         return
       }
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
+      if (hasMaskedCredentials(server, layout)) incomplete = 'REDACTED_VALUE'
       servers++
       const before = findings.length
       // A JSON string occupies one physical value in the outer document.
@@ -146,8 +149,9 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   }
 
   if (selection) {
-    selectServers(doc, selection, (list, label, array, encoded) =>
+    const result = selectServers(doc, selection, (list, label, array, encoded) =>
       scanList(list, label, origin.scope, undefined, label, array, encoded))
+    if (result === 'unresolved') incomplete = 'UNRESOLVED_REFERENCE'
   } else if (!isMap(doc)) inputError('INVALID_CONFIG')
   else if (codex) {
     if (Object.hasOwn(doc, 'mcp_servers')) scanList(doc.mcp_servers, 'mcp_servers')
@@ -176,5 +180,6 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     if (continueImport && !matchedContainer && (Object.hasOwn(doc, 'command') || Object.hasOwn(doc, 'url')))
       scanList([doc], 'server', origin.scope, undefined, 'server', true)
   }
-  return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }), ...(entries && { entries }) }
+  return { findings, servers, invalid, matchedContainer, ...(incomplete && { incomplete }),
+    ...(inventory && { inventory }), ...(entries && { entries }) }
 }

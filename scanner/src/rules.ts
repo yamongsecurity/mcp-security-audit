@@ -264,7 +264,7 @@ export function checkServer(
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
 
-  checkArguments(command, args, add)
+  checkArguments(command, args, add, launchInfo, options.layout)
 
   const unsafeScope = (value: string) =>
     broadDirectory(value, home) || sensitiveHostPath(value, home) ||

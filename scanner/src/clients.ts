@@ -5,7 +5,7 @@ export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
   'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
   'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue' |
-  'deepchat-snapshot' | 'deepchat' | 'ragflow' | 'weknora'
+  'deepchat-snapshot' | 'deepchat' | 'ragflow' | 'weknora' | 'flowise' | 'langflow'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
 export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw' | 'vscode' | 'continue'
@@ -120,12 +120,12 @@ export const clients: Client[] = [
   client('dive', 'Dive', 'mcpServers', ['~/.dive/config/mcp_config.json']),
   client('eigent', 'Eigent', 'mcpServers', ['~/.eigent/mcp.json']),
   client('fastmcp', 'FastMCP CLI', 'mcpServers', 'mcp.json'),
-  client('flowise', 'Flowise', 'single', []),
+  client('flowise', 'Flowise', 'flowise', []),
   client('hive', 'Aden Hive', 'servers[]', 'mcp_servers.json'),
   client('huggingchat-ui', 'Hugging Face Chat UI', 'huggingchat-ui', []),
   client('jan', 'Jan', 'mcpServers', ['$data/Jan/data/mcp_config.json']),
   client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', ['./.ai/mcp/mcp.json']),
-  client('langflow', 'Langflow', 'mcpServers', []),
+  client('langflow', 'Langflow', 'langflow', []),
   client('litellm', 'LiteLLM', 'mcp_servers', ['./litellm_config.yaml'], true),
   llamaCpp,
   client('lobe', 'LobeHub', 'mcpServers', []),

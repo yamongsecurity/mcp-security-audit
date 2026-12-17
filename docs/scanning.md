@@ -188,6 +188,26 @@ node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
 
 **Sim.** Supply [Edit JSON](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx#L27-L45) with a direct `url` and optional `headers`, or a named `mcpServers` map. The scanner reviews every declared URL. The editor imports only the first map entry. Command configurations are unsupported. A saved secret reference like `Bearer {{MCP_TOKEN}}` stays unresolved. The report does not cover workspace membership, organization policy or OAuth state.
 
+### Flowise and Langflow
+
+Use a private file with just the settings you want to review. Flow exports can include plaintext tokens and unrelated workspace data. Neither profile opens a database, signs in or contacts a server.
+
+```sh
+node scanner/check-mcp-posture.mjs --client flowise --path ./flow.json --inventory
+node scanner/check-mcp-posture.mjs --client langflow --path ./servers.json --inventory
+```
+
+**Flowise 3.1.4.** Supply one [Custom MCP configuration](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts#L6-L40), a [canvas export](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/ui/src/utils/genericHelper.js#L587-L635) or a [workspace export](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/server/src/services/export-import/index.ts#L95-L175). The scanner reads the `nodes` in a canvas or the JSON in `flowData` under `ChatFlow`, `AgentFlow`, `AgentFlowV2` and `AssistantFlow`. It checks `mcpServerConfig` on Custom MCP nodes and in selected [Agent](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/agentflow/Agent/Agent.ts#L703-L721) and [Tool](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/agentflow/Tool/Tool.ts#L185-L222) configurations. It skips [settings for exposing a flow as a server](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/server/src/services/mcp-server/index.ts#L43-L51). Repository SARIF points to the outer field containing embedded JSON.
+
+- `Bearer {{$vars.token}}` is a [variable reference](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts#L221-L259). A literal prefix such as `Bearer demo-{{$vars.token}}` still triggers `REMOTE_SECRET` in an authorization header. The scanner never looks up a variable.
+- A [registered server ID](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/tools/MCP/CustomMcpServerTool/CustomMcpServerTool.ts#L115-L132) leaves the connection settings unknown. Review the original configuration separately. The scan reports `UNRESOLVED_REFERENCE` and exits 2 with `PARTIAL` if it also inspected servers or `ERROR` if it could inspect none.
+
+**Langflow 1.14.1.** Save the JSON you would enter in the [MCP server dialog](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/frontend/src/utils/mcpUtils.ts#L25-L94). Use a named `mcpServers` map, a bare map of server names to settings, or one object with `command` or `url`. The scanner checks these shapes in that order. In a bare map, it selects only objects with `command` or `url`. A malformed server produces `INVALID_ENTRY` and leaves the other findings available.
+
+The scanner checks literal credentials in [`mcp-proxy --headers NAME VALUE` arguments](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/api/utils/mcp/config_utils.py#L573-L589) as `ARG_SECRET`. Correct the configuration before sharing a command or checking it into a repository.
+
+Langflow can [mask values](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/services/auth/mcp_encryption.py#L170-L186) in `env`, `headers` and split header arguments as `********`. The scanner reports `REDACTED_VALUE`, retains findings for visible settings and exits 2 with `PARTIAL`. Review the original private input to assess those values. The JSON cannot establish the contents of a user's [saved server list](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/api/v2/mcp.py#L191-L216).
+
 ### RAGFlow and WeKnora
 
 Keep the selected JSON private. These profiles inspect declarations in a file. They do not open the application's SQLite database or determine which services a workspace member can use.

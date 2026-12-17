@@ -19,8 +19,8 @@
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 数据库或消息服务 URI 在命令行中包含密码。改用凭据提供程序。 |
-| `ARG_SECRET` | HIGH | 命令参数包含 token、密钥赋值或字面量授权头。不要通过命令参数传递秘密。 |
-| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用的变量](../scanning.md#ragflow-and-weknora) 或 Codex OAuth 字段包含认证值。清除字面量。需要时使用受支持的环境变量引用。 |
+| `ARG_SECRET` | HIGH | 命令参数中的令牌、密钥或授权头可能出现在进程列表中，包括 [Langflow 的 `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) 后面的密钥。不要通过命令参数传递秘密。 |
+| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用的变量](../scanning.md#ragflow-and-weknora) 或 Codex OAuth 字段包含认证值。移除明文凭据，使用客户端支持的变量引用，例如 [Flowise 的 `{{$vars.token}}`](../scanning.md#flowise-and-langflow)。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
 | `AUTO_APPROVE` | HIGH / WARN | `autoApprove` 或 `alwaysAllow` 批准 `*`、写入工具等高风险操作时为 HIGH，其他自动批准为 WARN。ChatWise 快照中启用 `autoRun` 也会触发 HIGH。删除无需自动批准的项。 |
 | `FILESYSTEM_SCOPE` | HIGH | 路径覆盖根目录、整个用户目录、SSH 密钥等广泛范围。只授予必要的项目子目录。 |

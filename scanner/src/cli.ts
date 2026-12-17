@@ -243,7 +243,12 @@ async function main(argv: string[]) {
       }
       seen.add(full)
       scan.files++
-      if (!result.matchedContainer) scan.coverage.unsupported.push(source)
+      if (result.incomplete) {
+        const message = result.incomplete === 'UNRESOLVED_REFERENCE'
+          ? 'Flowise references a registered MCP server. Inspect its connection settings separately.'
+          : 'Langflow has masked values. Inspect the original private MCP configuration.'
+        scan.errors.push({ source, code: result.incomplete, message })
+      } else if (!result.matchedContainer) scan.coverage.unsupported.push(source)
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source)
       scan.servers += result.servers
       if (result.entries) for (const entry of result.entries) scan.supplyChain?.entries.push(entry)

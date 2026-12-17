@@ -1,4 +1,5 @@
 import type { Layout } from './clients'
+import type { Launch } from './launch'
 import type { AddFinding as Add, Options, Server } from './model'
 
 const MASK = '<redacted>'
@@ -15,6 +16,7 @@ const knownTokenLiteral =
 // Normalize only for credential checks. Keep baseline comparisons unchanged
 // and never look up a variable or contact a secret store.
 function credentialValue(value: string, layout?: Layout) {
+  if (layout === 'flowise') return value.replace(/\{\{\$vars\.([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\}\}/g, '${$1}')
   if (layout === 'sim') return value.replace(/\{\{\s*([a-z_]\w*)\s*\}\}/gi, '${$1}')
   if (layout === 'continue')
     return value.replace(/\$\{\{\s*(?:secrets|inputs)\.([\w.-]+)\s*\}\}/g, '${$1}')
@@ -27,7 +29,25 @@ function isCredentialReference(value: string, layout?: Layout) {
   return reference.test(token) || (braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token))
 }
 
+// Langflow's editor replaces stored values with exactly eight asterisks.
+// Keep the visible configuration in scope and flag the missing evidence.
+function masked(value: string, layout?: Layout) {
+  return layout === 'langflow' && value === '********'
+}
+
+function headerArgument(args: string[], index: number, start = 0) {
+  return index >= start + 2 && args[index - 2] === '--headers'
+}
+
+export function hasMaskedCredentials(server: Server, layout?: Layout) {
+  return layout === 'langflow' && (
+    [server.env, server.headers].some(values => Object.values(values ?? {}).some(value => masked(value, layout))) ||
+    server.args?.some((value, i, args) => headerArgument(args, i) && masked(value, layout))
+  )
+}
+
 function literalHeader(key: string, value: string, layout?: Layout) {
+  if (masked(value, layout)) return false
   const v = credentialValue(value.trim(), layout)
   return v && !isCredentialReference(v, layout) &&
     (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v) || knownTokenLiteral.test(v))
@@ -169,16 +189,20 @@ const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
 const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i
 const inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i
 
-export function checkArguments(command: string, args: string[], add: Add) {
+export function checkArguments(command: string, args: string[], add: Add, launch: Launch, layout?: Layout) {
+  const proxy = layout === 'langflow' && launch.name === 'mcp-proxy'
+  const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
   const expansion = 'A credential reference may expand into process arguments. Use a credential provider outside argv.'
   let lastSecretIndex: number | undefined
   for (let i = -1; i < args.length; i++) {
-    const arg = i === -1 ? command : args[i]
+    const arg = argument(i === -1 ? command : args[i])
     if (!arg) continue
     const at = i === -1 ? '.command' : '.args[' + i + ']'
+    // Langflow passes each header as three consecutive arguments.
+    const headerValue = proxy && headerArgument(args, i, launch.offset) && literalHeader(args[i - 1], arg, layout)
     const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
-    if (/^(?:https?|wss?):\/\//i.test(url)) {
+    if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
       inspectRemoteUrl(url, at, add)
       continue
     }
@@ -191,10 +215,10 @@ export function checkArguments(command: string, args: string[], add: Add) {
     }
     const flag = secretFlag.exec(arg)
     const separate = flag && flag[1] === undefined && i >= 0
-    const candidate = separate ? args[i + 1] : flag?.[1]
+    const candidate = separate ? argument(args[i + 1] ?? '') : flag?.[1]
     const flagValue = separate && /^--?[\w-]+(?:=|$)/.test(candidate ?? '') ? undefined : candidate
     const value = flagValue || assignment.exec(arg)?.[1] || inlineFlag.exec(arg)?.[1]
-    if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
+    if (!value && !headerValue && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
     const index = separate && flagValue ? i + 1 : i
     // A raw token may also be the value of the preceding flag.
     if (index === lastSecretIndex) continue
@@ -216,7 +240,8 @@ export function checkEnvironment(
     const keys = vars.map((k) =>
       !values.has(k) && /^[a-zA-Z_][a-zA-Z_0-9]{0,63}$/.test(k) ? k : MASK,
     )
-    const literalCount = vars.filter(k => !isCredentialReference(credentialValue(configured[k].trim(), layout), layout)).length
+    const literalCount = vars.filter(k => !masked(configured[k], layout) &&
+      !isCredentialReference(credentialValue(configured[k].trim(), layout), layout)).length
     add('INFO', 'ENV_CREDENTIALS', '.env', 'Review credential lifetime and storage.', {
       count: keys.length,
       keys,

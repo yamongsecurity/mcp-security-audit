@@ -57,12 +57,76 @@ function llamaSettings(doc: Record<string, unknown>, exported: boolean, visit: V
   visit(value.trim() ? decode(value) : [], label, true, { parent: settings, key: 'mcpServers' })
 }
 
+// Flowise also uses mcpServerConfig to expose a flow as a server. Only
+// the selected client tools inside the graph describe outbound connections.
+function flowise(doc: Record<string, unknown>, visit: Visit) {
+  const sections = ['ChatFlow', 'AgentFlow', 'AgentFlowV2', 'AssistantFlow'].filter(key => Object.hasOwn(doc, key))
+  if (!sections.length && !Object.hasOwn(doc, 'nodes')) return visit([doc], 'server', true)
+
+  let unresolved = false
+  function graph(flow: unknown, prefix: string, outer?: EncodedField) {
+    if (!isMap(flow) || !Array.isArray(flow.nodes)) return visit(undefined, prefix)
+    function tool(name: unknown, inputs: unknown, label: string) {
+      if (name === 'customMcpServerTool') {
+        if (isMap(inputs) && typeof inputs.mcpServerId === 'string' && inputs.mcpServerId.trim()) unresolved = true
+        else visit(undefined, label)
+      } else if (name === 'customMCP') {
+        if (!isMap(inputs)) return visit(undefined, label)
+        const config = inputs.mcpServerConfig
+        const encoded = typeof config === 'string' ? { parent: inputs, key: 'mcpServerConfig' } : undefined
+        visit([typeof config === 'string' ? decode(config) : config], label + '.mcpServerConfig', true, outer ?? encoded)
+      }
+    }
+    flow.nodes.forEach((node, index) => {
+      const label = prefix + 'nodes[' + (index + 1) + ']'
+      if (!isMap(node) || !isMap(node.data)) return visit(undefined, label)
+      const { name, inputs } = node.data
+      if (name === 'agentAgentflow' && isMap(inputs) && inputs.agentTools != null) {
+        if (!Array.isArray(inputs.agentTools)) return visit(undefined, label)
+        inputs.agentTools.forEach((entry, i) => {
+          if (!isMap(entry)) return visit(undefined, label)
+          tool(entry.agentSelectedTool, entry.agentSelectedToolConfig, label + '.agentTools[' + (i + 1) + ']')
+        })
+      } else if (name === 'toolAgentflow' && isMap(inputs)) {
+        tool(inputs.selectedTool || inputs.toolAgentflowSelectedTool,
+          inputs.selectedToolConfig || inputs.toolAgentflowSelectedToolConfig, label)
+      } else tool(name, inputs, label)
+    })
+  }
+
+  // Even an empty export is a recognized input.
+  visit([], 'nodes', true)
+  if (!sections.length) graph(doc, '')
+  for (const key of sections) {
+    const rows = doc[key]
+    if (!Array.isArray(rows)) {
+      visit(undefined, key)
+      continue
+    }
+    rows.forEach((row, i) => {
+      if (!isMap(row) || typeof row.flowData !== 'string') return visit(undefined, key)
+      graph(decode(row.flowData), key + '[' + (i + 1) + '].flowData.', { parent: row, key: 'flowData' })
+    })
+  }
+  if (unresolved) return 'unresolved' as const
+}
+
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
   if (layout === 'huggingchat-ui' || ((layout === 'nomi' || layout === 'llama-cpp') && Array.isArray(doc)))
     return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'flowise') return flowise(doc, visit)
+  if (layout === 'langflow') {
+    if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
+    // The dialog prefers named entries even when the map also has a top-level URL.
+    const endpoint = (v: unknown) => isMap(v) && (Object.hasOwn(v, 'command') || Object.hasOwn(v, 'url'))
+    const named = Object.entries(doc).filter(([, value]) => endpoint(value))
+    if (named.length) return visit(Object.fromEntries(named), 'servers')
+    if (endpoint(doc)) visit([doc], 'server', true)
+    return
+  }
   if (layout === 'deepchat-snapshot') {
     const global = doc.mcpEnabled === true ? 'on' : doc.mcpEnabled === false ? 'off' : 'unknown'
     for (const group of ['stored', 'plugins', 'examples']) visit(doc[group], 'global=' + global + ' ' + group, true)

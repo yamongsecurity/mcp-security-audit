@@ -496,6 +496,105 @@ test('saved web settings decode only documented MCP fields and retain valid sibl
   }
 })
 
+test('Flowise scans selected flow inputs, skips unrelated fields and distinguishes unresolved registry IDs', t => {
+  const dir = temp(t)
+  const url = 'https://host.invalid/mcp'
+  const token = 'DEMO_FLOWISE_PRIVATE'
+  const ref = '{{$vars.var1}}'
+  const remote = value => ({ url, headers: { Authorization: 'Bearer ' + value } })
+  const local = value => ({ command: 'node', env: { API_TOKEN: value } })
+  const node = (name, inputs) => ({ data: { name, inputs } })
+  const inline = config => node('customMCP', { mcpServerConfig: JSON.stringify(config) })
+  const graph = (...nodes) => ({ nodes, edges: [] })
+  const workspace = flow => ({ ChatFlow: [{ flowData: JSON.stringify(flow), mcpServerConfig: token }] })
+  const run = (doc, status, coverage, count, rules) => {
+    fs.writeFileSync(path.join(dir, 'flow.json'), JSON.stringify(doc))
+    const p = execute(['--client', 'flowise', '--path', 'flow.json', '--json', '--inventory'], dir)
+    const report = JSON.parse(p.stdout)
+    assert.equal(p.status, status)
+    assert.equal(report.coverage.status, coverage)
+    assert.equal(report.servers, count)
+    assert.deepEqual(report.findings.map(f => f.rule), rules)
+    return report
+  }
+  run(remote(ref), 0, 'COMPLETE', 1, [])
+  run(remote('prefix-' + ref), 1, 'COMPLETE', 1, ['REMOTE_SECRET'])
+  run(remote('{{$vars.invalid-name}}'), 1, 'COMPLETE', 1, ['REMOTE_SECRET'])
+  const safe = run(local(ref), 0, 'COMPLETE', 1, ['ENV_CREDENTIALS'])
+  assert.equal(safe.findings[0].literalCount, 0)
+  run({ url: url + '?token={{$vars.user.key}}' }, 0, 'COMPLETE', 1, [])
+  const header = ['--header', 'Authorization: Bearer ' + ref]
+  run({ command: 'custom', args: header }, 0, 'COMPLETE', 1, [])
+  const flag = run({ command: 'custom', args: ['--token', ref] }, 1, 'COMPLETE', 1, ['ARG_SECRET'])
+  assert.match(flag.findings[0].message, /expand/)
+  const unrelated = node('httpRequest', { mcpServerConfig: JSON.stringify(remote(token)) })
+  const flow = graph(unrelated, inline(remote(token)), inline(remote(ref)), inline(local(token)))
+  const report = run(workspace(flow), 1, 'COMPLETE', 3, ['REMOTE_SECRET', 'ENV_CREDENTIALS'])
+  assert.equal(report.findings[1].literalCount, 1)
+  assert.ok(report.inventory.every(s => s.client === 'Flowise'))
+  run(workspace(graph(unrelated)), 0, 'NO_SERVERS', 0, [])
+  const selected = node('customMcpServerTool', { mcpServerId: 'DEMO_ID_PRIVATE' })
+  const partial = run(graph(selected, inline(remote(token))), 2, 'PARTIAL', 1, ['REMOTE_SECRET'])
+  assert.deepEqual(partial.errors.map(e => e.code), ['UNRESOLVED_REFERENCE'])
+  run(graph(selected), 2, 'ERROR', 0, [])
+  run(graph(node('customMcpServerTool', {})), 2, 'ERROR', 0, [])
+  run(graph(node('customMCP', { mcpServerConfig: '{' }), inline(remote(token))), 2, 'PARTIAL', 1, ['REMOTE_SECRET'])
+  run({ ChatFlow: [{ flowData: 'bad' }], AgentFlow: workspace(flow).ChatFlow },
+    2, 'PARTIAL', 3, ['REMOTE_SECRET', 'ENV_CREDENTIALS'])
+  const config = { mcpServerConfig: JSON.stringify(remote(token)) }
+  run(graph(node('agentAgentflow', { agentTools: [
+    { agentSelectedTool: 'customMCP', agentSelectedToolConfig: config },
+    { agentSelectedTool: 'other', agentSelectedToolConfig: config },
+  ] }), node('toolAgentflow', { selectedTool: 'customMCP', selectedToolConfig: config })),
+    1, 'COMPLETE', 2, ['REMOTE_SECRET', 'REMOTE_SECRET'])
+  run({ AgentFlowV2: workspace(graph(node('toolAgentflow', {
+    toolAgentflowSelectedTool: 'customMCP', toolAgentflowSelectedToolConfig: config,
+  }))).ChatFlow }, 1, 'COMPLETE', 1, ['REMOTE_SECRET'])
+})
+
+test('Langflow accepts the JSON dialog formats and detects split mcp-proxy credentials only in scope', t => {
+  const dir = temp(t)
+  const token = 'DEMO_API_KEY_PRIVATE'
+  const remote = { url: 'https://host.invalid/mcp', headers: { Authorization: token } }
+  const proxy = { command: 'uvx', args: ['--with', 'mcp~=1.28', 'mcp-proxy', '--transport', 'streamablehttp',
+    '--headers', 'Accept', 'application/json', '--headers', 'x-api-key', token, remote.url] }
+  const read = (input, client = 'langflow') => {
+    fs.writeFileSync(path.join(dir, 'input.json'), JSON.stringify(input))
+    const p = execute(['--client', client, '--path', 'input.json', '--json'], dir)
+    return [p.status, JSON.parse(p.stdout)]
+  }
+  const scan = (input, client) => {
+    const [status, report] = read(input, client)
+    return [status, report.coverage.status, report.servers, report.findings.map(f => f.rule)]
+  }
+  for (const input of [remote, { mcpServers: { example: remote } }, { url: remote }])
+    assert.deepEqual(scan(input), [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
+  assert.deepEqual(scan({ DEMO_NAME_PRIVATE: proxy, other: remote }),
+    [1, 'COMPLETE', 2, ['ARG_SECRET', 'UNPINNED', 'REMOTE_SECRET']])
+  assert.deepEqual(scan({ mcpServers: { proxy }, extra: remote }),
+    [1, 'COMPLETE', 1, ['ARG_SECRET', 'UNPINNED']])
+  assert.deepEqual(scan({ good: remote, bad: { command: 42 } }), [2, 'PARTIAL', 1, ['REMOTE_SECRET']])
+  assert.deepEqual(scan({ url: 'https://metadata.invalid', weather: remote }), [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
+  assert.deepEqual(scan({ mcpServers: { proxy } }, 'cursor'), [0, 'COMPLETE', 1, ['UNPINNED']])
+  assert.deepEqual(scan({ command: 'other', args: proxy.args }), [0, 'COMPLETE', 1, []])
+  const mask = '********'
+  const masked = { url: remote.url, headers: { Authorization: mask } }
+  const [status, report] = read({ hidden: masked, local: {
+    command: 'mcp-proxy', args: ['--headers', 'x-api-key', mask], env: { API_KEY: mask },
+  }, visible: remote })
+  assert.equal(status, 2)
+  assert.equal(report.coverage.status, 'PARTIAL')
+  assert.deepEqual(report.errors.map(e => e.code), ['REDACTED_VALUE'])
+  assert.deepEqual(report.findings.map(f => f.rule), ['ENV_CREDENTIALS', 'REMOTE_SECRET'])
+  assert.equal(report.findings[0].literalCount, 0)
+  assert.deepEqual(scan(masked), [2, 'PARTIAL', 1, []])
+  assert.deepEqual(scan({ mcpServers: { masked } }, 'cursor'), [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
+  assert.deepEqual(scan({ command: 'mcp-proxy', args: ['--headers', 'x-api-key', '$API_KEY'] }),
+    [0, 'COMPLETE', 1, []])
+  assert.deepEqual(scan({ mcpServers: { remote: { ...remote, headers: { Authorization: '{{$vars.key}}' } } } }),
+    [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
+})
+
 test('RAGFlow exports flag stored tokens and local header bindings without exposing names or following references', t => {
   const dir = temp(t)
   const endpoint = { type: 'streamable-http', url: 'https://host.invalid/mcp', headers: {} }
@@ -1501,6 +1600,16 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['flowise', 'json', ['{"nodes":[{"data":{"name":"customMCP","inputs":{',
+      '"mcpServerConfig":' + JSON.stringify(JSON.stringify(endpoint)), '}}}],"edges":[]}'],
+      [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],
+    ['flowise', 'json', ['{"ChatFlow":[{', '"flowData":' + JSON.stringify(JSON.stringify({
+      nodes: [{ data: { name: 'customMCP', inputs: { mcpServerConfig: JSON.stringify(endpoint) } } }], edges: [],
+    })), '}]}'], [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],
+    ['langflow', 'json', ['{"command":"mcp-proxy","args":["--headers","X-Api-Key",',
+      '"DEMO_TOKEN_PRIVATE"]}'], [['ARG_SECRET', 2]]],
+    ['langflow', 'json', ['{"url":"https://metadata.invalid","weather":{"url":"https://host.invalid",',
+      '"headers":{"Authorization":"DEMO_TOKEN_PRIVATE"}}}'], [['REMOTE_SECRET', 2]]],
     ['ragflow', 'json', ['{"mcpServers":{"demo":{"type":"streamable-http","url":"https://host.invalid",',
       '"authorization_token":"DEMO_TOKEN_PRIVATE",', '"DEMO_VAR_PRIVATE":"DEMO_KEY_PRIVATE",',
       '"headers":{"X-Token":"${DEMO_VAR_PRIVATE}"}}}}'], [['REMOTE_SECRET', 2], ['REMOTE_SECRET', 3]]],
