@@ -1,4 +1,6 @@
 import path from 'node:path'
+import type { Layout } from './clients'
+import { profileFields } from './profiles'
 import { isMap } from './model'
 
 export interface Point {
@@ -84,9 +86,26 @@ export function indexJson(text: string, doc: unknown, mark: Mark) {
 
 // Map normalized fields back to their source objects. Settings describing
 // absent safeguards use the containing declaration when there is no value.
-export function serverLocator(lines: SourceLines, list: object, key: string, raw: unknown, codex: boolean): Locate {
+export function serverLocator(lines: SourceLines, list: object, key: string, raw: unknown, codex: boolean, layout?: Layout): Locate {
   const server = lines.get(list, key)
   if (!isMap(raw)) return () => server
+  if (layout) {
+    const fields = profileFields(raw, layout)
+    const fallback = server ?? lines.get(raw, fields.command) ?? lines.get(raw, fields.url)
+    return (field, member) => {
+      const arg = /^\.args\[(\d+)\]$/.exec(field)
+      const name = arg ? 'args' : field.slice(1)
+      const item = arg?.[1] ?? member
+      if (fields.vector && (name === 'args' || name === 'command')) {
+        const index = name === 'args' && item !== undefined ? Number(item) + 1 : 0
+        return lines.get(raw.command, index) ?? fallback
+      }
+      const parent = name === 'headers' ? fields.headerSource : raw
+      const actual = name === 'command' || name === 'headers' || name === 'url' || name === 'env' ? fields[name] : name
+      const point = item === undefined ? undefined : lines.get(parent[actual], item)
+      return point ?? lines.get(parent, actual) ?? fallback
+    }
+  }
   const zed = !codex && isMap(raw.command) && typeof raw.command.path === 'string' ? raw.command : undefined
   const transport = !codex && !zed && isMap(raw.transport) ? raw.transport : undefined
   return (field, member) => {

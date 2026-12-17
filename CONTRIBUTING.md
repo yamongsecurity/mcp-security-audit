@@ -22,7 +22,7 @@ npm run verify:package
 
 CI builds the scanner, validates the packaged schemas and checks the benchmark on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
-The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) and its BSD-3-Clause notice. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
+The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the ESM parser from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) with its ISC notice. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
 
 ## Update the documentation
 
@@ -34,6 +34,7 @@ When a change affects a documented command, rule or safety limit, update the aff
 
 - Keep the scanner offline and read-only. It does not run configured commands or contact MCP servers.
 - Implement scanner rules and normalization in strict TypeScript. Rebuild `scanner/check-mcp-posture.mjs` with `npm run build` and commit both source and generated file.
+- For a new client, cite its documented layout in [the catalog](docs/clients.md), add the profile to `scanner/src/clients.ts` and exercise it in the CLI tests. Use explicit file input when the client stores settings privately or has no stable, specific path.
 - Add synthetic trigger and near-miss cases to the existing relevant domain tests. Check expected rule IDs, severity, location, redaction and exit status.
 - Update the rule guide, report schemas or other documentation when behavior or output contracts change.
 - Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Use the benchmark reference procedure when measured results change.

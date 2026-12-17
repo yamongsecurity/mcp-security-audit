@@ -53,6 +53,8 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 | Task | Arguments to add to `node scanner/check-mcp-posture.mjs` |
 | --- | --- |
+| [Find a client ID and discovery mode](docs/clients.md) | `--list-clients` |
+| Inspect an OpenCode file with a custom name | `--client opencode --path settings.jsonc --inventory` |
 | [List servers](docs/scanning.md#server-inventory), including those without findings | `--path .mcp.json --inventory` |
 | [Search a project](docs/scanning.md#auto-discovered-client-locations) and export JSON | `--workspace . --json` |
 | [Compare permissions](docs/policy.md) with a trusted private baseline | `--path .mcp.json --baseline .mcp-baseline.json` |
@@ -65,7 +67,9 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 ### Auto-discovered client locations
 
-The scanner reads JSON, JSONC and Codex TOML. It recognizes settings for **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI and Codex**. See [client paths, workspace limits and dotfiles](docs/scanning.md).
+The current source tree includes [111 MCP client profiles](docs/clients.md). **60 support automatic discovery**, including Claude Code, Cursor, VS Code, Codex, OpenCode, Kiro and Goose. **51 require a file** such as an app's JSON import or a server registration snippet. Use `--client ID --path FILE` to select a profile explicitly.
+
+JSON, JSONC, TOML and a restricted subset of YAML are supported. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
 
 ## Scanner rules
 

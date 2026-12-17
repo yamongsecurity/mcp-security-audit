@@ -48,16 +48,23 @@ node scanner/check-mcp-posture.mjs --inventory
 | 검사할 대상 | 명령에 추가할 옵션 |
 | --- | --- |
 | 사용자·관리자·현재 프로젝트의 알려진 설정 | 별도 경로 지정 없이 실행 |
-| 특정 JSON, JSONC 또는 Codex TOML 파일 | `--path .mcp.json` 또는 `--path .codex/config.toml` |
+| 특정 JSON, JSONC, TOML 또는 YAML 파일 | `--path .mcp.json` 또는 `--path .codex/config.toml` |
 | 여러 설정 파일 | `--path .mcp.json --path .cursor/mcp.json` |
 | 프로젝트 하위의 알려진 설정 | `--workspace .` |
 | 프록시 설정이 없는 일부 실행 도구도 검토 | `--require-proxy` |
 
-자동 탐색 대상은 **Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI, Codex**입니다. 각 설정 파일을 독립적으로 검사합니다. 클라이언트가 실제로 불러온 설정이나 실행 중인 서버는 확인하지 않습니다.
+현재 소스의 [클라이언트 111개 목록](../clients.md)에서 **60개는 자동 탐색**하고, **51개는 파일을 직접 지정**해 검사합니다. 이 기능은 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다.
 
-`--path`나 `--workspace`를 지정하면 기본 자동 탐색을 생략합니다. `--workspace`는 각 루트에서 최대 5단계, 2,000개 디렉터리까지 `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.codex/config.toml`을 찾습니다. 링크와 일반적인 의존성·빌드 디렉터리는 건너뜁니다.
+```sh
+node scanner/check-mcp-posture.mjs --list-clients
+node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
+```
 
-입력 파일은 로컬의 일반 파일이어야 하며 최대 8 MiB입니다. `SYMLINK` 오류가 나오면 링크 대상을 먼저 검토하고 실제 파일 경로를 `--path`로 지정하세요. [클라이언트별 설정 위치와 입력 제한](../scanning.md#auto-discovered-client-locations)에서 세부 조건을 확인할 수 있습니다.
+목록에서 `auto`는 알려진 경로가 있는 제품, `file`은 설정 파일이나 가져오기용 데이터를 직접 준비해야 하는 제품입니다. `--client`는 `--path` 한 개와 함께 사용합니다. 앱이 실제로 불러온 설정이나 실행 중인 서버는 확인하지 않습니다. 내보낸 파일에 인증 정보가 남을 수 있으니 공개 저장소에 올리지 마세요.
+
+`--path`나 `--workspace`를 지정하면 기본 자동 탐색을 생략합니다. `--workspace`는 각 루트에서 최대 5단계, 2,000개 디렉터리까지 [목록](../clients.md#automatic-discovery)의 프로젝트 설정을 찾습니다. 링크와 일반적인 의존성·빌드 디렉터리는 건너뜁니다.
+
+입력 파일은 로컬의 일반 파일이어야 하며 최대 8 MiB입니다. YAML은 최대 512 KiB이며 앵커, 별칭, 태그가 없는 단일 문서만 지원합니다. `SYMLINK` 오류가 나오면 링크 대상을 먼저 검토하고 실제 파일 경로를 `--path`로 지정하세요. [클라이언트별 설정 위치와 입력 제한](../scanning.md#auto-discovered-client-locations)에서 세부 조건을 확인할 수 있습니다.
 
 ## 결과 읽기
 

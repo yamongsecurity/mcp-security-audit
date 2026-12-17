@@ -40,9 +40,11 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-Si no se especifica una ruta, el escáner busca la configuración de 11 clientes en ubicaciones conocidas. Admite Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI y Codex.
+El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca automáticamente los archivos de 60 clientes. Para los otros 51, indique un archivo de configuración o datos de importación. Esta función se añadió después de v1.0.0-rc.1.
 
-Los archivos admitidos incluyen JSON, JSONC y TOML de Codex. También puede indicar uno o más archivos o espacios de trabajo.
+Consulte los identificadores con `--list-clients`. Para seleccionar un perfil, indique un solo archivo, por ejemplo `--client opencode --path ./opencode.jsonc --inventory`. Los archivos exportados pueden incluir credenciales. Manténgalos en privado. Se admite un solo documento YAML de hasta 512 KiB sin anclas, alias ni etiquetas.
+
+Los archivos admitidos incluyen JSON, JSONC, TOML y YAML. También puede indicar uno o más archivos o espacios de trabajo.
 
 ```sh
 node scanner/check-mcp-posture.mjs --path ./mcp.json --path ./codex.toml

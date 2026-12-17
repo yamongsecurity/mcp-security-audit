@@ -1,3 +1,5 @@
+import { clients, type Layout } from './clients'
+import { parseYaml } from './yaml'
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse as parseToml } from 'smol-toml'
@@ -10,6 +12,7 @@ export interface Input {
   file: string
   origin: Origin
   shared?: boolean
+  layout?: Layout
 }
 export type ScanError = { source: string, code: string, message: string }
 export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
@@ -31,6 +34,24 @@ const skippedWalkDirs = new Set([
   '__pycache__',
 ])
 
+// Only static, product-specific paths belong in discovery. Selected profiles
+// without a path describe an import or an export supplied by the user.
+const templates = clients.flatMap(profile => (profile.paths ?? []).map(pattern => {
+  const [base, ...parts] = pattern.split('/')
+  const scope: Origin['scope'] = base === '.' ? 'project' : 'user'
+  const sameScope = profile.paths?.filter(p => p.startsWith('./') === (scope === 'project')) ?? []
+  const suffix = sameScope.length > 1 ? ' #' + (sameScope.indexOf(pattern) + 1) : ''
+  return {
+    base, parts,
+    input: {
+      source: profile.name + ' ' + scope + suffix,
+      origin: { client: profile.name, scope },
+      layout: profile.layout, shared: profile.shared,
+    },
+  }
+}))
+const projects = templates.filter(t => t.base === '.')
+
 // Keep public client labels separate from private filesystem paths.
 function projectInputs(root: string, join: typeof path.join) {
   const project = (source: string, client: string, file: string, shared = false): Input =>
@@ -39,6 +60,8 @@ function projectInputs(root: string, join: typeof path.join) {
     root: project('Claude Code project', 'Claude Code / VS Code', join(root, '.mcp.json')),
     cursor: project('Cursor project', 'Cursor', join(root, '.cursor', 'mcp.json')),
     vscode: project('VS Code project', 'VS Code', join(root, '.vscode', 'mcp.json')),
+    gemini: project('Gemini CLI project', 'Gemini CLI', join(root, '.gemini', 'settings.json'), true),
+    settings: project('VS Code workspace settings', 'VS Code', join(root, '.vscode', 'settings.json'), true),
     codex: project('Codex project', 'Codex', join(root, '.codex', 'config.toml'), true),
   }
 }
@@ -69,7 +92,7 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
     ({ source, file, origin: { client, scope: 'user' }, shared })
   const extension = (id: string, name: string) =>
     join(app, 'Code', 'User', 'globalStorage', id, 'settings', name)
-  const { root, cursor, vscode, codex } = projectInputs(cwd, join)
+  const { root, cursor, vscode, codex, gemini, settings } = projectInputs(cwd, join)
   return [
     user('Claude Desktop', join(app, 'Claude', 'claude_desktop_config.json')),
     user('Cursor user', join(home, '.cursor', 'mcp.json'), 'Cursor'),
@@ -81,17 +104,24 @@ export function automaticInputs(platform: string, home: string, cwd: string, env
     vscode,
     user('VS Code user', join(app, 'Code', 'User', 'mcp.json'), 'VS Code'),
     user('VS Code settings', join(app, 'Code', 'User', 'settings.json'), 'VS Code', true),
-    { source: 'VS Code workspace settings', file: join(cwd, '.vscode', 'settings.json'), origin: vscode.origin, shared: true },
+    settings,
     user('Cline', extension('saoudrizwan.claude-dev', 'cline_mcp_settings.json')),
     user('Roo Code', extension('rooveterinaryinc.roo-cline', 'mcp_settings.json')),
     user('Zed', join(win ? app : xdg, win ? 'Zed' : 'zed', 'settings.json'), 'Zed', true),
     user('Continue', join(home, '.continue', 'config.json'), 'Continue', true),
     user('Gemini CLI user', join(home, '.gemini', 'settings.json'), 'Gemini CLI', true),
-    { source: 'Gemini CLI project', file: join(cwd, '.gemini', 'settings.json'), origin: { client: 'Gemini CLI', scope: 'project' }, shared: true },
+    gemini,
     user('Codex user', join(env.CODEX_HOME || join(home, '.codex'), 'config.toml'), 'Codex', true),
     codex,
-    user('VS Code Copilot', join(env.COPILOT_HOME || join(home, '.copilot'), 'mcp-config.json'), 'VS Code'),
+    user('VS Code Copilot', join(env.COPILOT_HOME || join(home, '.copilot'), 'mcp-config.json'), 'GitHub Copilot CLI'),
     user('Cline CLI', env.CLINE_MCP_SETTINGS_PATH || join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json'), 'Cline'),
+    { ...user('Continue YAML', join(home, '.continue', 'config.yaml'), 'Continue', true), layout: 'mcpServers[]' },
+    ...templates.map(({ input, base, parts }) => {
+      const file = win && base === '~' && parts[0] === '.gitlab'
+        ? join(app, 'GitLab', ...parts.slice(1))
+        : join(base === '.' ? cwd : base === '$config' ? xdg : home, ...parts)
+      return { ...input, file }
+    }),
   ]
 }
 
@@ -134,6 +164,8 @@ const inputMessages = {
   COMPARISON_LIMIT: 'Baseline comparison exceeded the server, grant or size limit.',
   INCOMPLETE_COMPARISON: 'Comparison requires a complete configuration or a recognized empty server list.',
   INVALID_LOCKFILE: 'Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.',
+  INVALID_YAML: 'Invalid or unsupported YAML. Use simple mappings and sequences without tags or aliases.',
+  YAML_TOO_LARGE: 'YAML exceeds the 512 KiB limit.',
   INVALID_TOML: 'Invalid or unsupported TOML.',
   INVALID_JSON: 'Invalid JSON or JSONC.',
   INVALID_CONFIG: 'Expected a configuration object.',
@@ -198,7 +230,7 @@ export function repositoryLines(root: string) {
   return new SourceLines(full)
 }
 
-function readText(full: string) {
+function readText(full: string, yaml = false) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
   const fd = fs.openSync(
@@ -208,6 +240,7 @@ function readText(full: string) {
   try {
     const stat = fs.fstatSync(fd)
     if (!stat.isFile()) inputError('NOT_FILE')
+    if (yaml && stat.size > 512 * 1024) inputError('YAML_TOO_LARGE')
     if (stat.size > MAX_BYTES) inputError('TOO_LARGE')
     const buf = Buffer.alloc(stat.size + 1)
     let bytes = 0
@@ -233,10 +266,19 @@ export function readLocalJson(file: string, lines?: SourceLines, index = false) 
   return doc
 }
 
-export function readLocal(full: string, codex: boolean, lines?: SourceLines) {
-  const mark = lines?.marker(full, codex)
-  const text = readText(full)
-  if (!codex) return parseJsonConfig(text, mark)
+export function readLocal(full: string, lines?: SourceLines) {
+  const yaml = /\.ya?ml$/i.test(full)
+  const isToml = /\.toml$/i.test(full)
+  const mark = lines?.marker(full, isToml)
+  const text = readText(full, yaml)
+  if (yaml) {
+    try {
+      return parseYaml(text, mark)
+    } catch {
+      inputError('INVALID_YAML')
+    }
+  }
+  if (!isToml) return parseJsonConfig(text, mark)
   const toml = text.replace(/^\uFEFF/, '')
   let doc
   try {
@@ -260,7 +302,21 @@ export function discoverWorkspaceConfigs(
   let visited = 0
   function walk(dir: string, depth: number) {
     visited++
-    for (const input of Object.values(projectInputs(dir, path.join))) {
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      onError(error)
+      return
+    }
+    // Avoid a full filesystem lookup per product in every directory. Keep
+    // checking the original candidates even on case-insensitive filesystems.
+    const names = new Set(entries.map(e => e.name.toLowerCase()))
+    const inputs = Object.values(projectInputs(dir, path.join))
+    for (const { input, parts } of projects) {
+      if (names.has(parts[0])) inputs.push({ ...input, file: path.join(dir, ...parts) })
+    }
+    for (const input of inputs) {
       try {
         // Check parent directories before looking up a file inside a project settings directory.
         assertSafeChain(input.file)
@@ -270,13 +326,6 @@ export function discoverWorkspaceConfigs(
         const code = errorCode(error)
         if (code !== 'ENOENT' && code !== 'ENOTDIR' && (code !== 'SYMLINK' || comparing)) onError(error)
       }
-    }
-    let entries = []
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch (error) {
-      onError(error)
-      return
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {

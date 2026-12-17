@@ -259,7 +259,9 @@ export function checkServer(
   if (name === '@notionhq/notion-mcp-server')
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  checkEndpoints(server, options.origin?.client === 'Codex', add)
+  // OpenCode and Kilo support {env:NAME} in server headers and environment values.
+  const braceEnv = options.layout === 'opencode' || options.layout === 'mcp'
+  checkEndpoints(server, options.origin?.client === 'Codex', add, braceEnv)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
@@ -426,6 +428,6 @@ export function checkServer(
       'HTML parsing may launch npm install. Review --no-readability-js.',
     )
 
-  checkEnvironment(configured, env, args, command, add)
+  checkEnvironment(configured, env, args, command, add, braceEnv)
   return { launch: launchInfo, context, capabilities, unrestrictedGit }
 }

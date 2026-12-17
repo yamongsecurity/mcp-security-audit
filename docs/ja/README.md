@@ -11,7 +11,7 @@ MCP Security Audit は、AI 開発ツールに接続された Model Context Prot
 - **開発者向け** — Node.js 18 以降で動作する単一ファイルです。実行時の追加パッケージをインストールする必要はありません。
 - **自動化に対応** — 終了コード、バージョン付き JSON、SARIF 2.1.0、GitHub Actions を利用できます。
 
-スキャナーは JSON、JSONC、Codex TOML の MCP 設定を調べます。設定から分かる内容と、実行時の実際の通信や挙動は別です。対象となる設定ファイルは[解析方法と限界](../scanning.md)を参照してください。CLI の出力と技術仕様書は英語です。
+スキャナーは JSON、JSONC、TOML、YAML の MCP 設定を調べます。設定から分かる内容と、実行時の実際の通信や挙動は別です。対象となる設定ファイルは[解析方法と限界](../scanning.md)を参照してください。CLI の出力と技術仕様書は英語です。
 
 ## すぐ試す
 
@@ -31,7 +31,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 自分の設定を調べる
 
-引数を省略すると、既知の設定場所を検索します。現在の対応クライアントは Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI、Codex です。
+現行のソースには [111 件のクライアント設定プロファイル](../clients.md)があります。60 件は既知の場所から自動検出し、51 件は設定ファイルやインポート用データを指定して検査します。この機能は v1.0.0-rc.1 の後に追加されました。
+
+`--list-clients` で ID と検出方法を確認できます。`--client opencode --path ./opencode.jsonc --inventory` のように、プロファイルを指定するときはファイルを 1 つだけ選びます。エクスポートに認証情報が含まれる場合があるため、公開しないでください。YAML は 512 KiB 以下の単一文書に限定し、アンカー、エイリアス、タグには対応していません。
 
 ```sh
 node scanner/check-mcp-posture.mjs
@@ -44,7 +46,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --inventory
 node scanner/check-mcp-posture.mjs --workspace .
 ```
 
-`--path` は JSON、JSONC または Codex TOML のファイルを指定します。複数のファイルを調べるにはこのオプションを繰り返します。`--workspace` はプロジェクト内の対応する設定を深さ5、ディレクトリ数2,000まで検索します。リンク先や一般的な依存関係・ビルド用フォルダーは検索しません。調べる場所を確実に限定したいときは `--path` を使ってください。
+`--path` は JSON、JSONC、TOML または YAML のファイルを指定します。複数のファイルを調べるにはこのオプションを繰り返します。`--workspace` はプロジェクト内の対応する設定を深さ5、ディレクトリ数2,000まで検索します。リンク先や一般的な依存関係・ビルド用フォルダーは検索しません。調べる場所を確実に限定したいときは `--path` を使ってください。
 
 `--inventory` を付けると、警告がないサーバーも含めて、スキャン対象になったサーバーの一覧が表示されます。JSON レポートではインベントリ配列が追加されます。パッケージ名と簡単なバージョンは認識できる場合にだけ表示され、インストール済みの内容を調べることはありません。
 
@@ -120,7 +122,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile pa
 このツールは設定から読み取れるリスクの手掛かりを報告します。実行中のプロセス、実効権限、接続先、実際のパッケージ内容、全脆弱性を確認するものではありません。検出結果を確認し、設定を変更したあと、同じ範囲を再スキャンしてください。
 
 - Node.js 18 以降。Linux、macOS、Windows で利用できます。
-- JSON、JSONC、Codex TOML の MCP 設定を対象にします。
+- JSON、JSONC、TOML、YAML の MCP 設定を対象にします。
 - 設定で指定されたコマンドや MCP サーバーを起動しません。
 - ネットワーク通信、テレメトリー、設定の変更は行いません。
 - スキャン実行時に必要な追加 npm パッケージはありません。

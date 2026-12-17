@@ -11,6 +11,7 @@ import {
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
+import { clients, type Client } from './clients'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
 import { advisorySnapshot, lockPackages, type SupplyInputs } from './supply-chain'
@@ -21,13 +22,15 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
 const help = [
   usage,
   '',
   'Read local MCP settings without starting servers or sending network requests.',
   'With no paths, check user, managed and current project settings.',
-  '  --path FILE       Inspect a JSON, JSONC or Codex TOML file. Repeat for more files.',
+  '  --list-clients    Show client IDs and discovery modes, then exit.',
+  '  --client ID       Use the selected configuration layout for one --path file.',
+  '  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.',
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
   '  --inventory       List all recognized servers, including those without findings.',
@@ -50,6 +53,11 @@ function usageError(json: boolean) {
 }
 
 function main(argv: string[]) {
+  if (argv.length === 1 && argv[0] === '--list-clients') {
+    for (const c of clients) console.log([c.id, c.name, c.paths?.length === 0 ? 'file' : 'auto'].join('\t'))
+    return
+  }
+  let client: Client | undefined
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
@@ -85,6 +93,12 @@ function main(argv: string[]) {
       console.log(help)
       return
     }
+    if (argv[i] === '--client' && !client) {
+      const id = argv[++i]
+      client = clients.find(c => c.id === id)
+      if (!client) return usageError(json)
+      continue
+    }
     if (argv[i] === '--path' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       custom.push(explicitInput('Custom #' + (custom.length + 1), argv[++i]))
       continue
@@ -96,6 +110,11 @@ function main(argv: string[]) {
     return usageError(json)
   }
 
+  if (client) {
+    if (custom.length !== 1 || workspaces.length) return usageError(json)
+    custom[0].origin.client = client.name
+    custom[0].layout = client.layout
+  }
   const automatic = !custom.length && !workspaces.length
   if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json)
   if (emit && (baseline || json || asSarif || inventory || supplyChain || requireProxy)) return usageError(json)
@@ -174,16 +193,16 @@ function main(argv: string[]) {
   }
 
   const seen = new Set<string>()
-  for (const { source, file, origin, shared } of paths) {
+  for (const { source, file, origin, shared, layout } of paths) {
     try {
       const full = resolveLocalPath(file)
       if (seen.has(full)) continue
       seen.add(full)
-      const doc = readLocal(full, origin.client === 'Codex', lines)
+      const doc = readLocal(full, lines)
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
-        requireProxy, inventory, origin, supplyChain: supply, lines,
+        requireProxy, inventory, origin, layout, supplyChain: supply, lines,
         observe: capture && (entry => {
           try {
             capture?.record(entry, relative)

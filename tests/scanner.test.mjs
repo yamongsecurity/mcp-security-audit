@@ -33,9 +33,12 @@ function execute(args, cwd = path.dirname(cli), env = {}, entry = cli) {
   return p
 }
 
-test('macOS user, system and project locations cover 11 MCP clients', () => {
+test('macOS discovery preserves the original path order and adds client profiles', () => {
   const paths = locations('darwin', '/profiles/demo', '/work').map((x) => x[1])
-  assert.deepEqual(paths, [
+  assert.equal(new Set(paths).size, paths.length)
+  assert.ok(paths.includes('/profiles/demo/.config/opencode/opencode.json'))
+  assert.ok(paths.includes('/work/.gitlab/duo/mcp.json'))
+  assert.deepEqual(paths.slice(0, 21), [
     '/profiles/demo/Library/Application Support/Claude/claude_desktop_config.json',
     '/profiles/demo/.cursor/mcp.json',
     '/work/.cursor/mcp.json',
@@ -59,6 +62,178 @@ test('macOS user, system and project locations cover 11 MCP clients', () => {
     '/profiles/demo/.cline/data/settings/cline_mcp_settings.json',
   ])
 })
+function profiles(dir) {
+  const result = execute(['--list-clients'], dir)
+  assert.equal(result.status, 0)
+  return result.stdout.trim().split('\n').map(row => row.split('\t'))
+}
+
+test('default discovery reads each advertised client from a synthetic home or project', t => {
+  const dir = temp(t)
+  const home = path.join(dir, 'DEMO_HOME_PRIVATE')
+  const cfg = path.join(home, '.config')
+  const project = path.join(dir, 'project')
+  const endpoint = { command: 'node', args: ['-e', 'DEMO_COMMAND_PRIVATE'] }
+  const map = { DEMO_ALIAS_PRIVATE: endpoint }
+  const common = { mcpServers: map }
+  const vector = { demo: { type: 'local', command: ['node', '-e', 'DEMO_COMMAND_PRIVATE'] } }
+  const nameById = new Map(profiles(dir).filter(([, , mode]) => mode === 'auto'))
+  const expected = []
+  function put(id, root, relative, doc = common) {
+    const target = path.join(root, relative)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, typeof doc === 'string' ? doc : JSON.stringify(doc))
+    const name = nameById.get(id)
+    assert.ok(name, id)
+    expected.push(name + (root === project ? '/project' : '/user'))
+  }
+  const app = process.platform === 'darwin' ? path.join(home, 'Library/Application Support') : cfg
+  put('claude-desktop', app, 'Claude/claude_desktop_config.json')
+  put('cline', home, '.cline/data/settings/cline_mcp_settings.json')
+  put('roo-code', app, 'Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json')
+  put('zed', cfg, process.platform === 'win32' ? 'Zed/settings.json' : 'zed/settings.json', { context_servers: map })
+  for (const [id, relative] of Object.entries({
+    'claude-code': '.claude.json', windsurf: '.codeium/windsurf/mcp_config.json', augment: '.augment/settings.json',
+    codebuddy: '.codebuddy/mcp.json', forge: 'forge/.mcp.json', iflow: '.iflow/settings.json',
+    inspector: '.mcp-inspector/mcp.json', 'lm-studio': '.lmstudio/mcp.json', 'mcp-cli': '.mcp_servers.json',
+    'mcphub-nvim': '.config/mcphub/servers.json', openmausbot: '.openmausbot/config.json',
+    optillm: '.optillm/mcp_config.json',
+  })) put(id, home, relative)
+  for (const [id, relative] of Object.entries({
+    cursor: '.cursor/mcp.json', 'copilot-cli': '.github/mcp.json', 'gemini-cli': '.gemini/settings.json',
+    'amazon-q': '.amazonq/default.json', antigravity: '.agents/mcp_config.json', bob: '.bob/mcp.json',
+    comate: '.comate/mcp.json', droid: '.factory/mcp.json', 'firebase-studio': '.idx/mcp.json',
+    'gitlab-duo': '.gitlab/duo/mcp.json', junie: '.junie/mcp/mcp.json', kimi: '.kimi-code/mcp.json',
+    kiro: '.kiro/settings/mcp.json', mcporter: 'config/mcporter.json', omp: '.omp/mcp.json',
+    pi: '.pi/mcp.json', qoder: '.qoder/settings.local.json', 'qwen-code': '.qwen/settings.json',
+    tabnine: '.tabnine/mcp_servers.json', trae: '.trae/mcp.json', warp: '.warp/.mcp.json',
+  })) put(id, project, relative)
+  put('visual-studio', project, '.vs/mcp.json', { servers: map })
+  put('vscode', project, '.vscode/mcp.json', { servers: map })
+  put('amp', project, '.amp/settings.json', { 'amp.mcpServers': map })
+  put('kilo', project, '.kilo/kilo.jsonc', { mcp: vector })
+  put('opencode', cfg, 'opencode/opencode.jsonc', { mcp: { servers: vector } })
+  put('mcpproxy', home, '.mcpproxy/mcp_config.json', { mcpServers: [{ name: 'demo', ...endpoint }] })
+  put('openclaw', home, '.openclaw/openclaw.json', { mcp: { servers: map } })
+  put('openharness', home, '.openharness/settings.json', { mcp_servers: map })
+  put('nanobot', home, '.nanobot/config.json', { tools: common })
+  put('picoclaw', home, '.picoclaw/config.json', { tools: { mcp: { servers: map } } })
+  const command = 'command = "node"\nargs = ["-e", "DEMO_COMMAND_PRIVATE"]'
+  put('codex', project, '.codex/config.toml', '[mcp_servers.demo]\n' + command)
+  put('grok', home, '.grok/config.toml', '[mcp_servers.demo]\n' + command)
+  put('vibe', project, '.vibe/config.toml', '[[mcp_servers]]\nname = "test"\ntransport = "stdio"\n' + command)
+  put('gptme', project, 'gptme.toml', '[[mcp.servers]]\nname = "test"\n' + command)
+  put('zeroclaw', home, '.zeroclaw/config.toml', '[[mcp.servers]]\nname = "test"\n' + command)
+  const launch = '{command: node, args: ["-e", DEMO_COMMAND_PRIVATE]}'
+  put('continue', home, '.continue/config.yaml', 'mcpServers:\n  - ' + launch)
+  put('goose', cfg, 'goose/config.yaml', 'extensions:\n  gui: {type: builtin}\n  demo: {type: stdio, cmd: node, args: [-e, DEMO_COMMAND_PRIVATE]}')
+  put('kubectl-ai', cfg, 'kubectl-ai/mcp.yaml', 'servers:\n  - ' + launch)
+  put('hermes', home, '.hermes/config.yaml', 'mcp_servers:\n  demo: ' + launch)
+  put('trae-agent', project, 'trae_config.yaml', 'mcp_servers:\n  demo: ' + launch)
+  put('kit', project, '.kit.yml', 'mcpServers:\n  demo: {type: local, command: [node, -e, DEMO_COMMAND_PRIVATE]}')
+  put('librechat', project, 'librechat.yaml', 'mcpServers:\n  demo: ' + launch)
+  put('mcp-agent', project, 'mcp_agent.config.yaml', 'mcp:\n  servers:\n    demo: ' + launch)
+
+  assert.equal(expected.length, nameById.size)
+  const env = { HOME: home, USERPROFILE: home, APPDATA: cfg, XDG_CONFIG_HOME: cfg }
+  for (const extra of [[], ['--workspace', '.']]) {
+    const result = execute([...extra, '--json', '--inventory'], project, env)
+    const scan = JSON.parse(result.stdout)
+    assert.deepEqual(scan.errors, [])
+    assert.equal(result.status, 0)
+    assert.equal(scan.coverage.status, 'COMPLETE')
+    const selected = expected.filter(label => !extra.length || label.endsWith('/project'))
+    assert.deepEqual(scan.inventory.map(s => s.client + '/' + s.scope).sort(), selected.sort())
+    assert.equal(scan.findings.filter(f => f.rule === 'INLINE_CODE').length, selected.length)
+  }
+})
+
+test('explicit client profiles select documented file layouts, never paths or user labels', t => {
+  const dir = temp(t)
+  const endpoint = { name: 'DEMO_ALIAS_PRIVATE', url: 'https://host.invalid/mcp', headers: { Authorization: 'Bearer DEMO_KEY_PRIVATE' } }
+  const local = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'] }
+  const map = { DEMO_ALIAS_PRIVATE: endpoint }
+  const all = profiles(dir)
+  const names = new Map(all)
+  assert.equal(names.size, all.length)
+  assert.equal(new Set(names.values()).size, names.size)
+  const tested = []
+  function check(ids, doc, rule = 'REMOTE_SECRET') {
+    const filename = typeof doc === 'string' ? 'input.yaml' : 'input.json'
+    fs.writeFileSync(path.join(dir, filename), typeof doc === 'string' ? doc : JSON.stringify(doc))
+    for (const id of ids.trim().split(/\s+/)) {
+      const p = execute(['--path', filename, '--client', id, '--json', '--inventory'], dir)
+      assert.equal(p.status, rule === 'INLINE_CODE' ? 0 : 1, id)
+      const scan = JSON.parse(p.stdout)
+      assert.equal(scan.coverage.status, 'COMPLETE')
+      assert.equal(scan.servers, 1)
+      assert.equal(scan.inventory[0].client, names.get(id))
+      assert.equal(scan.inventory[0].scope, 'unknown')
+      assert.deepEqual(scan.findings.map(f => f.rule), [rule])
+      tested.push(id)
+    }
+  }
+  check(`android-studio anythingllm 5ire chatwise cherry-studio cloudera deepchat dive nomi
+    rowboat qwenpaw astrbot deerflow ragflow sim weknora lobe openhands jetbrains-ai agent-zero
+    browser-use archon eigent mcpo mcphub mcpc fastmcp jan note-gen openmanus`, { mcpServers: map })
+  check('mini-agent airi langflow nextchat ollama-bridge openclaude owl reasonix',
+    { mcpServers: { demo: local } }, 'INLINE_CODE')
+  check('open-llm-vtuber', { mcp_servers: { demo: local } }, 'INLINE_CODE')
+  check('litellm', 'mcp_servers:\n  demo:\n    url: https://host.invalid\n    headers: {Authorization: DEMO_KEY_PRIVATE}')
+  check('copilot-ide', { servers: { demo: { url: endpoint.url, requestInit: { headers: endpoint.headers } } } })
+  check('openakita msty chatbox flowise', local, 'INLINE_CODE')
+  check('better-chatbot maxkb openexecutive', map)
+  check('huggingchat-ui llama-cpp', [endpoint])
+  check('hive', { servers: [{ name: 'demo', ...local }] }, 'INLINE_CODE')
+  assert.deepEqual(tested.sort(), all.filter(([, , mode]) => mode === 'file').map(([id]) => id).sort())
+})
+
+test('client selection rejects ambiguous inputs and skips unrelated shared settings', t => {
+  const dir = temp(t)
+  const profile = ['--client', 'opencode']
+  const file = ['--path', 'opencode.json']
+  for (const args of [profile, [...profile, ...file, ...file], [...profile, '--workspace', '.'], [...profile, ...profile, ...file],
+    ['--client', 'DEMO_CLIENT_PRIVATE', ...file], ['--list-clients', '--json']]) {
+    assert.equal(execute(args, dir).status, 2)
+  }
+  const write = doc => fs.writeFileSync(path.join(dir, 'opencode.json'), JSON.stringify(doc))
+  const run = (...args) => JSON.parse(execute([...args, '--inventory', '--json'], dir).stdout)
+  write({ servers: { unrelated: { command: 'node' } } })
+  assert.equal(run().coverage.status, 'NO_INPUTS')
+  assert.equal(run(...profile, ...file).coverage.status, 'UNSUPPORTED')
+  write({ mcp: { enabled: { command: ['node'] }, bad: { command: ['node'], args: ['ambiguous'] } } })
+  const partial = run(...profile, ...file)
+  assert.equal(partial.servers, 1)
+  assert.equal(partial.coverage.status, 'PARTIAL')
+  assert.equal(partial.errors[0].code, 'INVALID_ENTRY')
+  const remote = { url: 'https://host.invalid', headers: { Authorization: 'Bearer {env:API_KEY}' } }
+  write({ mcp: { servers: { remote, local: { command: ['node'], environment: { API_KEY: '{env:API_KEY}' } } } } })
+  const refs = run(...profile, ...file)
+  assert.equal(refs.servers, 2)
+  assert.equal(refs.counts.HIGH, 0)
+  assert.equal(refs.findings[0].literalCount, 0)
+  write({ mcpServers: { remote } })
+  assert.equal(run('--client', 'cursor', ...file).counts.HIGH, 1)
+  write({ mcp: { servers: {} } })
+  assert.equal(run(...profile, ...file).coverage.status, 'NO_SERVERS')
+})
+
+test('bounded YAML rejects ambiguous documents without echoing values or error snippets', t => {
+  const root = temp(t)
+  const filename = path.join(root, 'DEMO_PATH_PRIVATE.yml')
+  for (const text of [
+    'a: &base {key: DEMO_SECRET_PRIVATE}\nb: *base',
+    'a: {<<: {command: x}}', 'a: !!str DEMO_SECRET_PRIVATE', 'a: 1\na: 2', '? [a, b]\n: value',
+    'a: 1\n---\nb: 2', 'a: [DEMO_ERROR_PRIVATE', 'a: ' + '['.repeat(65) + ']'.repeat(65),
+    '#'.repeat(512 * 1024 + 1),
+  ]) {
+    fs.writeFileSync(filename, text)
+    const result = execute(['--path', filename, '--json'], root)
+    assert.equal(result.status, 2)
+    assert.equal(JSON.parse(result.stdout).errors[0].code, text.startsWith('#') ? 'YAML_TOO_LARGE' : 'INVALID_YAML')
+  }
+})
+
 test('Windows paths use roaming AppData and the configured Program Files directory', () => {
   const paths = locations('win32', 'C:\\Users\\Test', 'D:\\work', {
     APPDATA: 'D:\\Roaming',
@@ -572,6 +747,41 @@ const point = result => {
   const { artifactLocation, region } = result.locations[0].physicalLocation
   return [result.properties.rule, artifactLocation.uri, region.startLine]
 }
+
+test('client adapters preserve physical credential, launch and package evidence across formats', t => {
+  const root = temp(t)
+  const sample = [
+    ['opencode', 'jsonc', [
+      '{"mcp":{"servers":{"DEMO_ALIAS_PRIVATE":{"type":"local","command":[',
+      '"npx",',
+      '"mcp-remote@0.1.15"',
+      '],"environment":{',
+      '"NODE_TLS_REJECT_UNAUTHORIZED":"0"',
+      '}}}}}',
+    ], [['TLS_DISABLED', 5], ['PROXY_REVIEW', 4], ['PACKAGE_ADVISORY', 3]]],
+    ['kilo', 'json', ['{"mcp":{"demo":{"type":"local","command":["node",', '"-e", "DEMO_CODE_PRIVATE"]}}}'],
+      [['INLINE_CODE', 2]]],
+    ['vibe', 'toml', ['[[mcp_servers]]', 'name="a"', 'command="node"', '[[mcp_servers]]', 'name="b"',
+      'url="https://host.invalid"', '[mcp_servers.auth]', 'headers = { Authorization = "DEMO_TOKEN_PRIVATE" }'],
+      [['REMOTE_SECRET', 8]]],
+    ['goose', 'yaml', ['extensions:', '  test:', '    type: streamable_http', '    uri: https://host.invalid',
+      '    headers:', '      Authorization: DEMO_TOKEN_PRIVATE', '  second:', '    type: stdio', '    cmd: node',
+      '    envs:', '      NODE_TLS_REJECT_UNAUTHORIZED: "0"'], [['REMOTE_SECRET', 6], ['TLS_DISABLED', 11]]],
+    ['tabnine', 'json', ['{"mcpServers":{"demo":{"url":"https://host.invalid","requestInit":{"headers":{',
+      '"Authorization":"DEMO_TOKEN_PRIVATE"', '}}}}}'], [['REMOTE_SECRET', 2]]],
+    ['mcporter', 'json', ['{"mcpServers":{"demo":{', '"baseUrl":"https://host.invalid/?token=DEMO_TOKEN_PRIVATE"', '}}}'],
+      [['REMOTE_SECRET', 2]]],
+    ['comate', 'json', ['{"mcpServers":{"demo":{"url":"https://host.invalid","requestHeaders":{',
+      '"Authorization":"DEMO_TOKEN_PRIVATE"', '}}}}'], [['REMOTE_SECRET', 2]]],
+  ]
+  for (const [id, ext, lines, expected] of sample) {
+    const filename = 'sample.' + ext
+    fs.writeFileSync(path.join(root, filename), lines.join('\n'))
+    const p = execute([...repoArgs, '--client', id, '--path', filename, '--supply-chain'], root)
+    assert.equal(p.status, id === 'kilo' ? 0 : 1, id)
+    assert.deepEqual(JSON.parse(p.stdout).runs[0].results.map(point), expected.map(([rule, line]) => [rule, filename, line]), id)
+  }
+})
 
 test('repository SARIF maps JSONC tokens to real lines without exposing aliases, keys or absolute paths', t => {
   const root = temp(t)

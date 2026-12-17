@@ -29,7 +29,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-未指定目标时，扫描器会在本机查找 11 种客户端的已知配置文件，涵盖 Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI 和 Codex。发现规则基于已知路径和配置格式。结果不代表客户端一定加载了该文件，也不代表配置一定生效。
+当前源码提供 [111 个客户端配置档案](../clients.md)。其中 60 个支持在已知位置自动查找，51 个需要手动指定配置文件或导入数据。此功能在 v1.0.0-rc.1 之后加入。
+
+运行 `--list-clients` 查看 ID 和查找方式。指定客户端时只能选择一个文件，例如 `--client opencode --path ./opencode.jsonc --inventory`。扫描结果无法证明客户端实际加载了哪些配置。导出文件可能包含凭据，请勿公开。YAML 仅支持不超过 512 KiB 的单个文档，不支持锚点、别名和标签。
 
 使用 `--path` 指定配置文件。可重复使用此选项来检查多个文件。
 
@@ -43,7 +45,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json
 node scanner/check-mcp-posture.mjs --workspace .
 ```
 
-`--path` 和 `--workspace` 会替代自动发现。工作区扫描最多深入 5 层，每个根目录最多访问 2,000 个目录，并跳过常见依赖目录和链接目录。遇到范围限制时，请查看 coverage，并用 `--path` 检查特定文件。支持 JSON、JSONC 和 Codex TOML。扫描器不会合并不同配置层级，也不会展开环境变量或解析客户端运行时行为。
+`--path` 和 `--workspace` 会替代自动发现。工作区扫描最多深入 5 层，每个根目录最多访问 2,000 个目录，并跳过常见依赖目录和链接目录。遇到范围限制时，请查看 coverage，并用 `--path` 检查特定文件。支持 JSON、JSONC、TOML 和 YAML。扫描器不会合并不同配置层级，也不会展开环境变量或解析客户端运行时行为。
 
 加上 `--inventory` 可以列出所有已检查的服务器，包括没有触发告警的服务器。
 

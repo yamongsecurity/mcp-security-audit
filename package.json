@@ -15,6 +15,7 @@
     "scanner/check-mcp-posture.mjs",
     "docs/README.md",
     "docs/scanning.md",
+    "docs/clients.md",
     "docs/ko/README.md",
     "docs/ko/rules.md",
     "docs/ja/README.md",
@@ -34,7 +35,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc && esbuild scanner/src/cli.ts --bundle --platform=node --format=esm --target=node18 --banner:js=\"// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no packages to install.\" --outfile=scanner/check-mcp-posture.mjs",
+    "build": "tsc && esbuild scanner/src/cli.ts --bundle --platform=node --format=esm --target=node18 --alias:yaml=./node_modules/yaml/browser/index.js --banner:js=\"// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no packages to install.\" --outfile=scanner/check-mcp-posture.mjs",
     "test": "node --test && node audit/verify.mjs",
     "benchmark": "node benchmark/run.mjs",
     "verify:package": "node scripts/verify-package.mjs"
@@ -45,6 +46,7 @@
     "ajv": "8.20.0",
     "esbuild-wasm": "0.28.2",
     "smol-toml": "1.9.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
   }
 }
