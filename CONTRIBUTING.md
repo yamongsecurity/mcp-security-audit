@@ -1,0 +1,36 @@
+# Contributing
+
+Thanks for helping improve MCP Security Audit. This guide covers changes to the scanner, its tests and documentation.
+
+## Report a problem
+
+Use the [scanner feedback form](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml) for bugs, false positives, missed findings and documentation issues. Provide a minimal synthetic example, the scanner commit, operating system, Node.js version, expected result and observed result. Do not post real MCP configuration, credentials, private paths or raw logs.
+
+Use the private vulnerability reporting link in [SECURITY.md](SECURITY.md) for security vulnerabilities. Do not report them in a public issue or pull request.
+
+## Set up and run checks
+
+The scanner runs on Node.js 18 or newer. Use Node.js 24 to rebuild it. From the repository root, install the locked development tools and run the scanner checks.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm run build
+npm test
+npm run benchmark -- --check
+npm run verify:package
+```
+
+The CI matrix tests Node.js 18, 22, 24 and 26 on Linux, macOS and Windows. CI builds the scanner, verifies the package and runs the recorded benchmark on Linux with Node.js 24. The package check installs a tarball offline. None of these checks starts an MCP server or requires the Docker replay experiments.
+
+## Make a change
+
+- Keep the scanner offline and read-only. It does not run configured commands or contact MCP servers.
+- Implement scanner rules and normalization in strict TypeScript. Rebuild `scanner/check-mcp-posture.mjs` with `npm run build` and commit both source and generated file.
+- Add synthetic trigger and near-miss cases to the existing relevant domain tests. Check expected rule IDs, severity, location, redaction and exit status.
+- Update the rule guide, report schemas or other documentation when behavior or output contracts change.
+- Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Use the benchmark reference procedure when measured results change.
+- Treat `audit/` as a separate research harness. Its Docker replay runs third-party packages and is not required for normal scanner changes.
+
+## Open a pull request
+
+Use the repository pull request template. Write the title and description in English for reviewers. Explain the behavior, design, reason, validation results and any security or compatibility impact. Use synthetic examples only and omit credentials, private paths and raw logs.
