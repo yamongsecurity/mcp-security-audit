@@ -49,6 +49,9 @@ jobs:
       - name: Verify the published measurements
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: node audit/verify.mjs
+      - name: Verify public scanner benchmark results
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: npm run benchmark -- --check
       - name: Verify the offline npm package and JSON contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run verify:package

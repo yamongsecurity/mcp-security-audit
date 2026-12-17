@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Publish a [reproducible scanner benchmark](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) with separate regression and evaluation sets, masking and coverage checks, and optional CLI resource measurements. CI checks the recorded decisions. Scanner behavior and the standalone package are unchanged.
+
 - Add optional redacted baseline comparison for newly declared servers and permission expansions, with policy severities and expiring change-specific exceptions. See the [baseline guide](docs/policy.md) and [report contract](docs/reporting.md#baseline-comparison).
 
 - Add [opt-in GitHub annotations and Code Scanning uploads](docs/reporting.md#github-actions). Repository SARIF maps findings to relative file paths and source lines. The action uploads complete scans before enforcing the HIGH gate. Logical locations and local-only reporting remain the defaults.
