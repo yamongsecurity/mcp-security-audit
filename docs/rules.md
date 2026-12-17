@@ -1,5 +1,9 @@
 # MCP scanner rule guide
 
+**English** · [한국어](ko/rules.md) · [日本語](ja/rules.md) · [简体中文](zh-CN/rules.md) · [Español](es/rules.md)
+
+[Documentation](README.md) · [Credentials](#credentials) · [Access](#access-and-approvals) · [Execution](#launch-and-execution) · [Connections](#connections-and-containers) · [Packages](#package-advisories) · [Changes](#baseline-comparison) · [Supply chain](#supply-chain)
+
 Use the rule ID to find a check, its trigger and a comparison case. Examples are synthetic configuration fragments. The scanner reads them locally and never starts a server. A comparison case can still trigger a *different* rule.
 
 ## Verify a change
@@ -42,6 +46,8 @@ Removed targets are recorded as `SERVER_REMOVED` changes and do not create a fin
 | `ENV_CREDENTIALS` · INFO | `API_KEY=demo` in a server's `env` contributes one possible literal. | Use a client-supported reference or a credential provider. With `API_KEY=${env:API_KEY}`, expect INFO with `literalCount` of 0. | Matches variable names heuristically. It counts complete references, including `Bearer ${env:TOKEN}`, separately from possible literals. It never fetches the referenced value. |
 
 Credential checks recognize selected token shapes, including GitHub, Slack, AWS and JWT formats. A match gives no information about whether a credential works. Reports can include conservative environment variable names. Review them before sharing.
+
+A credential reference can have different consequences depending on where it appears. For example, `Bearer ${env:TOKEN}` in an authorization header is a reference. A reference supplied to `--token` can expand into process arguments, so the scanner still reports `ARG_SECRET` and explains why. The scanner never expands either form.
 
 ## Access and approvals
 

@@ -13,6 +13,10 @@
   },
   "files": [
     "scanner/check-mcp-posture.mjs",
+    "docs/README.md",
+    "docs/scanning.md",
+    "docs/*/README.md",
+    "docs/*/rules.md",
     "docs/rules.md",
     "docs/supply-chain.md",
     "docs/reporting.md",

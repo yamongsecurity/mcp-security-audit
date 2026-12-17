@@ -1,8 +1,8 @@
 # MCP Security Audit
 
-**Revise qué pueden ejecutar sus clientes MCP y qué permisos merecen una inspección más detenida.**
-
 [English](../../README.md) · [한국어](../ko/README.md) · [日本語](../ja/README.md) · [简体中文](../zh-CN/README.md) · **Español**
+
+**Revise qué pueden ejecutar sus clientes MCP y qué permisos merecen una inspección más detenida.**
 
 MCP Security Audit es un escáner de seguridad para desarrolladores. Revisa archivos de configuración locales antes de iniciar servidores del Model Context Protocol (MCP). Busca credenciales expuestas, accesos demasiado amplios, opciones de inicio arriesgadas y algunos paquetes vulnerables.
 
@@ -16,31 +16,31 @@ El análisis es estático. Describe lo que indican los ajustes, pero no demuestr
 
 ## Inicio rápido
 
-Requisitos: Node.js 18 o posterior. El archivo independiente funciona en Linux, macOS y Windows.
+El escáner funciona con Node.js 18 o posterior en Linux, macOS y Windows.
 
-Desde la raíz de una copia del repositorio:
+Clone el repositorio y ejecute el ejemplo desde su directorio raíz.
 
 ```sh
+git clone https://github.com/yamongsecurity/mcp-security-audit.git
+cd mcp-security-audit
 node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 ```
 
 Este ejemplo sintético termina con el código `1` porque contiene hallazgos HIGH. `DB_PASSWORD` señala `mcpServers[1].args[2]`, el tercer argumento del primer servidor. El valor se muestra como `<redacted>`. Retire la contraseña de los argumentos y use un mecanismo de credenciales compatible con el cliente.
 
-Para revisar sus ajustes descubiertos automáticamente, ejecute el archivo desde el proyecto o directorio que desee inspeccionar:
+Para revisar sus ajustes descubiertos automáticamente, ejecute el archivo desde el proyecto o directorio que desee inspeccionar.
 
 ```sh
 node scanner/check-mcp-posture.mjs --inventory
 ```
 
-También puede descargar `scanner/check-mcp-posture.mjs` de una revisión que haya revisado y ejecutarlo con Node.js 18 o posterior. No requiere una instalación de npm. Para una copia del paquete npm y la verificación del artefacto, consulte la [guía de instalación y compatibilidad](../reporting.md).
+También puede copiar [el archivo independiente](../../scanner/check-mcp-posture.mjs) de un commit de confianza y ajustar la ruta del comando. No hace falta instalar paquetes. Consulte la [guía de verificación y compatibilidad](../reporting.md#package-verification) para comprobar una compilación de CI.
 
 ## Qué archivos inspecciona
 
-Sin opciones de entrada explícitas, busca ajustes conocidos de 11 clientes:
+Sin opciones de entrada explícitas, busca ajustes de 11 clientes en ubicaciones conocidas, entre ellos Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI y Codex.
 
-Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Cline, Roo Code, Zed, Continue, Gemini CLI y Codex.
-
-Los archivos admitidos incluyen JSON, JSONC y TOML de Codex. También puede indicar uno o más archivos o espacios de trabajo:
+Los archivos admitidos incluyen JSON, JSONC y TOML de Codex. También puede indicar uno o más archivos o espacios de trabajo.
 
 ```sh
 node scanner/check-mcp-posture.mjs --path ./mcp.json --path ./codex.toml
@@ -49,7 +49,7 @@ node scanner/check-mcp-posture.mjs --workspace .
 
 `--path` y `--workspace` reemplazan el descubrimiento automático. En un espacio de trabajo, la búsqueda se limita a ubicaciones conocidas, cinco niveles de profundidad y 2.000 directorios por raíz. Para otros archivos use `--path`. No se inspeccionan los paquetes instalados ni los servidores en ejecución.
 
-`--inventory` enumera todos los servidores reconocidos, incluidos los que no tienen hallazgos. Desactivado no significa ignorado: también se revisan los servidores desactivados.
+`--inventory` enumera todos los servidores reconocidos, incluidos los que no tienen hallazgos. También se revisan los servidores desactivados.
 
 ## Interpretar los resultados
 
@@ -61,7 +61,7 @@ El texto muestra la regla, la gravedad y el campo de configuración relacionado.
 | `WARN` | Compruebe si la configuración y el acceso son necesarios. |
 | `INFO` | Información para una revisión adicional. |
 
-Los códigos de salida son útiles en scripts y CI:
+En scripts y CI, compruebe también el código de salida.
 
 | Código | Significado |
 |---|---|
@@ -73,44 +73,39 @@ El código `0` por sí solo no garantiza una inspección completa. En JSON, comp
 
 ## Revisar cambios de configuración
 
-La comparación con una línea base es opcional. Guarde una desde un archivo explícito de confianza:
+Use `--emit-baseline` con un archivo o espacio de trabajo de confianza. Siga las [instrucciones para guardar la línea base](../policy.md#create-and-compare-a-baseline) sin perder la anterior si se produce un error. Incluso con hallazgos HIGH se genera una línea base. Revísela antes de aceptarla.
 
-```sh
-umask 077
-node scanner/check-mcp-posture.mjs --path .mcp.json --emit-baseline > .mcp-baseline.json
-```
-
-Después compare la nueva configuración:
+Una vez guardada, compare los cambios en la configuración.
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --json
 ```
 
-La comparación identifica servidores nuevos, ampliaciones de permisos y casos ambiguos. No infiere eliminaciones cuando la inspección está incompleta. Por defecto estos cambios generan WARN. Una política permite subir su gravedad o aprobar una excepción vinculada a un único cambio y con fecha de vencimiento.
+La comparación identifica servidores nuevos, ampliaciones de permisos y casos ambiguos. No infiere eliminaciones cuando la inspección está incompleta. Por defecto estos cambios generan WARN. Con `--policy .mcp-policy.json` puede elevar la gravedad a HIGH. Solo se admiten excepciones temporales para un servidor nuevo o una ampliación de permisos, vinculadas a un único cambio.
 
 La línea base incluye una sal aleatoria y hashes de valores seleccionados. Aunque no contiene los valores originales, alguien que obtenga el archivo puede probar valores predecibles sin conexión. Manténgala privada y evite que una solicitud de cambios no confiable sustituya la línea base o la política de CI. Consulte la [guía de políticas](../policy.md).
 
 ## Revisar paquetes
 
-La comprobación de cadena de suministro también es opcional:
+Active la comprobación opcional de la cadena de suministro con `--supply-chain`.
 
 ```sh
-node scanner/check-mcp-posture.mjs --path ./mcp.json --supply-chain --json
-node scanner/check-mcp-posture.mjs --path ./mcp.json --supply-chain --lockfile package-lock.json
+node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --json
+node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile package-lock.json
 ```
 
-Compara versiones exactas reconocidas de paquetes npm y PyPI con un conjunto seleccionado de avisos incluido en el escáner. El lockfile es evidencia complementaria para entradas npm superiores. No se descarga ni se verifica el contenido instalado. No cubre todos los paquetes, avisos, dependencias transitivas o rangos. La fecha y el estado del conjunto de avisos aparecen en el resultado. Revise la [guía de cadena de suministro](../supply-chain.md).
+Compara versiones exactas reconocidas de paquetes npm y PyPI con un conjunto seleccionado de avisos incluido en el escáner. Un archivo `package-lock.json` de npm de formato v2 o v3 permite contrastar las entradas de primer nivel. No se descarga ni se verifica el contenido instalado. No cubre todos los paquetes, avisos, dependencias transitivas o rangos. La fecha y el estado del conjunto de avisos aparecen en el resultado. Revise la [guía de cadena de suministro](../supply-chain.md).
 
 ## Informes y CI
 
-El formato de texto es el predeterminado. Para automatización use JSON v1 o SARIF 2.1.0:
+El formato de texto es el predeterminado. Para automatización use JSON v1 o SARIF 2.1.0.
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json --json > report.json
 node scanner/check-mcp-posture.mjs --path .mcp.json --sarif > report.sarif
 ```
 
-El [GitHub Action](../reporting.md) puede añadir anotaciones a líneas y cargar SARIF en GitHub Code Scanning. Ambas opciones se desactivan de forma predeterminada. La carga requiere el permiso `security-events: write` y envía el informe a GitHub. El Action exige cobertura completa y un código de salida cero. Para solicitudes de cambios no confiables, use permisos de solo lectura y datos de línea base de confianza.
+La [acción de GitHub](../reporting.md#github-actions) puede mostrar hasta diez anotaciones con `annotations: 'true'` o enviar SARIF a GitHub Code Scanning con `upload-sarif: 'true'`. Ambas opciones se desactivan de forma predeterminada. La carga requiere el permiso `security-events: write` y envía el informe a GitHub. La acción exige cobertura completa y un código de salida cero. Si se activa la comprobación de paquetes, los avisos deben estar vigentes. Para solicitudes de cambios no confiables, use permisos de solo lectura y datos de línea base de confianza.
 
 Los formatos JSON y las líneas base tienen esquemas versionados. Mantenga compatibilidad comprobando la versión y evitando depender del texto legible o de los detalles internos de las reglas.
 
@@ -118,9 +113,9 @@ Los formatos JSON y las líneas base tienen esquemas versionados. Mantenga compa
 
 El [catálogo de reglas](rules.md) explica qué comprueba cada regla. El [benchmark público](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) mide el comportamiento con ejemplos sintéticos etiquetados previamente. La muestra es limitada y no predice la precisión en entornos reales.
 
-El [estudio de red](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit) observa el comportamiento de versiones concretas dentro de contenedores. Es una investigación separada: ejecuta paquetes de terceros y puede necesitar conexión a servicios públicos. No es necesario para usar el escáner.
+El [estudio de red](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit) observa el comportamiento de versiones concretas dentro de contenedores. La reproducción del estudio ejecuta paquetes de terceros y puede conectarse a servicios públicos. Es opcional.
 
-Para contribuir, consulte la [guía para colaboradores](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md). Envíe errores con ejemplos sintéticos. Informe vulnerabilidades en privado según [SECURITY.md](../../SECURITY.md). Los identificadores de reglas, mensajes de CLI y contratos técnicos se mantienen en inglés; estos pueden cambiar con nuevas versiones.
+Para contribuir, consulte la [guía para colaboradores](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md). Envíe errores con ejemplos sintéticos. Informe vulnerabilidades en privado según [SECURITY.md](../../SECURITY.md). Los identificadores de reglas, mensajes de CLI y contratos técnicos están en inglés.
 
 ## Documentación técnica
 

@@ -1,5 +1,9 @@
 # Reglas del escáner
 
+[English](../rules.md) · [한국어](../ko/rules.md) · [日本語](../ja/rules.md) · [简体中文](../zh-CN/rules.md) · **Español**
+
+[Guía en español](README.md) · [English reference](../rules.md)
+
 Este catálogo resume las 28 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas describen indicios estáticos, no confirman el comportamiento de un servidor en ejecución.
 
 ## Cambios de configuración
@@ -18,7 +22,7 @@ Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría n
 
 | Regla | Qué detecta | Qué revisar |
 |---|---|---|
-| `PACKAGE_ADVISORY` · HIGH o WARN | Con `--supply-chain`, una versión exacta coincide con un aviso incluido. Por ejemplo, `mcp-remote@0.1.15` coincide con [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). Coincidencias de gravedad alta o crítica en la declaración generan HIGH; las moderadas o solo presentes en el lockfile generan WARN. | Revise el aviso original, actualice la declaración y el lockfile pertinente, y vuelva a ejecutar la comprobación. Solo se evalúan los rangos seleccionados y versiones numéricas exactas. |
+| `PACKAGE_ADVISORY` · HIGH o WARN | Con `--supply-chain`, una versión exacta coincide con un aviso incluido. Por ejemplo, `mcp-remote@0.1.15` coincide con [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). Coincidencias de gravedad alta o crítica en la declaración generan HIGH. Las moderadas o solo presentes en el lockfile generan WARN. | Revise el aviso original, actualice la declaración y el lockfile pertinente, y vuelva a ejecutar la comprobación. Solo se evalúan los rangos seleccionados y versiones numéricas exactas. |
 
 El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha de revisión y vencimiento. No se actualiza automáticamente. No cubre dependencias transitivas, contenido instalado ni todos los avisos. Consulte la [documentación de cadena de suministro](../supply-chain.md).
 
@@ -29,9 +33,9 @@ El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha 
 | `DB_PASSWORD` · HIGH | Una URI como `postgres://user:demo@db.invalid/app` contiene una contraseña. | Use un proveedor de credenciales y una URI sin contraseña, como `postgres://user@db.invalid/app`. |
 | `ARG_SECRET` · HIGH | Un argumento como `--token demo`, un encabezado literal o una asignación puede exponer el secreto en la lista de procesos. | Saque la autenticación de los argumentos. Las referencias en opciones secretas también merecen revisión porque pueden expandirse al iniciar. |
 | `REMOTE_SECRET` · HIGH | Una URL con `access_token`, un encabezado `Authorization` literal o un secreto OAuth de Codex contiene una credencial. | Elimine el literal y use una referencia compatible con el cliente cuando exista. Mantenga privados los secretos OAuth necesarios. |
-| `ENV_CREDENTIALS` · INFO | Una variable como `API_KEY=demo` podría contener un valor secreto. | Use referencias de variables admitidas o un proveedor de credenciales. Compruebe `literalCount`; el escáner no recupera el valor referido. |
+| `ENV_CREDENTIALS` · INFO | Una variable como `API_KEY=demo` podría contener un valor secreto. | Use referencias de variables admitidas o un proveedor de credenciales. Compruebe `literalCount`. El escáner no recupera el valor referido. |
 
-Los patrones de credenciales son heurísticos. Un resultado no demuestra que el valor sea válido. Los informes pueden incluir nombres conservadores de variables de entorno; revíselos antes de compartir.
+Los patrones de credenciales son heurísticos. Un resultado no demuestra que el valor sea válido. Los informes pueden incluir nombres de variables de entorno. Revise los informes antes de compartirlos.
 
 ## Acceso y aprobaciones
 
@@ -70,7 +74,7 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 |---|---|---|
 | `RETIRED` | HIGH para un paquete en la lista local de retirados, como `@modelcontextprotocol/server-postgres`. | Revise una alternativa con mantenimiento activo y elimine la declaración antigua. Fijar la misma versión no elimina el aviso. |
 | `UNMAINTAINED` | WARN para el lanzador local `@notionhq/notion-mcp-server`. | Evalúe una integración compatible y mantenida. Una URL HTTPS sin el lanzador local no activa esta regla. |
-| `BROWSER_SCOPE` | WARN para `@playwright/mcp`, que expone funcionalidad de navegador. | Revise el aislamiento del perfil y las herramientas disponibles. El aviso puede permanecer con `--isolated`; quite `--no-sandbox` para eliminar el hallazgo de capacidades inseguras. |
+| `BROWSER_SCOPE` | WARN para `@playwright/mcp`, que expone funcionalidad de navegador. | Revise el aislamiento del perfil y las herramientas disponibles. El aviso puede permanecer con `--isolated`. Quite `--no-sandbox` para eliminar el hallazgo de capacidades inseguras. |
 | `RUNTIME_INSTALL` | WARN cuando `mcp-server-fetch` no incluye `--no-readability-js`. El procesamiento HTML puede instalar dependencias al primer uso. | Añada la opción si es compatible con el uso previsto. La regla no comprueba si la instalación ocurrió. |
 
 Las listas locales de paquetes y avisos representan una selección revisada. La ausencia de un hallazgo no garantiza que un paquete siga mantenido o libre de vulnerabilidades.

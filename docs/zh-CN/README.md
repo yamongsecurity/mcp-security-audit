@@ -1,8 +1,8 @@
 # MCP Security Audit 使用指南
 
-**在启动 MCP 服务器前，了解 AI 开发工具会运行什么程序、授予哪些权限，以及哪些设置值得检查。**
-
 [English](../../README.md) · [한국어](../ko/README.md) · [日本語](../ja/README.md) · **简体中文** · [Español](../es/README.md)
+
+**在启动 MCP 服务器前，了解 AI 开发工具会运行什么程序、授予哪些权限，以及哪些设置值得检查。**
 
 MCP Security Audit 是一款面向开发者和安全团队的开源静态扫描器。它检查本机 MCP 配置中的认证信息、文件权限、启动命令、远程连接、软件包版本和声明权限的变化。
 
@@ -27,23 +27,23 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-没有指定目标时，扫描器会发现 11 种客户端的已知本机配置位置：Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI 和 Codex。发现规则基于已知路径和配置格式。结果不代表客户端一定加载了该文件，也不代表配置一定生效。
+没有指定目标时，扫描器会发现 11 种客户端的已知本机配置位置，涵盖 Claude Desktop、Claude Code、Cursor、VS Code、Windsurf、Cline、Roo Code、Zed、Continue、Gemini CLI 和 Codex。发现规则基于已知路径和配置格式。结果不代表客户端一定加载了该文件，也不代表配置一定生效。
 
-可以明确指定一个或多个配置文件：
+使用 `--path` 指定配置文件。可重复使用此选项来检查多个文件。
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json
 ```
 
-也可以扫描项目工作区：
+使用 `--workspace` 扫描项目工作区。
 
 ```sh
 node scanner/check-mcp-posture.mjs --workspace .
 ```
 
-`--path` 和 `--workspace` 会替代自动发现。工作区扫描有目录深度和访问数量限制，并跳过常见依赖目录和链接目录。遇到范围限制时，请查看 coverage，并用 `--path` 检查特定文件。支持 JSON、JSONC 和 Codex TOML。扫描器不会合并不同配置层级，也不会展开环境变量或解析客户端运行时行为。
+`--path` 和 `--workspace` 会替代自动发现。工作区扫描最多深入 5 层，每个根目录最多访问 2,000 个目录，并跳过常见依赖目录和链接目录。遇到范围限制时，请查看 coverage，并用 `--path` 检查特定文件。支持 JSON、JSONC 和 Codex TOML。扫描器不会合并不同配置层级，也不会展开环境变量或解析客户端运行时行为。
 
-需要查看没有触发发现项的服务器时，加上 `--inventory`：
+加上 `--inventory` 可以列出所有已检查的服务器，包括没有触发告警的服务器。
 
 ```sh
 node scanner/check-mcp-posture.mjs --path tests/fixtures/codex.toml --inventory --json
@@ -71,16 +71,9 @@ CI 中应同时检查退出码和 `coverage.status`。空输入、无服务器�
 
 ## 配置变化审查
 
-可为一个明确的文件或工作区创建本地基线：
+为一个可信的文件或工作区使用 `--emit-baseline`，按照[安全保存步骤](../policy.md#create-and-compare-a-baseline)创建私有基线。即使发现 HIGH，扫描器仍会输出基线并返回 `1`。请先检查退出码和发现项，确认可以接受后再使用。
 
-```sh
-umask 077
-node scanner/check-mcp-posture.mjs --path .mcp.json --emit-baseline > .mcp-baseline.json
-```
-
-创建基线时，发现 HIGH 仍会输出基线并返回 `1`。先查看标准错误和当前扫描结果，确认问题后再把基线作为可信输入。
-
-再将后续配置与基线比较：
+保存基线后，可用以下命令比较配置变化。
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.json --inventory
@@ -88,19 +81,19 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 
 扫描器会报告新增服务器、权限扩大和无法可靠匹配的服务器。比较只覆盖部分声明权限，不代表有效权限或运行时行为。基线含随机盐和若干哈希，知道文件的人仍可能对常见配置猜值。应限制访问，不要将真实基线和报告上传到公开位置。
 
-`NEW_SERVER`、`PERMISSION_EXPANSION` 和 `AMBIGUOUS_SERVER` 默认级别为 WARN。可使用策略配置提高严重级别，并为一项确切变化设置到期例外。例外不应屏蔽服务器本身的安全发现。CI 必须从可信来源读取基线和策略，避免未信任 PR 替换它们。
+`NEW_SERVER`、`PERMISSION_EXPANSION` 和 `AMBIGUOUS_SERVER` 默认级别为 WARN。使用 `--policy .mcp-policy.json` 可以将严重级别提高至 HIGH。只有新增服务器或权限扩大可以针对单项变化设置限时例外。例外不会屏蔽原有的配置告警。CI 必须从可信来源读取基线和策略，避免未信任 PR 替换它们。
 
 [基线与策略说明](../policy.md)
 
 ## 软件包风险检查
 
-通过离线内置的精选公告检查可识别版本：
+使用 `--supply-chain` 将可识别版本与内置的精选安全公告进行比对。
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain
 ```
 
-如果项目使用 npm，也可显式提供对应 lockfile：
+对于 npm 项目，也可以指定对应的 `package-lock.json` 文件（v2 或 v3）。
 
 ```sh
 node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile package-lock.json --json
@@ -121,7 +114,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --sarif
 
 若选择 `--repository-root`，SARIF 会包含仓库相对路径和行号。启用 GitHub Action 注释或 Code Scanning 上传时，GitHub 会看到这些位置。Code Scanning 上传需要工作流授予 `security-events: write`。对不可信 PR 使用只读权限，并确保基线和策略受信任。
 
-Action 可在 PR 中展示行级提示，也可将 SARIF 上传到仓库的 Security → Code scanning。上传和注释默认关闭。Action 要求扫描无 HIGH、输入无错误且 coverage 完整。
+使用 `annotations: 'true'` 最多显示 10 条行级提示，使用 `upload-sarif: 'true'` 将 SARIF 上传到仓库的 Security → Code scanning。上传和注释默认关闭。Action 要求扫描无 HIGH、输入无错误且覆盖状态为 `COMPLETE`。启用供应链检查时，内置公告快照也必须在有效期内。
 
 [报告格式与 GitHub Actions](../reporting.md)
 
@@ -140,4 +133,4 @@ Action 可在 PR 中展示行级提示，也可将 SARIF 上传到仓库的 Secu
 - [安全策略与漏洞私下报告](../../SECURITY.md)
 - [贡献指南](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md)
 
-规则 ID、命令行选项、CLI 提示和报告字段名保留英文，便于与扫描器输出、issue 和 CI 日志对应。当前仓库已提供此简体中文指南；README 中的语言导航会列出已经发布的语言版本。
+[客户端路径和排查方法](../scanning.md)等技术参考文档为英文。CLI 提示、规则 ID 和报告字段名保留英文，便于对照 CI 日志。

@@ -1,5 +1,7 @@
 # Offline MCP supply chain checks
 
+[Documentation](README.md) · [Quickstart](../README.md#quickstart) · [Included advisories](#included-advisories) · [Freshness](#freshness-and-updates)
+
 Use `--supply-chain` to compare MCP package declarations with a snapshot bundled in the standalone scanner. No registry, package manager, server or update service runs during the scan.
 
 ```sh

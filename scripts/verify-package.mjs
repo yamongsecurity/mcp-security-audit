@@ -15,8 +15,10 @@ const script = 'scanner/' + bin + '.mjs'
 const single = path.basename(script)
 const archive = name.replace(/^@/, '').replace('/', '-') + '-' + version + '.tgz'
 const contents = [
-  'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md',
-  'docs/policy.md', 'package.json', 'schemas/report-v1.json', 'schemas/baseline-v1.json', 'schemas/policy-v1.json', script,
+  'CHANGELOG.md', 'LICENSE', 'README.md', 'SECURITY.md', 'package.json', script,
+  'docs/README.md', 'docs/scanning.md', 'docs/reporting.md', 'docs/rules.md', 'docs/supply-chain.md', 'docs/policy.md',
+  ...['ko', 'ja', 'zh-CN', 'es'].flatMap(lang => ['docs/' + lang + '/README.md', 'docs/' + lang + '/rules.md']),
+  'schemas/report-v1.json', 'schemas/baseline-v1.json', 'schemas/policy-v1.json',
 ]
 const [mode, directory, expectedDigest, ...extra] = process.argv.slice(2)
 const consumer = mode === '--candidate'
