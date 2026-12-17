@@ -227,7 +227,23 @@ Maintainers can run the CI workflow manually on a disposable branch with `verify
 
 ## Package verification
 
-The scanner runs as a single file with Node.js 18 or newer. The npm package is private in `package.json`. CI produces short-lived test builds for a specific Git commit. There is no published npm release or signed distribution. Use the commit and digest to identify a build. The package version alone can refer to multiple builds.
+The scanner runs as a single file with Node.js 18 or newer. Release candidates are distributed on [GitHub Releases](https://github.com/yamongsecurity/mcp-security-audit/releases). The package stays private in `package.json` and is not published to npm. For short-lived CI builds, use the commit and digest to identify the build.
+
+### Verify a GitHub release
+
+The first candidate is `v1.0.0-rc.1`. Try it on a test project and [report issues with a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). For the standalone CLI, download `check-mcp-posture.mjs` and `LICENSE` from the release assets into a new directory. Keep the license with any copies.
+
+Before running the file, use a recent GitHub CLI with [release verification](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity). Run each step only if the previous one succeeds. GitHub verification requires a connection. The scanner itself works offline.
+
+```sh
+gh release verify v1.0.0-rc.1 --repo yamongsecurity/mcp-security-audit
+gh release verify-asset v1.0.0-rc.1 check-mcp-posture.mjs --repo yamongsecurity/mcp-security-audit
+node check-mcp-posture.mjs --help
+```
+
+GitHub's release attestation binds the tag, commit and uploaded assets. Use `verify-asset` for each download you plan to use. To transfer the full set offline, verify `SHA256SUMS` before transferring it through a trusted channel. Run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS in the directory with all listed files. The automatically generated source archives are separate from the uploaded files.
+
+The `.tgz` contains the npm command, schemas, guides and license. `sbom.cdx.json` lists the scanner and bundled components. `candidate.json` records the CI build identity and the digests of the tarball and script. To repeat the [package check](#check-a-build), use the source revision from that manifest. Put only the tarball, script and manifest in the candidate directory. Use the validated SHA-256 for `candidate.json` from `SHA256SUMS`.
 
 ### Compatibility
 

@@ -22,7 +22,9 @@ MCP Security Audit reads Model Context Protocol (MCP) settings before you start 
 
 Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required.
 
-Clone the repository or use an existing checkout. The first scan reads only a [synthetic example](https://github.com/yamongsecurity/mcp-security-audit/blob/main/tests/fixtures/risky.json).
+**[Try v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** on a test project. Download `check-mcp-posture.mjs` and `LICENSE`, [verify the download](docs/reporting.md#verify-a-github-release) and run `node check-mcp-posture.mjs --help`. This is a pre-release. The npm registry is not used.
+
+For the examples below, clone the repository or use an existing checkout. The first scan reads only a [synthetic example](https://github.com/yamongsecurity/mcp-security-audit/blob/main/tests/fixtures/risky.json).
 
 ```sh
 git clone https://github.com/yamongsecurity/mcp-security-audit.git

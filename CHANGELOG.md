@@ -1,13 +1,19 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-rc.1 · 2026-12-17
+
+First public release candidate for the offline scanner and GitHub Action. This preview is for evaluating configuration coverage, findings and CI integration before 1.0.0. The [GitHub release](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1) includes the standalone script and an offline package. No npm registry publication is planned for this candidate.
+
+### Documentation and verification
 
 - Add Korean, Japanese, Simplified Chinese and Spanish [user guides and rule references](docs/README.md) to the source tree and offline package. The CLI and machine-readable formats remain unchanged.
 
 - Verify one standalone scanner and npm tarball across Linux, macOS and Windows. [Check candidate digests and compatibility](docs/reporting.md#package-verification) before using a CI build. Test saved v1 baselines and policy exceptions against a previous scanner revision.
 - Add a [contribution guide](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md) and separate public feedback from [private security reports](SECURITY.md).
 
-- Publish a [reproducible scanner benchmark](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) with separate regression and evaluation sets, masking and coverage checks, and optional CLI resource measurements. CI checks the recorded decisions. Scanner behavior and the standalone package are unchanged.
+- Publish a [reproducible scanner benchmark](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) with separate regression and evaluation sets, masking and coverage checks, and optional CLI resource measurements. CI checks the recorded decisions.
+
+### Comparison and CI
 
 - Add optional redacted baseline comparison for newly declared servers and permission expansions, with policy severities and expiring change-specific exceptions. See the [baseline guide](docs/policy.md) and [report contract](docs/reporting.md#baseline-comparison).
 
@@ -19,6 +25,8 @@
 - Add `--sarif` for redacted SARIF 2.1.0 reports. Keep findings, coverage gaps and execution failures separate.
 - Provide a [GitHub Action](docs/reporting.md#github-actions) that requires complete coverage and no HIGH findings, with a job summary and a local SARIF file.
 - Verify the offline npm installation against the standalone scanner and check the packaged JSON contract in CI.
+
+### Detection and discovery
 
 - Distinguish references from possible literals in credential reports. Secret flags can still expose expanded values in argv and retain HIGH severity. Recognize joined header arguments, count each token argument once and avoid duplicate database findings for HTTP URLs.
 - Match complete credential query names and suffixes. Ignore unrelated parameters such as `author` and `design`. Account for drive letters and variable references in directory lists.
@@ -44,6 +52,9 @@
 - Recognize Node package entry points, Python modules, `uv run`, and inline shell launch forms.
 - Inspect `--option=value` filesystem scopes and distinguish script paths from data paths.
 - Classify Playwright browser scope as a review warning that remains visible after configuration changes.
+
+### Research and testing
+
 - Compare both the 12-run offline fixture and 77-run live replay by run identity, route, and outcome.
 - Add CI coverage for supported Node.js versions on Linux, macOS, and Windows.
 - Retrieve the audited Debian tracing tools from content-addressed snapshot records with mirror fallback.

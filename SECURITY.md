@@ -6,7 +6,7 @@ Please [report a vulnerability privately on GitHub](https://github.com/yamongsec
 
 Include the affected commit or version, Node.js version, operating system, impact, and steps to reproduce when safe. Use a minimal synthetic configuration. Do not attach live tokens, customer data, private paths or unredacted logs. GitHub private vulnerability reporting sends the report to repository maintainers.
 
-The project has no tagged product releases at this time. Security reports may identify a commit from the public repository. No response time or older-version support policy is published. Maintainers review reports as availability permits.
+For a [release candidate](https://github.com/yamongsecurity/mcp-security-audit/releases), include the exact tag and filename. For a source checkout or CI build, include the full commit SHA. [Verify release files](docs/reporting.md#verify-a-github-release) before use. Maintainers review reports as availability permits. No response time or older-version support policy is published.
 
 ## Scope
 

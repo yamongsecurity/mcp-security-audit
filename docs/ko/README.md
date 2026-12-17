@@ -14,6 +14,8 @@ MCP Security Audit은 내 컴퓨터와 프로젝트에 있는 MCP(Model Context 
 
 ## 빠른 시작
 
+**[사전 릴리스 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**을 시험하려면 `check-mcp-posture.mjs`와 `LICENSE`를 받고 [파일을 검증](../reporting.md#verify-a-github-release)한 뒤 `node check-mcp-posture.mjs --help`를 실행하세요. 아래 예제 파일은 소스 저장소에 있습니다.
+
 Linux, macOS, Windows에서 Node.js 18 이상으로 실행할 수 있습니다. 별도 패키지 설치, 계정 또는 API 키가 필요하지 않습니다.
 
 저장소를 내려받은 뒤 루트 디렉터리에서 예제 파일을 검사합니다. 이미 저장소가 있다면 마지막 명령만 실행하세요. `--path`를 지정했으므로 개인 설정은 읽지 않습니다.
