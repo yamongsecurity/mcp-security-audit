@@ -53,14 +53,22 @@ node scanner/check-mcp-posture.mjs --inventory
 | 프로젝트 하위의 알려진 설정 | `--workspace .` |
 | 프록시 설정이 없는 일부 실행 도구도 검토 | `--require-proxy` |
 
-현재 소스의 [클라이언트 111개 목록](../clients.md)에서 **60개는 자동 탐색**하고, **51개는 파일을 직접 지정**해 검사합니다. 이 기능은 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다.
+현재 소스는 [MCP 설정 프로필 111개](../clients.md)를 지원합니다. `--list-clients`에서 탐색 방식을 확인할 수 있습니다. 이 기능은 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다.
+
+| 탐색 방식 | 프로필 수 | 검사 대상 |
+| --- | ---: | --- |
+| `auto` | 87 | 제품별로 알려진 사용자 설정 또는 프로젝트·배포 파일 |
+| `shared` | 6 | 여러 도구가 함께 쓰는 `.mcp.json`, `mcp.json`, `mcp_servers.json`. 같은 파일은 한 번만 검사합니다. |
+| `export` | 18 | 사용자가 미리 저장한 설정 파일이나 등록용 JSON. 앱 설정을 바꿀 때마다 사본을 갱신해야 합니다. |
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
 
-목록에서 `auto`는 알려진 경로가 있는 제품, `file`은 설정 파일이나 가져오기용 데이터를 직접 준비해야 하는 제품입니다. `--client`는 `--path` 한 개와 함께 사용합니다. 앱이 실제로 불러온 설정이나 실행 중인 서버는 확인하지 않습니다. 내보낸 파일에 인증 정보가 남을 수 있으니 공개 저장소에 올리지 마세요.
+예를 들어 Chatbox의 서버 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/chatbox.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
+
+다른 위치의 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다. 스캐너는 앱의 데이터베이스, 브라우저 저장소, 클라우드 계정에 접근하지 않습니다. 검사 결과만으로 앱이 실제로 불러온 설정이나 실행 중인 서버를 알 수 없습니다.
 
 `--path`나 `--workspace`를 지정하면 기본 자동 탐색을 생략합니다. `--workspace`는 각 루트에서 최대 5단계, 2,000개 디렉터리까지 [목록](../clients.md#automatic-discovery)의 프로젝트 설정을 찾습니다. 링크와 일반적인 의존성·빌드 디렉터리는 건너뜁니다.
 

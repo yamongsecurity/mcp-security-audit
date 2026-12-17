@@ -31,7 +31,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 自分の設定を調べる
 
-現行のソースには [111 件のクライアント設定プロファイル](../clients.md)があります。60 件は既知の場所から自動検出し、51 件は設定ファイルやインポート用データを指定して検査します。この機能は v1.0.0-rc.1 の後に追加されました。
+現行のソースには [111 件のクライアント設定プロファイル](../clients.md)があります。製品ごとの既知のパスを探す `auto` が 87 件、共通のプロジェクトファイルを一度だけ調べる `shared` が 6 件、事前に保存したファイルを探す `export` が 18 件です。この機能は v1.0.0-rc.1 の後に追加されました。
+
+[エクスポートした設定](../clients.md#prepared-exports)を `~/.mcp-security-audit/clients/<id>.json` に保存すると、次回から自動で検出されます。プロジェクト用の保存先は `./.mcp-security-audit/clients/` です。アプリの設定を変更したら、保存したファイルも更新してください。
 
 `--list-clients` で ID と検出方法を確認できます。`--client opencode --path ./opencode.jsonc --inventory` のように、プロファイルを指定するときはファイルを 1 つだけ選びます。エクスポートに認証情報が含まれる場合があるため、公開しないでください。YAML は 512 KiB 以下の単一文書に限定し、アンカー、エイリアス、タグには対応していません。
 

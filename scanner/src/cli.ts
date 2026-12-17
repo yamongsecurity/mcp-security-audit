@@ -11,7 +11,7 @@ import {
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
-import { clients, type Client } from './clients'
+import { clients, discoveryMode, type Client } from './clients'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
 import { advisorySnapshot, lockPackages, type SupplyInputs } from './supply-chain'
@@ -28,7 +28,8 @@ const help = [
   '',
   'Read local MCP settings without starting servers or sending network requests.',
   'With no paths, check user, managed and current project settings.',
-  '  --list-clients    Show client IDs and discovery modes, then exit.',
+  'Prepared exports in ~/.mcp-security-audit/clients/ or ./.mcp-security-audit/clients/ use ID.json.',
+  '  --list-clients    Show client IDs and modes (auto, shared project file, export).',
   '  --client ID       Use the selected configuration layout for one --path file.',
   '  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.',
   '  --workspace DIR   Search for project configs up to five levels deep.',
@@ -54,7 +55,7 @@ function usageError(json: boolean) {
 
 function main(argv: string[]) {
   if (argv.length === 1 && argv[0] === '--list-clients') {
-    for (const c of clients) console.log([c.id, c.name, c.paths?.length === 0 ? 'file' : 'auto'].join('\t'))
+    for (const c of clients) console.log([c.id, c.name, discoveryMode(c)].join('\t'))
     return
   }
   let client: Client | undefined
@@ -189,7 +190,7 @@ function main(argv: string[]) {
       }
     }
   } else {
-    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env))
+    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, error => scan.errors.push(error)))
   }
 
   const seen = new Set<string>()

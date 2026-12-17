@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Expand to [111 client profiles](docs/clients.md) with 60 automatic and 51 explicit file inputs. Use `--list-clients`, `--client ID --path FILE` or the GitHub Action's optional `client` input. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 87 profiles with product-specific paths (`auto`), 6 that use common project files (`shared`) and 18 that need a prepared input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Discover [saved inputs](docs/clients.md#prepared-exports) by profile ID under `.mcp-security-audit/clients/` in the home or project directory. Workspace scans only check project locations. A new `DISCOVERY_LIMIT` error reports oversized directory listings.
 - Read additional JSON layouts, TOML tables and arrays, and bounded YAML. Preserve physical source locations for normalized fields in repository SARIF.
 - Workspace scans now look for more project settings. Check the inventory before adopting a new baseline. Use the same client selection for both scans.
 

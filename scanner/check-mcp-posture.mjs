@@ -15,6 +15,10 @@ import path5 from "node:path";
 function client(id, name, layout, paths, shared = false) {
   return { id, name, layout, paths, shared };
 }
+function discoveryMode(profile) {
+  if (typeof profile.paths === "string") return "shared";
+  return profile.paths?.length === 0 ? "export" : "auto";
+}
 var clients = [
   // These clients have platform-specific paths and legacy source labels in inputs.ts.
   client("claude-desktop", "Claude Desktop", "mcpServers"),
@@ -78,56 +82,56 @@ var clients = [
   client("visual-studio", "Visual Studio", "servers", ["./.vs/mcp.json"]),
   client("warp", "Warp", "mcpServers", ["~/.warp/.mcp.json", "./.warp/.mcp.json"]),
   client("zeroclaw", "ZeroClaw", "mcp.servers[]", ["~/.zeroclaw/config.toml"], true),
-  // Explicit inputs only. See docs/clients.md for formats and sources.
-  client("5ire", "5ire", "mcpServers", []),
-  client("agent-zero", "Agent Zero", "mcpServers", []),
-  client("airi", "AIRI", "mcpServers", []),
-  client("android-studio", "Android Studio", "mcpServers", []),
-  client("anythingllm", "AnythingLLM", "mcpServers", []),
-  client("archon", "Archon", "mcpServers", []),
-  client("astrbot", "AstrBot", "mcpServers", []),
-  client("better-chatbot", "Better Chatbot", "map", []),
+  // See docs/clients.md for file locations and the limits of each profile.
+  client("5ire", "5ire", "mcpServers", ["$app/5ire/mcp.json"]),
+  client("agent-zero", "Agent Zero", "mcpServers", ["./.a0proj/mcp_servers.json"]),
+  client("airi", "AIRI", "mcpServers", ["$app/AIRI/mcp.json"]),
+  client("android-studio", "Android Studio", "mcpServers", [{ root: "$app/Google", directory: "studio" }]),
+  client("anythingllm", "AnythingLLM", "mcpServers", ["$app/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json", "./storage/plugins/anythingllm_mcp_servers.json"]),
+  client("archon", "Archon", "wrapped-map", [{ root: "./.archon/mcp", directory: "archon" }]),
+  client("astrbot", "AstrBot", "mcpServers", ["~/.astrbot/data/mcp_server.json", "./data/mcp_server.json"]),
+  client("better-chatbot", "Better Chatbot", "map", ["./.mcp-config.json"]),
   client("browser-use", "Browser Use WebUI", "mcpServers", []),
   client("chatbox", "Chatbox", "single", []),
   client("chatwise", "ChatWise", "mcpServers", []),
   client("cherry-studio", "Cherry Studio", "mcpServers", []),
   client("cloudera", "Cloudera AI Agent Studio", "mcpServers", []),
-  client("copilot-ide", "GitHub Copilot for JetBrains", "servers", []),
+  client("copilot-ide", "GitHub Copilot for JetBrains", "servers", ["$local/github-copilot/intellij/mcp.json"]),
   client("deepchat", "DeepChat", "mcpServers", []),
-  client("deerflow", "DeerFlow", "mcpServers", []),
-  client("dive", "Dive", "mcpServers", []),
-  client("eigent", "Eigent", "mcpServers", []),
-  client("fastmcp", "FastMCP CLI", "mcpServers", []),
+  client("deerflow", "DeerFlow", "mcpServers", ["./extensions_config.json"], true),
+  client("dive", "Dive", "mcpServers", ["~/.dive/config/mcp_config.json"]),
+  client("eigent", "Eigent", "mcpServers", ["~/.eigent/mcp.json"]),
+  client("fastmcp", "FastMCP CLI", "mcpServers", "mcp.json"),
   client("flowise", "Flowise", "single", []),
-  client("hive", "Aden Hive", "servers[]", []),
+  client("hive", "Aden Hive", "servers[]", "mcp_servers.json"),
   client("huggingchat-ui", "Hugging Face Chat UI", "list", []),
-  client("jan", "Jan", "mcpServers", []),
-  client("jetbrains-ai", "JetBrains AI Assistant", "mcpServers", []),
+  client("jan", "Jan", "mcpServers", ["$data/Jan/data/mcp_config.json"]),
+  client("jetbrains-ai", "JetBrains AI Assistant", "mcpServers", ["./.ai/mcp/mcp.json"]),
   client("langflow", "Langflow", "mcpServers", []),
-  client("litellm", "LiteLLM", "mcp_servers", []),
+  client("litellm", "LiteLLM", "mcp_servers", ["./litellm_config.yaml"], true),
   client("llama-cpp", "llama.cpp Web UI", "list", []),
   client("lobe", "LobeHub", "mcpServers", []),
   client("maxkb", "MaxKB", "map", []),
-  client("mcpc", "Apify mcpc", "mcpServers", []),
-  client("mcphub", "MCPHub", "mcpServers", []),
+  client("mcpc", "Apify mcpc", "mcpServers", "mcp.json"),
+  client("mcphub", "MCPHub", "mcpServers", ["./data/mcp_settings.json"]),
   client("mcpo", "mcpo", "mcpServers", []),
-  client("mini-agent", "MiniMax Mini-Agent", "mcpServers", []),
+  client("mini-agent", "MiniMax Mini-Agent", "mcpServers", ["~/.mini-agent/config/mcp.json", "./mini_agent/config/mcp.json"]),
   client("msty", "Msty Studio", "single", []),
-  client("nextchat", "NextChat", "mcpServers", []),
-  client("nomi", "Nomi", "mcpServers", []),
-  client("note-gen", "NoteGen", "mcpServers", []),
-  client("ollama-bridge", "Ollama MCP Bridge", "mcpServers", []),
-  client("open-llm-vtuber", "Open-LLM-VTuber", "mcp_servers", []),
-  client("openakita", "OpenAkita", "single", []),
-  client("openclaude", "OpenClaude", "mcpServers", []),
-  client("openexecutive", "Open Executive", "map", []),
-  client("openhands", "OpenHands", "mcpServers", []),
-  client("openmanus", "OpenManus", "mcpServers", []),
-  client("owl", "OWL", "mcpServers", []),
+  client("nextchat", "NextChat", "mcpServers", ["./app/mcp/mcp_config.json"]),
+  client("nomi", "Nomi", "nomi", ["$app/Nomi/extensions/mcp.json"]),
+  client("note-gen", "NoteGen", "note-gen", ["$data/com.codexu.NoteGen/store.json"], true),
+  client("ollama-bridge", "Ollama MCP Bridge", "mcpServers", ["./bridge_config.json"], true),
+  client("open-llm-vtuber", "Open-LLM-VTuber", "mcp_servers", "mcp_servers.json"),
+  client("openakita", "OpenAkita", "single", [{ root: "./data/mcp/servers", directory: "openakita" }]),
+  client("openclaude", "OpenClaude", "mcpServers", ".mcp.json"),
+  client("openexecutive", "Open Executive", "wrapped-map", ["./company/mcp_servers.json"]),
+  client("openhands", "OpenHands", "mcpServers", ["~/.openhands/mcp.json"]),
+  client("openmanus", "OpenManus", "mcpServers", ["./config/mcp.json"]),
+  client("owl", "OWL", "mcpServers", ["./mcp_servers_config.json"]),
   client("qwenpaw", "QwenPaw (CoPaw)", "mcpServers", []),
   client("ragflow", "RAGFlow", "mcpServers", []),
-  client("reasonix", "DeepSeek Reasonix", "mcpServers", []),
-  client("rowboat", "Rowboat", "mcpServers", []),
+  client("reasonix", "DeepSeek Reasonix", "mcpServers", ".mcp.json"),
+  client("rowboat", "Rowboat", "mcpServers", ["~/.rowboat/config/mcp.json"]),
   client("sim", "Sim", "mcpServers", []),
   client("weknora", "WeKnora", "mcpServers", [])
 ];
@@ -7222,8 +7226,24 @@ var isMap2 = (value) => typeof value === "object" && value !== null && !Array.is
 
 // scanner/src/profiles.ts
 function selectServers(doc, layout, visit3) {
-  if (layout === "list") return visit3(doc, "servers", true);
+  if (layout === "list" || layout === "nomi" && Array.isArray(doc)) return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "note-gen" || layout === "nomi") {
+    if (layout === "note-gen" && Object.hasOwn(doc, "mcp.servers"))
+      visit3(doc["mcp.servers"], '["mcp.servers"]', true);
+    if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
+    return;
+  }
+  if (layout === "wrapped-map") {
+    if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
+    return visit3(doc, "servers");
+  }
+  if (layout === "project-servers") {
+    if (Object.hasOwn(doc, "servers")) visit3(doc.servers, "servers", true);
+    if (Object.hasOwn(doc, "mcp_servers")) visit3(doc.mcp_servers, "mcp_servers");
+    if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
+    return;
+  }
   if (layout === "map") return visit3(doc, "servers");
   if (layout === "single") return visit3([doc], "server", true);
   if (layout === "either") {
@@ -7512,27 +7532,41 @@ var skippedWalkDirs = /* @__PURE__ */ new Set([
   "venv",
   "__pycache__"
 ]);
-var templates = clients.flatMap((profile) => (profile.paths ?? []).map((pattern) => {
-  const [base, ...parts] = pattern.split("/");
-  const scope = base === "." ? "project" : "user";
-  const sameScope = profile.paths?.filter((p) => p.startsWith("./") === (scope === "project")) ?? [];
-  const suffix = sameScope.length > 1 ? " #" + (sameScope.indexOf(pattern) + 1) : "";
-  return {
-    base,
-    parts,
-    input: {
+var templates = clients.flatMap((profile) => {
+  if (!Array.isArray(profile.paths)) return [];
+  const patterns = profile.paths.map((p) => typeof p === "string" ? { root: p, directory: void 0 } : p);
+  return patterns.map((pattern) => {
+    const [base, ...parts] = pattern.root.split("/");
+    const scope = base === "." ? "project" : "user";
+    const sameScope = patterns.filter((p) => p.root.startsWith("./") === (scope === "project"));
+    const suffix = sameScope.length > 1 ? " #" + (sameScope.indexOf(pattern) + 1) : "";
+    const input = {
       source: profile.name + " " + scope + suffix,
       origin: { client: profile.name, scope },
       layout: profile.layout,
-      shared: profile.shared
-    }
-  };
-}));
+      shared: profile.shared,
+      directory: pattern.directory
+    };
+    return { base, parts, input };
+  });
+});
 var projects = templates.filter((t) => t.base === ".");
+var exportProfiles = new Map(clients.map((client2) => [client2.id, client2]));
+function exportsDirectory(root, scope, join) {
+  return {
+    source: "Client exports " + scope,
+    file: join(root, ".mcp-security-audit", "clients"),
+    origin: { client: null, scope },
+    directory: "exports"
+  };
+}
 function projectInputs(root, join) {
   const project = (source, client2, file, shared = false) => ({ source, file, origin: { client: client2, scope: "project" }, shared });
+  const convention = (name, source, client2, layout) => ({ ...project(source, client2, join(root, name)), layout });
   return {
-    root: project("Claude Code project", "Claude Code / VS Code", join(root, ".mcp.json")),
+    root: convention(".mcp.json", "Claude Code project", "Claude Code / VS Code"),
+    mcp: convention("mcp.json", "Shared project mcp.json", "Shared MCP project", "either"),
+    servers: convention("mcp_servers.json", "Shared project mcp_servers.json", "Shared MCP project", "project-servers"),
     cursor: project("Cursor project", "Cursor", join(root, ".cursor", "mcp.json")),
     vscode: project("VS Code project", "VS Code", join(root, ".vscode", "mcp.json")),
     gemini: project("Gemini CLI project", "Gemini CLI", join(root, ".gemini", "settings.json"), true),
@@ -7544,16 +7578,24 @@ function explicitInput(source, file) {
   const client2 = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
   return { source, file, origin: { client: client2, scope: "unknown" } };
 }
-function automaticInputs(platform, home, cwd, env) {
+function candidates(platform, home, cwd, env) {
   const win = platform === "win32";
   const paths = win ? path2.win32 : path2.posix;
   const join = (base, ...parts) => /^[\\/]{2}/.test(base) ? base : paths.join(base, ...parts);
   const app = win ? env.APPDATA || join(home, "AppData", "Roaming") : platform === "darwin" ? join(home, "Library", "Application Support") : env.XDG_CONFIG_HOME || join(home, ".config");
   const xdg = win ? app : env.XDG_CONFIG_HOME || join(home, ".config");
+  const bases = {
+    ".": cwd,
+    "~": home,
+    $config: xdg,
+    $app: app,
+    $local: win ? env.LOCALAPPDATA || join(home, "AppData", "Local") : xdg,
+    $data: win || platform === "darwin" ? app : env.XDG_DATA_HOME || join(home, ".local", "share")
+  };
   const managed = win ? join(env.ProgramFiles || env.PROGRAMFILES || "C:\\Program Files", "ClaudeCode") : platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
   const user = (source, file, client2 = source, shared = false) => ({ source, file, origin: { client: client2, scope: "user" }, shared });
   const extension = (id, name) => join(app, "Code", "User", "globalStorage", id, "settings", name);
-  const { root, cursor, vscode, codex, gemini, settings } = projectInputs(cwd, join);
+  const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join);
   return [
     user("Claude Desktop", join(app, "Claude", "claude_desktop_config.json")),
     user("Cursor user", join(home, ".cursor", "mcp.json"), "Cursor"),
@@ -7577,14 +7619,18 @@ function automaticInputs(platform, home, cwd, env) {
     user("VS Code Copilot", join(env.COPILOT_HOME || join(home, ".copilot"), "mcp-config.json"), "GitHub Copilot CLI"),
     user("Cline CLI", env.CLINE_MCP_SETTINGS_PATH || join(home, ".cline", "data", "settings", "cline_mcp_settings.json"), "Cline"),
     { ...user("Continue YAML", join(home, ".continue", "config.yaml"), "Continue", true), layout: "mcpServers[]" },
+    mcp,
+    servers,
+    exportsDirectory(home, "user", join),
+    exportsDirectory(cwd, "project", join),
     ...templates.map(({ input, base, parts }) => {
-      const file = win && base === "~" && parts[0] === ".gitlab" ? join(app, "GitLab", ...parts.slice(1)) : join(base === "." ? cwd : base === "$config" ? xdg : home, ...parts);
+      const file = win && base === "~" && parts[0] === ".gitlab" ? join(app, "GitLab", ...parts.slice(1)) : join(bases[base], ...parts);
       return { ...input, file };
     })
   ];
 }
 function locations(platform, home, cwd, env = {}) {
-  return automaticInputs(platform, home, cwd, env).map(({ source, file }) => [source, file]);
+  return candidates(platform, home, cwd, env).filter((input) => !input.directory).map(({ source, file }) => [source, file]);
 }
 function parseConfig(text) {
   return parseJsonConfig(text);
@@ -7605,7 +7651,8 @@ var inputMessages = {
   UNSAFE_PATH: "UNC and device paths are not supported. Use a local directory.",
   SYMLINK: "Symlink or junction rejected. Inspect the real local file with --path.",
   NOT_FILE: "Expected a regular configuration file.",
-  NOT_DIRECTORY: "Expected a workspace directory.",
+  NOT_DIRECTORY: "Expected a configuration or workspace directory.",
+  DISCOVERY_LIMIT: "Too many directory entries for bounded discovery. Select individual files with --path.",
   TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
   CHANGED: "File size changed during the scan. Retry after saving.",
   INVALID_BASELINE: "Invalid baseline version, scope or server evidence. Export a new baseline for this input.",
@@ -7666,6 +7713,58 @@ function assertSafeChain(full, expectDir = false) {
   const st = fs.lstatSync(full);
   if (st.isSymbolicLink()) inputError("SYMLINK");
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? "NOT_DIRECTORY" : "NOT_FILE");
+}
+function expandDirectory(input, lines) {
+  const dir = resolveLocalPath(input.file);
+  lines?.relative(dir);
+  assertSafeChain(dir, true);
+  const entries = [];
+  const handle = fs.opendirSync(dir);
+  try {
+    for (let entry = handle.readSync(); entry; entry = handle.readSync()) {
+      if (entries.length >= 512) inputError("DISCOVERY_LIMIT");
+      entries.push(entry.name);
+    }
+  } finally {
+    handle.closeSync();
+  }
+  const found = [];
+  const { source, origin, layout } = input;
+  for (const name of entries.sort()) {
+    if (input.directory === "exports") {
+      const id = /^([a-z0-9-]+)\.(jsonc?|ya?ml|toml)$/.exec(name);
+      const profile = id && exportProfiles.get(id[1]);
+      if (!profile) continue;
+      found.push({
+        source: profile.name + " " + origin.scope + " export (" + id[2] + ")",
+        origin: { client: profile.name, scope: origin.scope },
+        layout: profile.layout,
+        file: path2.join(dir, name)
+      });
+      continue;
+    }
+    let file;
+    if (input.directory === "studio" && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
+      file = path2.join(dir, name, "mcp.json");
+    else if (input.directory === "archon" && /^[^.].*\.json$/.test(name))
+      file = path2.join(dir, name);
+    else if (input.directory === "openakita" && /^[^.][^\\/:]*$/.test(name))
+      file = path2.join(dir, name, "SERVER_METADATA.json");
+    else continue;
+    found.push({ source: source + " #" + (found.length + 1), file, origin, layout });
+  }
+  return found;
+}
+function automaticInputs(platform, home, cwd, env, onError) {
+  return candidates(platform, home, cwd, env).flatMap((input) => {
+    if (!input.directory) return [input];
+    try {
+      return expandDirectory(input);
+    } catch (error) {
+      if (!["ENOENT", "ENOTDIR"].includes(errorCode(error))) onError(reportError(input.source, error));
+      return [];
+    }
+  });
 }
 function repositoryLines(root) {
   const full = resolveLocalPath(root);
@@ -7747,21 +7846,28 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
     }
     const names2 = new Set(entries.map((e) => e.name.toLowerCase()));
     const inputs = Object.values(projectInputs(dir, path2.join));
+    if (names2.has(".mcp-security-audit")) inputs.push(exportsDirectory(dir, "project", path2.join));
     for (const { input, parts } of projects) {
-      if (names2.has(parts[0])) inputs.push({ ...input, file: path2.join(dir, ...parts) });
+      if (names2.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path2.join(dir, ...parts) });
     }
-    for (const input of inputs) {
+    function collect(input) {
       try {
-        assertSafeChain(input.file);
-        found.push(input);
+        if (input.directory) {
+          for (const child of expandDirectory(input, lines)) collect(child);
+        } else {
+          assertSafeChain(input.file);
+          found.push(input);
+        }
       } catch (error) {
         const code = errorCode(error);
         if (code !== "ENOENT" && code !== "ENOTDIR" && (code !== "SYMLINK" || comparing)) onError(error);
       }
     }
+    inputs.forEach(collect);
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+      if (entry.name.toLowerCase() === "clients" && path2.basename(dir).toLowerCase() === ".mcp-security-audit") continue;
       if (skippedWalkDirs.has(entry.name)) continue;
       if (depth === MAX_WALK_DEPTH) {
         limits.add("DEPTH_LIMIT");
@@ -9581,7 +9687,8 @@ var help = [
   "",
   "Read local MCP settings without starting servers or sending network requests.",
   "With no paths, check user, managed and current project settings.",
-  "  --list-clients    Show client IDs and discovery modes, then exit.",
+  "Prepared exports in ~/.mcp-security-audit/clients/ or ./.mcp-security-audit/clients/ use ID.json.",
+  "  --list-clients    Show client IDs and modes (auto, shared project file, export).",
   "  --client ID       Use the selected configuration layout for one --path file.",
   "  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.",
   "  --workspace DIR   Search for project configs up to five levels deep.",
@@ -9605,7 +9712,7 @@ function usageError(json) {
 }
 function main(argv) {
   if (argv.length === 1 && argv[0] === "--list-clients") {
-    for (const c of clients) console.log([c.id, c.name, c.paths?.length === 0 ? "file" : "auto"].join("	"));
+    for (const c of clients) console.log([c.id, c.name, discoveryMode(c)].join("	"));
     return;
   }
   let client2;
@@ -9743,7 +9850,7 @@ function main(argv) {
       }
     }
   } else {
-    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env));
+    paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, (error) => scan.errors.push(error)));
   }
   const seen = /* @__PURE__ */ new Set();
   for (const { source, file, origin, shared, layout } of paths) {

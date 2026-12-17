@@ -29,7 +29,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-当前源码提供 [111 个客户端配置档案](../clients.md)。其中 60 个支持在已知位置自动查找，51 个需要手动指定配置文件或导入数据。此功能在 v1.0.0-rc.1 之后加入。
+当前源码提供 [111 个客户端配置档案](../clients.md)。其中 87 个按产品的已知路径查找（`auto`），6 个使用共享项目文件（`shared`），每个文件只检查一次。其余 18 个自动查找预先保存的配置（`export`）。此功能在 v1.0.0-rc.1 之后加入。
+
+将[导出的配置](../clients.md#prepared-exports)保存到 `~/.mcp-security-audit/clients/<id>.json`，下次扫描即可自动找到。项目专用文件放在 `./.mcp-security-audit/clients/`。应用设置变更后，请更新导出的文件。
 
 运行 `--list-clients` 查看 ID 和查找方式。指定客户端时只能选择一个文件，例如 `--client opencode --path ./opencode.jsonc --inventory`。扫描结果无法证明客户端实际加载了哪些配置。导出文件可能包含凭据，请勿公开。YAML 仅支持不超过 512 KiB 的单个文档，不支持锚点、别名和标签。
 

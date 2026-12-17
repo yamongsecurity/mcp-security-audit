@@ -67,7 +67,9 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 ### Auto-discovered client locations
 
-The current source tree includes [111 MCP client profiles](docs/clients.md). **60 support automatic discovery**, including Claude Code, Cursor, VS Code, Codex, OpenCode, Kiro and Goose. **51 require a file** such as an app's JSON import or a server registration snippet. Use `--client ID --path FILE` to select a profile explicitly.
+Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). The scanner checks **product-specific paths for 87 profiles** and **6 profiles that share project files**. For **18 profiles**, place a [prepared export](docs/clients.md#prepared-exports) in `~/.mcp-security-audit/clients/`, for example `chatbox.json`. Refresh it when settings change. The next scan finds it without `--path`.
+
+Use `--client ID --path FILE` for one-off reviews or files stored elsewhere.
 
 JSON, JSONC, TOML and a restricted subset of YAML are supported. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
 

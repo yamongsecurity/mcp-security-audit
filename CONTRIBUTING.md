@@ -34,7 +34,7 @@ When a change affects a documented command, rule or safety limit, update the aff
 
 - Keep the scanner offline and read-only. It does not run configured commands or contact MCP servers.
 - Implement scanner rules and normalization in strict TypeScript. Rebuild `scanner/check-mcp-posture.mjs` with `npm run build` and commit both source and generated file.
-- For a new client, cite its documented layout in [the catalog](docs/clients.md), add the profile to `scanner/src/clients.ts` and exercise it in the CLI tests. Use explicit file input when the client stores settings privately or has no stable, specific path.
+- For a new client, cite its settings path and layout in [the catalog](docs/clients.md), add the profile to `scanner/src/clients.ts` and exercise it in the CLI tests. Check the actual on-disk format, which can differ from a JSON import. Use a shared convention for a common project file and the export mode for private stores or unverified locations.
 - Add synthetic trigger and near-miss cases to the existing relevant domain tests. Check expected rule IDs, severity, location, redaction and exit status.
 - Update the rule guide, report schemas or other documentation when behavior or output contracts change.
 - Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Use the benchmark reference procedure when measured results change.

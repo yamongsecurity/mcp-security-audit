@@ -6,8 +6,26 @@ type Visit = (list: unknown, label: string, array?: boolean) => void
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
-  if (layout === 'list') return visit(doc, 'servers', true)
+  if (layout === 'list' || (layout === 'nomi' && Array.isArray(doc))) return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'note-gen' || layout === 'nomi') {
+    // The native stores differ from the mcpServers JSON these apps import.
+    if (layout === 'note-gen' && Object.hasOwn(doc, 'mcp.servers'))
+      visit(doc['mcp.servers'], '["mcp.servers"]', true)
+    if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
+    return
+  }
+  if (layout === 'wrapped-map') {
+    if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
+    return visit(doc, 'servers')
+  }
+  if (layout === 'project-servers') {
+    // Multiple clients use mcp_servers.json with different containers.
+    if (Object.hasOwn(doc, 'servers')) visit(doc.servers, 'servers', true)
+    if (Object.hasOwn(doc, 'mcp_servers')) visit(doc.mcp_servers, 'mcp_servers')
+    if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
+    return
+  }
   if (layout === 'map') return visit(doc, 'servers')
   if (layout === 'single') return visit([doc], 'server', true)
   if (layout === 'either') {
