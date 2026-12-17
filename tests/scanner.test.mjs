@@ -1550,12 +1550,12 @@ test('private baselines ignore aliases, project order, credentials and registry 
   assert.equal(comparison.expanded, 0)
 })
 
-test('v0.7 baseline and exception policy still apply only to their frozen permission change', t => {
+test('saved v1 baseline and policy from 6fb969f still apply only to the original permission change', t => {
   const dir = temp(t)
-  // The baseline was exported by the v0.7 CLI at 6fb969f from node ./server.js.
+  // The CLI at 6fb969f exported this baseline from a synthetic node ./server.js declaration.
   // Keep these hashes stable so later comparisons exercise that exact v1 evidence and policy.
-  const baseline = fs.readFileSync(file('./fixtures/compatibility/baseline-v07.json'))
-  const policy = fs.readFileSync(file('./fixtures/compatibility/policy-v07.json'))
+  const baseline = fs.readFileSync(file('./fixtures/compatibility/baseline-6fb969f.json'))
+  const policy = fs.readFileSync(file('./fixtures/compatibility/policy-6fb969f.json'))
   assert.equal(createHash('sha256').update(baseline).digest('hex'),
     '3c599569604a8ab4b10b01c462e624e442caf6fad516b70bc4d49079f3ba9358')
   assert.equal(createHash('sha256').update(policy).digest('hex'),

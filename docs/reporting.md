@@ -198,7 +198,7 @@ The scanner runs as a single file with Node.js 18 or newer. The npm package is p
 | --- | --- |
 | Standalone scanner and local npm install | Linux, macOS and Windows on Node.js 18, 22, 24 and 26. Each job uses the same two files and runs the installed command, including the Windows `.cmd` launcher. |
 | CLI and reports | Exit codes 0, 1 and 2, [JSON v1](#json-v1) with and without inventory, and [SARIF 2.1.0](#sarif-210) with logical and repository locations. Input errors, policy changes and offline package evidence are included. |
-| Saved data | [Baseline and policy v1](policy.md) have independent format versions. Synthetic data from [commit 6fb969f](https://github.com/yamongsecurity/mcp-security-audit/commit/6fb969f) checks that a saved exception still matches the original change and excludes a different grant. |
+| Saved data | [Baseline and policy v1](policy.md) have independent format versions. Synthetic data from [commit 6fb969f](https://github.com/yamongsecurity/mcp-security-audit/commit/6fb969ff3c63022d731e15f290b05fdb1d319552) checks that a saved exception still matches the original change and excludes a different grant. |
 
 The matrix samples Node.js majors on hosted runners. It does not test every minor version, architecture, global npm installation or shell. The [GitHub Action](#github-actions) has its own Ubuntu requirements. The Docker replay is a separate Linux experiment.
 
@@ -216,7 +216,7 @@ npm run verify:package -- --output ../mcp-candidate
 
 The build checks npm's SHA-512 integrity value, the file list, installed contents and three packaged JSON schemas. It writes the standalone script, the tarball and `candidate.json`. The manifest records the Git revision, package identity, Node.js and npm versions and SHA-256 of both files.
 
-To recheck a downloaded candidate, get the `candidate.json SHA-256` value from the trusted CI `package` job for that commit. CI retains the `mcp-candidate-<attempt>` artifact for seven days. Extract it into an empty directory and replace `SHA256_FROM_BUILD` below with the 64-character value. The verifier needs Git, Node.js and npm. It works without development packages.
+To recheck a downloaded candidate, get the `candidate.json SHA-256` value from the trusted CI `package` job for that commit. CI retains the `mcp-candidate-<attempt>` artifact for seven days. Extract it into an empty directory and replace `SHA256_FROM_BUILD` below with the 64-character value. The verifier needs Git, Node.js and npm. It works without development packages. Use a writable temporary directory that permits execution of the npm launcher. On Linux and macOS, set `TMPDIR` to a suitable directory if the default uses `noexec`.
 
 ```sh
 npm run verify:package -- --candidate ../mcp-candidate SHA256_FROM_BUILD
