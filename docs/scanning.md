@@ -43,7 +43,9 @@ node scanner/check-mcp-posture.mjs --cherry-snapshot tests/fixtures/cherry.snaps
 
 ### Prepare a private input
 
-If you only need a few declarations, a [JSON export](clients.md#prepared-exports) keeps the input small. For a database review, use a trusted, completed [SQLite `VACUUM INTO` snapshot](https://sqlite.org/lang_vacuum.html#vacuuminto) in a private directory outside your checkout. A snapshot can contain **conversations, settings and credentials**. Keep it out of version control, CI artifacts and public reports.
+For a smaller input, use the [MCP export in Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/pages/settings/McpSettings/McpServersList.tsx) and inspect the saved JSON with `--client cherry-studio --path ./mcp-servers.json`. The [export](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) excludes built-in and in-memory tools and omits activation state. It can include secrets.
+
+For a database review, use a trusted, completed [SQLite `VACUUM INTO` snapshot](https://sqlite.org/lang_vacuum.html#vacuuminto) in a private directory outside your checkout. A snapshot can contain **conversations, settings and credentials**. Keep it out of version control, CI artifacts and public reports.
 
 1. Start with a known consistent backup of the database. If your backup tool exposes a SQLite connection to that backup, run `VACUUM INTO 'review.sqlite'` in a private directory with a new output filename. Wait for the operation to finish and close the connection. This separate preparation step writes a copy. The scanner never creates or repairs one.
 2. Keep the snapshot offline and unchanged. Do not pass the app database, a backup archive or a copy of the main file taken while the app was running. In [WAL mode](https://sqlite.org/wal.html), committed changes may still reside in a separate file. Never delete the app's journal files to make a scan pass.
@@ -127,6 +129,41 @@ Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or 
 The scanner uses the platform's application settings directory for paths starting with `Code/`. On Linux, it respects `XDG_CONFIG_HOME` for application settings.
 
 </details>
+
+### llama.cpp deployments and Web UI
+
+Run `node scanner/check-mcp-posture.mjs --inventory` from the same working directory and environment as llama-server. The scanner checks two [file variables in llama.cpp v1.2.0](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/tools/server/README.md#L203-L211) when present.
+
+| Environment variable | Inventory label | What it covers |
+| --- | --- | --- |
+| `LLAMA_ARG_MCP_SERVERS_CONFIG` | `llama.cpp server` | [Server-side stdio declarations](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/tools/server/server-mcp.cpp) in the `mcpServers` map. Each entry needs a command. |
+| `LLAMA_ARG_UI_CONFIG_FILE` | `llama.cpp Web UI` | [UI defaults for new visitors](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/ui/apps/chat/src/lib/stores/settings/index.svelte.ts#L272-L300). The `mcpServers` value is a URL array or its JSON string. |
+
+These are local JSON files in the user scan. A missing configured file reports `NOT_FOUND`. If a path also matches a conventional project file, the project layout and label take precedence. Use `--client llama-cpp --path FILE` to select the deployment layout explicitly. With neither variable set, discovery has no default llama.cpp path. The scanner does not read inline JSON environment variables, other processes, browser storage or OAuth state. Command-line overrides and personal browser settings can differ from deployment defaults. Project scans with `--workspace` ignore these variables.
+
+To check a specific deployment file or an [export from the Web UI](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/ui/apps/chat/src/lib/stores/settings/index.svelte.ts#L74-L109), choose one file.
+
+```sh
+node scanner/check-mcp-posture.mjs --client llama-cpp --path ./server-config.json --inventory
+node scanner/check-mcp-posture.mjs --client llama-cpp --path ./ui-export.json --inventory
+```
+
+A version 1 export contains `config.mcpServers`. A bare URL array also works. The scanner checks [JSON-encoded headers](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/ui/apps/chat/src/lib/utils/mcp.ts) when present. **Default exports omit custom headers.** A clean report cannot rule out secrets in omitted fields.
+
+### Browser Use WebUI and mcpo
+
+Use the original MCP upload or a [saved Browser Use WebUI v3.0.0 configuration](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/webui/webui_manager.py#L80-L102). For mcpo, select the [file passed to `--config`](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/src/mcpo/__init__.py#L47-L50). Replace the example paths with your files.
+
+```sh
+node scanner/check-mcp-posture.mjs --client browser-use --path ./saved-settings.json --inventory
+node scanner/check-mcp-posture.mjs --client mcpo --path ./custom.json --inventory
+```
+
+Browser Use accepts an MCP map with or without the `mcpServers` wrapper. In a UI save, the scanner reads two literal keys, [`agent_settings.mcp_server_config`](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/webui/components/browser_use_agent_tab.py#L347-L355) and [`deep_research_agent.mcp_server_config`](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/webui/components/deep_research_agent_tab.py#L71-L85). Each agent counts separately. The scanner never guesses which timestamped save is current. mcpo can also launch a command directly without any file to discover.
+
+Keep saved settings private. A malformed embedded value reports `INVALID_ENTRY` and exit 2. Findings from valid siblings remain visible. In repository SARIF, findings inside a JSON string point to the line containing that string.
+
+### Other discovery details
 
 **Codex TOML.** The scanner reads top-level `[mcp_servers.<name>]` declarations with a `command` or `url`. Each file is inspected independently. It does not merge layers, infer project trust, resolve credential references, run header helpers or check whether a server is running. A partial declaration without a launch target produces `INVALID_ENTRY`. Discovery skips valid shared settings without an MCP list. Passing such a file directly with `--path` reports `UNSUPPORTED`.
 

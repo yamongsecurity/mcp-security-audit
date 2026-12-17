@@ -31,6 +31,7 @@ const help = [
   '',
   'Read local MCP settings without starting servers or sending network requests.',
   'With no paths, check user, managed and current project settings.',
+  'This includes local JSON files named by LLAMA_ARG_MCP_SERVERS_CONFIG and LLAMA_ARG_UI_CONFIG_FILE.',
   'Prepared exports in ~/.mcp-security-audit/clients/ or ./.mcp-security-audit/clients/ use ID.json.',
   '  --list-clients    Show client IDs and modes (auto, shared project file, export).',
   '  --client ID       Use the selected configuration layout for one --path file.',
@@ -213,12 +214,12 @@ async function main(argv: string[]) {
   }
 
   const seen = new Set<string>()
-  for (const { source, file, origin, shared, layout, allowImport } of paths) {
+  for (const { source, file, origin, shared, layout, allowImport, configuredJson } of paths) {
+    let full: string | undefined
     try {
-      const full = resolveLocalPath(file)
+      full = resolveLocalPath(file)
       if (seen.has(full)) continue
-      seen.add(full)
-      const doc = snapshot ? await readSnapshot(full) : readLocal(full, lines)
+      const doc = snapshot ? await readSnapshot(full) : configuredJson ? readLocalJson(full) : readLocal(full, lines)
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
@@ -237,6 +238,7 @@ async function main(argv: string[]) {
       if (shared && !result.matchedContainer) {
         continue
       }
+      seen.add(full)
       scan.files++
       if (!result.matchedContainer) scan.coverage.unsupported.push(source)
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source)
@@ -250,7 +252,8 @@ async function main(argv: string[]) {
         scan.findings.push(f)
       }
     } catch (e) {
-      if (automatic && ['ENOENT', 'ENOTDIR'].includes(errorCode(e))) continue
+      if (automatic && !configuredJson && ['ENOENT', 'ENOTDIR'].includes(errorCode(e))) continue
+      if (full) seen.add(full)
       scan.errors.push(reportError(source, e, shared))
     }
   }

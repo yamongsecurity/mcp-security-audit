@@ -57,14 +57,18 @@ node scanner/check-mcp-posture.mjs --inventory
 
 | 탐색 방식 | 프로필 수 | 검사 대상 |
 | --- | ---: | --- |
-| `auto` | 89 | 제품별로 알려진 사용자 설정 또는 프로젝트·배포 파일 |
+| `auto` | 90 | 제품별로 알려진 위치 89개와 환경 변수로 배포 설정 파일을 찾는 llama.cpp 1개 |
 | `shared` | 6 | 여러 도구가 함께 쓰는 `.mcp.json`, `mcp.json`, `mcp_servers.json`. 같은 파일은 한 번만 검사합니다. |
-| `export` | 16 | 사용자가 미리 저장한 설정 파일이나 등록용 JSON. 앱 설정을 바꿀 때마다 사본을 갱신해야 합니다. |
+| `export` | 15 | 사용자가 지정한 원본 파일이나 미리 저장한 사본. 설정을 바꾸면 사본도 갱신해야 합니다. |
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
+
+예를 들어 FastMCP CLI와 Apify mcpc는 모두 `./mcp.json`을 사용할 수 있습니다. 스캐너는 이 파일에서 서버를 한 번만 집계합니다. 파일만으로 어떤 제품이 설치됐는지 알 수는 없습니다.
+
+[llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui)는 실행 환경의 `LLAMA_ARG_MCP_SERVERS_CONFIG`에서 서버 실행 설정을, `LLAMA_ARG_UI_CONFIG_FILE`에서 웹 UI 기본값을 찾습니다. 두 변수 모두 없으면 자동 탐색하지 않습니다. 브라우저에서 바꾼 개별 설정은 웹 UI에서 내보낸 파일을 `--client llama-cpp --path FILE`로 지정하세요. 기본 내보내기에는 사용자 지정 헤더가 빠집니다. [Browser Use WebUI의 UI 저장본](../scanning.md#browser-use-webui-and-mcpo)은 `--client browser-use --path FILE`로 검사할 수 있습니다.
 
 Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스의 MCP 설정은 [원본 파일](../clients.md#automatic-discovery)에서 찾습니다. 기존 사본이 남아 있으면 원본과 사본이 각각 집계됩니다. QwenPaw의 다른 워크스페이스는 `--client qwenpaw --path FILE`로 서버별 YAML을 지정하세요. 별도 자격 증명 파일은 읽지 않습니다.
 

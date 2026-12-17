@@ -1,7 +1,8 @@
 import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
-import { profileServer, selectServers } from './profiles'
+import { llamaServer } from './clients'
+import { profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
@@ -84,11 +85,13 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const entries: SupplyEntry[] | undefined = options.supplyChain ? [] : undefined
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
-  const codex = origin.client === 'Codex'
   const layout = options.layout === 'standard' ? undefined : options.layout
+  const client = layout === 'llama-server' ? llamaServer : origin.client
+  const codex = client === 'Codex'
 
   const scanList = (
     list: unknown, prefix: string, scope = origin.scope, project?: string, container = prefix, array = false,
+    encoded?: EncodedField,
   ) => {
     matchedContainer = true
     if (!isMap(list) && !Array.isArray(list)) {
@@ -112,12 +115,15 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
       servers++
       const before = findings.length
-      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex, layout)
+      // A JSON string occupies one physical value in the outer document.
+      const lines = options.lines
+      const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key)
+        : serverLocator(lines, list, key, entry, codex, layout))
       const evidence = checkServer(server, location, host, home, findings, options, locate)
       const { launch } = evidence
       if (options.observe && isMap(entry)) {
         options.observe({
-          server, ...evidence, raw: entry, location, locate, project, origin: { ...origin, scope },
+          server, ...evidence, raw: entry, location, locate, project, origin: { client, scope },
           container: project === undefined ? container : 'projects.mcpServers',
         })
       }
@@ -128,12 +134,13 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
           if (!findings[i].point) inputError('UNKNOWN_LOCATION')
       }
       if (inventory)
-        inventory.push(inventoryEntry(server, launch, location, { ...origin, scope }, findings.length - before))
+        inventory.push(inventoryEntry(server, launch, location, { client, scope }, findings.length - before))
     })
   }
 
   if (layout) {
-    selectServers(doc, layout, (list, label, array) => scanList(list, label, origin.scope, undefined, label, array))
+    selectServers(doc, layout, (list, label, array, encoded) =>
+      scanList(list, label, origin.scope, undefined, label, array, encoded))
   } else if (!isMap(doc)) inputError('INVALID_CONFIG')
   else if (codex) {
     if (Object.hasOwn(doc, 'mcp_servers')) scanList(doc.mcp_servers, 'mcp_servers')

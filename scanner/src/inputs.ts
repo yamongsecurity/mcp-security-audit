@@ -1,4 +1,4 @@
-import { clients, type Convention, type Directory, type Layout } from './clients'
+import { clients, llamaCpp, llamaServer, type Convention, type Directory, type Layout } from './clients'
 import { parseYaml } from './yaml'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,6 +14,7 @@ export interface Input {
   shared?: boolean
   layout?: Layout
   allowImport?: boolean
+  configuredJson?: boolean
 }
 export type ScanError = { source: string, code: string, message: string }
 export type WalkLimit = 'DEPTH_LIMIT' | 'DIRECTORY_LIMIT'
@@ -115,6 +116,16 @@ function candidates(platform: string, home: string, cwd: string, env: Environmen
   const extension = (id: string, name: string) =>
     join(app, 'Code', 'User', 'globalStorage', id, 'settings', name)
   const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join)
+  // llama-server reads these paths from its launch environment. A missing
+  // configured file is an input error, unlike an absent conventional path.
+  const deployment: Candidate[] = []
+  if (env.LLAMA_ARG_MCP_SERVERS_CONFIG) deployment.push({
+    ...user(llamaServer, env.LLAMA_ARG_MCP_SERVERS_CONFIG), layout: 'llama-server', configuredJson: true,
+  })
+  if (env.LLAMA_ARG_UI_CONFIG_FILE) deployment.push({
+    ...user('llama.cpp UI defaults', env.LLAMA_ARG_UI_CONFIG_FILE, llamaCpp.name, true),
+    layout: 'llama-ui', configuredJson: true,
+  })
   return [
     user('Claude Desktop', join(app, 'Claude', 'claude_desktop_config.json')),
     user('Cursor user', join(home, '.cursor', 'mcp.json'), 'Cursor'),
@@ -146,6 +157,8 @@ function candidates(platform: string, home: string, cwd: string, env: Environmen
         : join(bases[base], ...parts)
       return { ...input, file }
     }),
+    // A launch variable must not hide an existing project's declarations.
+    ...deployment,
   ]
 }
 
