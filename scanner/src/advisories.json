@@ -1,0 +1,16 @@
+{
+  "source": "github/advisory-database",
+  "revision": "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
+  "asOf": "2026-12-17",
+  "expires": "2027-03-17",
+  "advisories": [
+    {"id": "GHSA-5cgr-j3jf-jw3v", "cve": "CVE-2025-68143", "ecosystem": "PyPI", "name": "mcp-server-git", "severity": "MODERATE", "ranges": [{"introduced": "0", "fixed": "2025.9.25"}]},
+    {"id": "GHSA-6fg3-hvw7-2fwq", "cve": "CVE-2025-9611", "ecosystem": "npm", "name": "@playwright/mcp", "severity": "HIGH", "ranges": [{"introduced": "0", "fixed": "0.0.40"}]},
+    {"id": "GHSA-6xpm-ggf7-wc3p", "cve": "CVE-2025-6514", "ecosystem": "npm", "name": "mcp-remote", "severity": "CRITICAL", "ranges": [{"introduced": "0.0.5", "fixed": "0.1.16"}]},
+    {"id": "GHSA-9xwc-hfwc-8w59", "cve": "CVE-2025-68144", "ecosystem": "PyPI", "name": "mcp-server-git", "severity": "MODERATE", "ranges": [{"introduced": "0", "fixed": "2025.12.18"}]},
+    {"id": "GHSA-hc55-p739-j48w", "cve": "CVE-2025-53110", "ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem", "severity": "HIGH", "ranges": [{"introduced": "0", "last_affected": "0.6.2"}, {"introduced": "2025.1.14", "fixed": "2025.7.1"}]},
+    {"id": "GHSA-j22h-9j4x-23w5", "cve": "CVE-2025-68145", "ecosystem": "PyPI", "name": "mcp-server-git", "severity": "MODERATE", "ranges": [{"introduced": "0", "fixed": "2025.12.18"}]},
+    {"id": "GHSA-q66q-fx2p-7w4m", "cve": "CVE-2025-53109", "ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem", "severity": "HIGH", "ranges": [{"introduced": "0", "last_affected": "0.6.2"}, {"introduced": "2025.1.14", "fixed": "2025.7.1"}]},
+    {"id": "GHSA-vjqx-cfc4-9h6v", "cve": "CVE-2026-27735", "ecosystem": "PyPI", "name": "mcp-server-git", "severity": "MODERATE", "ranges": [{"introduced": "0", "fixed": "2026.1.14"}]}
+  ]
+}

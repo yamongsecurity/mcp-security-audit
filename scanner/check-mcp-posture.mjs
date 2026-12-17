@@ -849,6 +849,7 @@ var inputMessages = {
   NOT_DIRECTORY: "Expected a workspace directory.",
   TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
   CHANGED: "File size changed during the scan. Retry after saving.",
+  INVALID_LOCKFILE: "Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.",
   INVALID_TOML: "Invalid or unsupported TOML.",
   INVALID_JSON: "Invalid JSON or JSONC.",
   INVALID_CONFIG: "Expected a configuration object.",
@@ -900,7 +901,7 @@ function assertSafeChain(full, expectDir = false) {
   if (st.isSymbolicLink()) inputError("SYMLINK");
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? "NOT_DIRECTORY" : "NOT_FILE");
 }
-function readLocal(full, codex) {
+function readText(full) {
   assertSafeChain(full);
   const fd = fs.openSync(
     full,
@@ -918,15 +919,21 @@ function readLocal(full, codex) {
       bytes += n;
     }
     if (bytes !== stat.size) inputError("CHANGED");
-    const text = buf.toString("utf8", 0, bytes);
-    if (!codex) return parseConfig(text);
-    try {
-      return parse(text.replace(/^\uFEFF/, ""), { maxDepth: 64, unsafeKeyBehaviour: "throw" });
-    } catch {
-      inputError("INVALID_TOML");
-    }
+    return buf.toString("utf8", 0, bytes);
   } finally {
     fs.closeSync(fd);
+  }
+}
+function readLockfile(file) {
+  return JSON.parse(readText(resolveLocalPath(file)).replace(/^\uFEFF/, ""));
+}
+function readLocal(full, codex) {
+  const text = readText(full);
+  if (!codex) return parseConfig(text);
+  try {
+    return parse(text.replace(/^\uFEFF/, ""), { maxDepth: 64, unsafeKeyBehaviour: "throw" });
+  } catch {
+    inputError("INVALID_TOML");
   }
 }
 function discoverWorkspaceConfigs(rootDir, onError) {
@@ -1025,6 +1032,17 @@ function specOf(text) {
   const clean = text.replace(/^(?:npm|jsr):/, "");
   const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean);
   return { name: m?.[1] || "", version: m?.[2] || "" };
+}
+function packageSpec(text, python, version = "", uvShorthand = false) {
+  if (python) {
+    const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
+    const m2 = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
+    if (!m2) return null;
+    const name = m2[1].toLowerCase().replace(/[-_.]+/g, "-");
+    return { ecosystem: "PyPI", name, version: version && text !== m2[1] ? "" : version || m2[2] || "" };
+  }
+  const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text);
+  return m ? { ecosystem: "npm", name: m[1], version: m[2] || "" } : null;
 }
 var containerValueFlags = /* @__PURE__ */ new Set([
   "-v",
@@ -1312,6 +1330,7 @@ function launch(command, args, start) {
       if (denoValueFlags.has(flag)) i2++;
     }
     const target = args[i2] || "";
+    const spec = target.startsWith("npm:") ? packageSpec(target.slice(4), false) : null;
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target);
     const parsed2 = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: "", version: "" };
     const floating2 = /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed2.version);
@@ -1323,7 +1342,8 @@ function launch(command, args, start) {
       offset: i2 + 1,
       scriptIndex: i2,
       denoAllIndex,
-      denoWriteIndex
+      denoWriteIndex,
+      packages: spec ? [spec] : []
     };
   }
   const uvTool = runner === "uv" && args[start] === "tool" && args[start + 1] === "run";
@@ -1343,6 +1363,8 @@ function launch(command, args, start) {
   let version = "";
   let shellCommand;
   const specs = [];
+  const requests = [];
+  const uv = runner === "uvx" || uvTool;
   let i = start;
   for (; i < args.length; i++) {
     const arg = args[i];
@@ -1356,8 +1378,11 @@ function launch(command, args, start) {
     if ((runner === "npx" || npmExec) && (k === "-c" || k === "--call")) shellCommand = val();
     else if (k === "-p" && (runner === "uvx" || uvTool)) val();
     else if (k === "-p" && npmExec) continue;
-    else if (["--from", "--package", "-p", "--spec"].includes(k)) specs.push(val());
-    else if (k === "--version" && python) version = val();
+    else if (["--from", "--package", "-p", "--spec"].includes(k)) {
+      const value = val();
+      specs.push(value);
+      if (k === "--from" && uv || k === "--spec" && pipxRun || k === "--package" && npm || k === "-p" && (runner === "npx" || yarnDlx || bunX || runner === "bunx")) requests.push(value);
+    } else if (k === "--version" && python) version = val();
     else if ([
       "--with",
       "--with-requirements",
@@ -1375,7 +1400,8 @@ function launch(command, args, start) {
   const parsed = source.map(specOf);
   const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0];
   const floating = parsed.some((p) => !exact.test(version || p.version));
-  return { name: selected?.name ?? "", runner, version: version || selected?.version, floating, offset: i + 1, shellCommand };
+  const packages = (specs.length ? requests : source).flatMap((text) => packageSpec(text, python, uv ? version : "", uv && !specs.length) ?? []);
+  return { name: selected?.name ?? "", packages, runner, version: version || selected?.version, floating, offset: i + 1, shellCommand };
 }
 
 // scanner/src/inventory.ts
@@ -1900,6 +1926,132 @@ function checkServer(server, location, inherited, home, findings, options) {
   return launchInfo;
 }
 
+// scanner/src/supply-chain.ts
+import { createHash } from "node:crypto";
+
+// scanner/src/advisories.json
+var advisories_default = {
+  source: "github/advisory-database",
+  revision: "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
+  asOf: "2026-12-17",
+  expires: "2027-03-17",
+  advisories: [
+    { id: "GHSA-5cgr-j3jf-jw3v", cve: "CVE-2025-68143", ecosystem: "PyPI", name: "mcp-server-git", severity: "MODERATE", ranges: [{ introduced: "0", fixed: "2025.9.25" }] },
+    { id: "GHSA-6fg3-hvw7-2fwq", cve: "CVE-2025-9611", ecosystem: "npm", name: "@playwright/mcp", severity: "HIGH", ranges: [{ introduced: "0", fixed: "0.0.40" }] },
+    { id: "GHSA-6xpm-ggf7-wc3p", cve: "CVE-2025-6514", ecosystem: "npm", name: "mcp-remote", severity: "CRITICAL", ranges: [{ introduced: "0.0.5", fixed: "0.1.16" }] },
+    { id: "GHSA-9xwc-hfwc-8w59", cve: "CVE-2025-68144", ecosystem: "PyPI", name: "mcp-server-git", severity: "MODERATE", ranges: [{ introduced: "0", fixed: "2025.12.18" }] },
+    { id: "GHSA-hc55-p739-j48w", cve: "CVE-2025-53110", ecosystem: "npm", name: "@modelcontextprotocol/server-filesystem", severity: "HIGH", ranges: [{ introduced: "0", last_affected: "0.6.2" }, { introduced: "2025.1.14", fixed: "2025.7.1" }] },
+    { id: "GHSA-j22h-9j4x-23w5", cve: "CVE-2025-68145", ecosystem: "PyPI", name: "mcp-server-git", severity: "MODERATE", ranges: [{ introduced: "0", fixed: "2025.12.18" }] },
+    { id: "GHSA-q66q-fx2p-7w4m", cve: "CVE-2025-53109", ecosystem: "npm", name: "@modelcontextprotocol/server-filesystem", severity: "HIGH", ranges: [{ introduced: "0", last_affected: "0.6.2" }, { introduced: "2025.1.14", fixed: "2025.7.1" }] },
+    { id: "GHSA-vjqx-cfc4-9h6v", cve: "CVE-2026-27735", ecosystem: "PyPI", name: "mcp-server-git", severity: "MODERATE", ranges: [{ introduced: "0", fixed: "2026.1.14" }] }
+  ]
+};
+
+// scanner/src/supply-chain.ts
+var pin = "f67a005e46221e0ba15a811cbb4d2f75460567d18fd1033921d5f054217b9626";
+function advisorySnapshot(now = /* @__PURE__ */ new Date()) {
+  const sha256 = createHash("sha256").update(JSON.stringify(advisories_default)).digest("hex");
+  const today = now.toISOString().slice(0, 10);
+  if (sha256 !== pin || today < advisories_default.asOf) {
+    return { status: "INVALID", asOf: null, expires: null, revision: null, source: null, sha256: null };
+  }
+  const { source, revision, asOf, expires } = advisories_default;
+  const status = today >= expires ? "EXPIRED" : "FRESH";
+  return { source, revision, asOf, expires, sha256, status };
+}
+function lockPackages(file) {
+  const doc = readLockfile(file);
+  if (!isMap(doc) || doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3 || !isMap(doc.packages))
+    inputError("INVALID_LOCKFILE");
+  return doc.packages;
+}
+function numericVersion(raw) {
+  if (typeof raw !== "string" || !/^v?(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(raw)) return null;
+  return raw.replace(/^v/, "");
+}
+function compare(a, b) {
+  const [x, y, z] = a.split(".").map(Number);
+  const [u, v, w] = b.split(".").map(Number);
+  return x - u || y - v || z - w;
+}
+function affected(version, advisory) {
+  return advisory.ranges.some((range) => (range.introduced === "0" || compare(version, range.introduced) >= 0) && (range.fixed ? compare(version, range.fixed) < 0 : range.last_affected && compare(version, range.last_affected) <= 0));
+}
+function lockedEvidence(lock, name) {
+  const absent = (status) => ({ status, version: null, integrity: null });
+  if (lock === void 0) return absent("NOT_PROVIDED");
+  if (lock === null) return absent("INVALID");
+  if (!name) return absent("UNSUPPORTED");
+  const key = "node_modules/" + name;
+  if (!Object.hasOwn(lock, key)) return absent("MISSING");
+  const record = lock[key];
+  if (!isMap(record) || record.link || record.name !== void 0 && record.name !== name)
+    return absent("UNSUPPORTED");
+  const version = numericVersion(record.version);
+  if (!version) return absent("UNKNOWN_VERSION");
+  const tarball = "https://registry.npmjs.org/" + name + "/-/" + name.split("/").pop() + "-" + version + ".tgz";
+  if (record.resolved !== void 0 && record.resolved !== tarball) return absent("UNSUPPORTED");
+  const sri = record.integrity;
+  const integrity = sri === void 0 ? "MISSING" : typeof sri === "string" && /^(?:sha512-[A-Za-z0-9+/]{86}==|sha1-[A-Za-z0-9+/]{27}=)$/.test(sri) ? "RECORDED" : "UNRECOGNIZED";
+  return { version, integrity, status: "NO_DATA" };
+}
+function recordMatch(evidence, id) {
+  evidence.status = "MATCH";
+  evidence.advisories ??= [];
+  evidence.advisories.push(id);
+}
+function assess(spec, location, { snapshot, lock }, findings) {
+  const name = spec?.name ?? null;
+  const ecosystem = spec?.ecosystem ?? null;
+  const version = numericVersion(spec?.version);
+  const declared = { version, status: !name ? "UNSUPPORTED" : version ? "NO_DATA" : "UNKNOWN_VERSION" };
+  const locked = lockedEvidence(lock, ecosystem === "npm" ? name : null);
+  const conflict = Boolean(version && locked.version && version !== locked.version);
+  const entry = { location, ecosystem, package: name, declared, locked, conflict };
+  if (!name) return entry;
+  if (snapshot.status === "INVALID") {
+    for (const evidence of [declared, locked]) if (evidence.version) evidence.status = "INVALID";
+    return entry;
+  }
+  const records = advisories_default.advisories.filter((a) => a.ecosystem === ecosystem && a.name === name);
+  if (!records.length) return entry;
+  for (const evidence of [declared, locked]) {
+    if (evidence.version) evidence.status = snapshot.status === "EXPIRED" ? "EXPIRED" : "NO_MATCH";
+  }
+  for (const advisory of records) {
+    const inConfig = declared.version && affected(declared.version, advisory);
+    const inLock = locked.version && affected(locked.version, advisory);
+    if (!inConfig && !inLock) continue;
+    if (inConfig) recordMatch(declared, advisory.id);
+    if (inLock) recordMatch(locked, advisory.id);
+    const sources = [
+      inConfig && "declared " + declared.version,
+      inLock && "locked " + locked.version
+    ].filter(Boolean).join(" and ");
+    const { id, cve, severity } = advisory;
+    findings.push({
+      severity: inConfig && (severity === "CRITICAL" || severity === "HIGH") ? "HIGH" : "WARN",
+      rule: "PACKAGE_ADVISORY",
+      location,
+      package: name,
+      advisory: id,
+      message: id + " (" + cve + ") matches " + ecosystem + " " + name + " (" + sources + "). Review the advisory and update affected versions."
+    });
+  }
+  return entry;
+}
+function checkSupplyChain(launch2, location, inputs, findings, entries) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const spec of launch2.packages ?? []) {
+    if (!known.has(spec.name)) continue;
+    const key = spec.name + "@" + (numericVersion(spec.version) ?? "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push(assess(spec, location, inputs, findings));
+  }
+  if (!seen.size) entries.push(assess(void 0, location, inputs, findings));
+}
+
 // scanner/src/inspect.ts
 function normalizeServerEntry(raw) {
   if (!isMap(raw)) return null;
@@ -1960,6 +2112,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   let servers = 0;
   let invalid = 0;
   let matchedContainer = false;
+  const entries = options.supplyChain ? [] : void 0;
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
   const codex = origin.client === "Codex";
@@ -1979,6 +2132,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       servers++;
       const before = findings.length;
       const launch2 = checkServer(server, location, host, home, findings, options);
+      if (entries && options.supplyChain) checkSupplyChain(launch2, location, options.supplyChain, findings, entries);
       if (inventory)
         inventory.push(inventoryEntry(server, launch2, location, { ...origin, scope }, findings.length - before));
     });
@@ -2005,7 +2159,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
           scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project");
       });
   }
-  return { findings, servers, invalid, matchedContainer, ...inventory && { inventory } };
+  return { findings, servers, invalid, matchedContainer, ...inventory && { inventory }, ...entries && { entries } };
 }
 
 // scanner/src/report.ts
@@ -2058,6 +2212,26 @@ function render(report) {
       "findings=" + findingCount
     ].filter(Boolean).join(" | "));
   }
+  if (report.supplyChain) {
+    const { snapshot, entries } = report.supplyChain;
+    output.push([
+      "[ADVISORIES] " + snapshot.status,
+      snapshot.source,
+      snapshot.asOf && "as of " + snapshot.asOf,
+      snapshot.expires && "expires " + snapshot.expires,
+      snapshot.sha256 && "sha256=" + snapshot.sha256
+    ].filter(Boolean).join(" | "));
+    for (const { location, ecosystem, package: name, declared, locked, conflict } of entries) {
+      output.push([
+        "[PACKAGE] " + location,
+        name && ecosystem + " " + name,
+        "declared=" + (declared.version ?? "?") + " " + declared.status,
+        "locked=" + (locked.version ?? "?") + " " + locked.status,
+        locked.integrity && "integrity metadata=" + locked.integrity,
+        conflict && "VERSION CONFLICT"
+      ].filter(Boolean).join(" | "));
+    }
+  }
   for (const f of findings) {
     const detail = f.keys ? " Keys: " + f.count + ", possible literals: " + f.literalCount + ". " + f.keys.join(", ") : "";
     output.push(
@@ -2070,7 +2244,7 @@ function render(report) {
 // scanner/src/sarif.ts
 var levels = { HIGH: "error", WARN: "warning", INFO: "note" };
 var repository = "https://github.com/yamongsecurity/mcp-security-audit";
-function notifications({ errors, coverage }) {
+function notifications({ errors, coverage, supplyChain }) {
   const notes = errors.map(({ code, source, message }) => ({
     level: "error",
     descriptor: { id: code },
@@ -2083,15 +2257,23 @@ function notifications({ errors, coverage }) {
       message: { text: "Scan coverage is " + coverage.status + ". Review the selected inputs and workspace limits." }
     });
   }
+  if (supplyChain?.snapshot.status === "EXPIRED") {
+    notes.push({
+      level: "warning",
+      descriptor: { id: "EXPIRED_SNAPSHOT" },
+      message: { text: "Bundled advisories have expired. Update the scanner and repeat the scan." }
+    });
+  }
   return notes;
 }
 function sarif(report) {
-  const { findings, files, servers, counts, coverage, schemaVersion } = report;
+  const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report;
   const ruleIds = [...new Set(findings.map((f) => f.rule))].sort();
   const rules = ruleIds.map((id) => ({ id, helpUri: repository + "/blob/main/docs/rules.md" }));
   const code = exitCode(report);
-  const results = findings.map(({ rule, severity, location, message }) => ({
+  const results = findings.map(({ rule, severity, location, message, advisory }) => ({
     ruleId: rule,
+    ...advisory && { properties: { advisory } },
     ruleIndex: ruleIds.indexOf(rule),
     level: levels[severity],
     message: { text: message },
@@ -2108,13 +2290,13 @@ function sarif(report) {
         executionSuccessful: code !== 2,
         toolExecutionNotifications: notifications(report)
       }],
-      properties: { schemaVersion, files, servers, counts, coverage }
+      properties: { schemaVersion, files, servers, counts, coverage, ...supplyChain && { supplyChain } }
     }]
   };
 }
 
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--json | --sarif] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif] [--help]";
 var help = [
   usage,
   "",
@@ -2124,6 +2306,8 @@ var help = [
   "  --workspace DIR   Search for project configs up to five levels deep.",
   "  --require-proxy   Warn about missing proxy settings on selected launchers.",
   "  --inventory       List all recognized servers, including those without findings.",
+  "  --supply-chain    Check selected npm and PyPI versions against bundled advisories.",
+  "  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.",
   "  --json            Print a versioned JSON report with redacted values.",
   "  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.",
   "",
@@ -2138,12 +2322,18 @@ function main(argv) {
   const json = argv.includes("--json");
   const requireProxy = argv.includes("--require-proxy");
   const inventory = argv.includes("--inventory");
+  const supplyChain = argv.includes("--supply-chain");
+  let lockfile;
   const asSarif = argv.includes("--sarif");
   if (asSarif && (json || inventory)) return usageError(json);
   const custom = [];
   const workspaces = [];
   for (let i = 0; i < argv.length; i++) {
-    if (["--json", "--sarif", "--require-proxy", "--inventory"].includes(argv[i])) continue;
+    if (["--json", "--sarif", "--require-proxy", "--inventory", "--supply-chain"].includes(argv[i])) continue;
+    if (argv[i] === "--lockfile" && !lockfile && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      lockfile = argv[++i];
+      continue;
+    }
     if (argv[i] === "--help" || argv[i] === "-h") {
       console.log(help);
       return;
@@ -2158,6 +2348,7 @@ function main(argv) {
     }
     return usageError(json);
   }
+  if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json);
   const scan = {
     files: 0,
     servers: 0,
@@ -2167,6 +2358,26 @@ function main(argv) {
     coverage: { empty: [], unsupported: [], limits: [] }
   };
   if (inventory) scan.inventory = [];
+  let supply;
+  if (supplyChain) {
+    const snapshot = advisorySnapshot();
+    supply = { snapshot };
+    scan.supplyChain = { snapshot, entries: [] };
+    if (snapshot.status === "INVALID")
+      scan.errors.push({
+        source: "Advisories",
+        code: "INVALID_SNAPSHOT",
+        message: "Advisory digest or date check failed. Verify the scanner and system clock."
+      });
+    if (lockfile) {
+      try {
+        supply.lock = lockPackages(lockfile);
+      } catch (e) {
+        supply.lock = null;
+        scan.errors.push(reportError("Lockfile", e));
+      }
+    }
+  }
   const paths = [];
   const automatic = !custom.length && !workspaces.length;
   if (!automatic) {
@@ -2192,7 +2403,7 @@ function main(argv) {
       if (seen.has(full)) continue;
       seen.add(full);
       const doc = readLocal(full, origin.client === "Codex");
-      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin });
+      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin, supplyChain: supply });
       if (shared && !result.matchedContainer) {
         continue;
       }
@@ -2200,6 +2411,7 @@ function main(argv) {
       if (!result.matchedContainer) scan.coverage.unsupported.push(source);
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source);
       scan.servers += result.servers;
+      if (result.entries) for (const entry of result.entries) scan.supplyChain?.entries.push(entry);
       if (result.inventory) for (const entry of result.inventory) scan.inventory?.push(entry);
       if (result.invalid)
         scan.errors.push({ source, code: "INVALID_ENTRY", message: "Some server entries have an invalid shape." });
@@ -2238,10 +2450,14 @@ if (isEntryPoint()) {
   }
 }
 export {
+  advisorySnapshot,
   inspect,
   locations,
   parseConfig
 };
+/*! Selected version ranges adapted from GitHub Advisory Database
+ * https://github.com/github/advisory-database (CC BY 4.0)
+ * https://creativecommons.org/licenses/by/4.0/ */
 /*! Bundled license information:
 
 smol-toml/dist/error.js:

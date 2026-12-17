@@ -2,6 +2,7 @@ import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
 import { checkServer } from './rules'
+import { checkSupplyChain, type SupplyEntry } from './supply-chain'
 
 function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
   if (!isMap(raw)) return null
@@ -78,6 +79,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   let invalid = 0
   let matchedContainer = false
 
+  const entries: SupplyEntry[] | undefined = options.supplyChain ? [] : undefined
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const codex = origin.client === 'Codex'
@@ -98,6 +100,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       servers++
       const before = findings.length
       const launch = checkServer(server, location, host, home, findings, options)
+      if (entries && options.supplyChain) checkSupplyChain(launch, location, options.supplyChain, findings, entries)
       if (inventory)
         inventory.push(inventoryEntry(server, launch, location, { ...origin, scope }, findings.length - before))
     })
@@ -125,5 +128,5 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
           scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project')
       })
   }
-  return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }) }
+  return { findings, servers, invalid, matchedContainer, ...(inventory && { inventory }), ...(entries && { entries }) }
 }

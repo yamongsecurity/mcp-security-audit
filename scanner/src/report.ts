@@ -1,6 +1,7 @@
 import type { ScanError, WalkLimit } from './inputs'
 import type { InventoryEntry } from './inventory'
 import type { Finding, Severity } from './model'
+import type { SupplyEntry, SupplyInputs } from './supply-chain'
 
 const statuses = {
   COMPLETE: 'Inspected all recognized entries in scope.',
@@ -17,6 +18,7 @@ export interface Scan {
   counts: Record<Severity, number>
   findings: Finding[]
   inventory?: InventoryEntry[]
+  supplyChain?: { snapshot: SupplyInputs['snapshot'], entries: SupplyEntry[] }
   errors: ScanError[]
   coverage: {
     empty: string[]
@@ -74,6 +76,20 @@ export function render(report: Report) {
       '[SERVER] ' + location, client, 'scope=' + scope, transport, runner, target,
       'enabled=' + (enabled ?? 'unknown'), 'findings=' + findingCount,
     ].filter(Boolean).join(' | '))
+  }
+  if (report.supplyChain) {
+    const { snapshot, entries } = report.supplyChain
+    output.push(['[ADVISORIES] ' + snapshot.status, snapshot.source, snapshot.asOf && 'as of ' + snapshot.asOf,
+      snapshot.expires && 'expires ' + snapshot.expires, snapshot.sha256 && 'sha256=' + snapshot.sha256,
+    ].filter(Boolean).join(' | '))
+    for (const { location, ecosystem, package: name, declared, locked, conflict } of entries) {
+      output.push([
+        '[PACKAGE] ' + location, name && ecosystem + ' ' + name,
+        'declared=' + (declared.version ?? '?') + ' ' + declared.status,
+        'locked=' + (locked.version ?? '?') + ' ' + locked.status,
+        locked.integrity && 'integrity metadata=' + locked.integrity, conflict && 'VERSION CONFLICT',
+      ].filter(Boolean).join(' | '))
+    }
   }
   for (const f of findings) {
     const detail = f.keys

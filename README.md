@@ -11,9 +11,9 @@ Our goal is to help developers catch risky Model Context Protocol (MCP) settings
 - **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
 - **Redacted reports.** Reports mask secret values and omit private paths, server aliases and URLs.
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
-- **One file, 24 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
+- **One file, 25 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
-[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
+[Quickstart](#quickstart) · [Inventory](#server-inventory) · [Supply chain](#offline-supply-chain-checks) · [Supported clients](#auto-discovered-client-locations) · [Rules](#scanner-rules) · [CI](#interpreting-results-in-ci) · [GitHub Actions](docs/reporting.md#github-actions) · [Research](#container-measurements) · [Security](SECURITY.md)
 
 ## Offline MCP posture scanner
 
@@ -70,6 +70,8 @@ node scanner/check-mcp-posture.mjs
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
 | Search a workspace for project settings | `--workspace .` |
+| Compare package versions with [bundled advisories](docs/supply-chain.md) | `--supply-chain` |
+| Include one local npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
 | Review missing proxy settings for selected launchers | `--require-proxy` |
 | Produce a [versioned JSON report](schemas/report-v1.json) | `--json` |
 | Export [SARIF 2.1.0](docs/reporting.md#sarif-210) with redacted logical locations | `--sarif` |
@@ -102,6 +104,19 @@ Add `--json` to include an `inventory` array. Without `--inventory`, the report 
 | `transport`, `runner` | Local commands use `stdio`. URL entries use `http` or `sse` where identifiable, otherwise `remote`. Mixed endpoints can be `unknown`. Unrecognized commands appear as `custom`. |
 | `package`, `declaredVersion` | The scanner reports recognized package names and simple numeric versions from launch arguments. Private names, free-form tags, image tags and unavailable versions are omitted or `null`. The scanner never looks up installed versions. |
 | `enabled` | Explicit `enabled` or inverted `disabled` boolean. Missing or conflicting settings give `null`. Disabled entries still receive the same checks and can affect the exit code. |
+
+### Offline supply chain checks
+
+Use `--supply-chain` to compare exact versions in MCP launch commands with a small, dated selection of [GitHub-reviewed advisories](docs/supply-chain.md#included-advisories). Add `--lockfile` to compare one project's npm lockfile with one explicit configuration.
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/supply-chain.json \
+  --supply-chain --lockfile tests/fixtures/npm-evidence.json
+```
+
+The synthetic example exits 1. Both sources list `mcp-remote@0.1.15`, so the scanner reports one HIGH for that advisory. Playwright has a different version in each file. Only the lockfile matches its advisory, so the scanner reports WARN and shows the conflict.
+
+Check the snapshot date and each package's status. `NO_MATCH` covers only the included ranges. `NO_DATA` means the snapshot has no advisories for that package and ecosystem. Neither file proves what is installed or executed. See [evidence, expiration and limits](docs/supply-chain.md) before using these results in CI.
 
 ### Auto-discovered client locations
 
@@ -164,11 +179,12 @@ In JSON output, `errors[].code` distinguishes `SYMLINK`, `PERMISSION_DENIED`, `T
 | Execution | Unpinned packages, inline code, executables launched from temporary directories |
 | Permissions | Automatic approval of write tools, privileged containers, disabled sandboxes |
 | Connections | Cleartext remote endpoints, disabled TLS verification, proxy settings to review |
-| Package advisories | Selected retired packages and package-specific storage or browser settings |
+| Package checks | Selected retired packages and package-specific storage or browser settings |
+| Supply chain (opt-in) | Exact npm and PyPI versions in selected advisory ranges, with optional npm lockfile evidence |
 
 A finding describes a configuration risk. Static checks cannot establish which files a process actually reads, where it connects or whether the installed package contains vulnerable code.
 
-The **[guide to all 24 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
+The **[guide to all 25 rules](docs/rules.md)** pairs each trigger with a comparison case, a recommended change, a recheck and the limits of the check.
 
 A credential reference can have different consequences depending on where it appears. For example, `Bearer ${env:TOKEN}` in an authorization header is a reference. A reference supplied to `--token` can expand into process arguments, so the scanner still reports `ARG_SECRET` and explains why. The scanner never expands either form.
 
@@ -286,7 +302,7 @@ Both commands run offline using Node.js 18+. `audit/verify.mjs` validates [`audi
 
 You can also run both checks with `npm test`. The [CI workflow](.github/workflows/ci.yml) exercises the scanner and replay comparison on Linux, macOS and Windows using Node.js 18, 22, 24 and 26. It uses synthetic configs and recorded data. These checks require neither Docker nor vendor accounts.
 
-To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from a reviewed checkout and install the resulting archive in a disposable directory. The archive includes the `check-mcp-posture` command. The dataset, tests and Docker scripts live in the source checkout.
+To try the packaged CLI locally, run `npm pack --offline --ignore-scripts` from a reviewed checkout and install the resulting archive in a disposable directory. The archive includes the `check-mcp-posture` command. The research dataset, tests and Docker scripts live in the source checkout.
 
 ### Replay the Docker experiments
 

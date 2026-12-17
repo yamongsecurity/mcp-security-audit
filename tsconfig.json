@@ -6,6 +6,7 @@
     "types": ["node"],
     "lib": ["ES2022"],
     "strict": true,
+    "resolveJsonModule": true,
     "noEmit": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

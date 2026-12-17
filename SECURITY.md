@@ -8,7 +8,9 @@ Include the affected commit, Node.js version, operating system, a minimal synthe
 
 ## Scope
 
-The posture scanner reads local MCP configuration files and does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic or what code inside a dependency does.
+The posture scanner reads local MCP configuration files and, when explicitly supplied, an npm lockfile. It does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic or what code inside a dependency does.
+
+The optional [supply chain checks](docs/supply-chain.md) use selected version ranges bundled with the scanner. Verify the scanner's source and review the snapshot date. Its embedded digest checks data consistency. It cannot authenticate a modified executable, verify installed files or detect every vulnerable dependency.
 
 The Docker replay harness runs third-party packages. Use synthetic credentials and a disposable test environment, especially for live mode. Report concerns in the harness without attaching private logs or real service credentials.
 

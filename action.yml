@@ -7,6 +7,13 @@ inputs:
   workspace:
     description: A repository-relative directory for bounded discovery. Use a dot for the checkout root.
     required: false
+  supply-chain:
+    description: Compare recognized npm and PyPI MCP package versions with the bundled offline advisory snapshot.
+    required: false
+    default: 'false'
+  lockfile:
+    description: A repository-relative npm package-lock.json for package evidence. Requires supply-chain and path.
+    required: false
 outputs:
   sarif-file:
     description: Redacted SARIF file in runner temporary storage.
@@ -25,6 +32,8 @@ runs:
       env:
         MCP_FILE: ${{ inputs.path }}
         MCP_WORKSPACE: ${{ inputs.workspace }}
+        MCP_SUPPLY_CHAIN: ${{ inputs.supply-chain }}
+        MCP_LOCKFILE: ${{ inputs.lockfile }}
       run: |
         set -euo pipefail
         if [[ -n "$MCP_FILE" && -z "$MCP_WORKSPACE" ]]; then
@@ -37,15 +46,32 @@ runs:
           echo "::error::Choose exactly one path or workspace."
           exit 2
         fi
-        if [[ "$target" == /* || "/$target/" == */../* || "$target" == *\\* || "$target" == ?:* ]]; then
-          echo "::error::Use a path inside the checkout."
+        if [[ "$MCP_SUPPLY_CHAIN" != true && "$MCP_SUPPLY_CHAIN" != false ]]; then
+          echo "::error::supply-chain must be true or false."
           exit 2
         fi
+        if [[ -n "$MCP_LOCKFILE" && ( "$MCP_SUPPLY_CHAIN" != true || -z "$MCP_FILE" ) ]]; then
+          echo "::error::lockfile requires supply-chain: true and a path input."
+          exit 2
+        fi
+        for input in "$target" "$MCP_LOCKFILE"; do
+          if [[ "$input" == /* || "/$input/" == */../* || "$input" == *\\* || "$input" == ?:* ]]; then
+            echo "::error::Use a path inside the checkout."
+            exit 2
+          fi
+        done
 
         cd "$GITHUB_WORKSPACE"
         report="$(mktemp -d "$RUNNER_TEMP/mcp.XXXXXXXX")/report.sarif"
         code=0
-        node "$GITHUB_ACTION_PATH/scanner/check-mcp-posture.mjs" "$mode" "./$target" --sarif > "$report" || code=$?
+        args=("$mode" "./$target" --sarif)
+        if [[ "$MCP_SUPPLY_CHAIN" == true ]]; then
+          args+=(--supply-chain)
+          if [[ -n "$MCP_LOCKFILE" ]]; then
+            args+=(--lockfile "./$MCP_LOCKFILE")
+          fi
+        fi
+        node "$GITHUB_ACTION_PATH/scanner/check-mcp-posture.mjs" "${args[@]}" > "$report" || code=$?
         coverage=$(jq -er '.runs[0].properties | select(.schemaVersion == 1) | .coverage.status' "$report")
         {
           echo "sarif-file=$report"
@@ -57,6 +83,11 @@ runs:
           "### MCP Security Audit",
           (.properties | "Coverage **\(.coverage.status)** · \(.files) files · \(.servers) servers",
            "", "HIGH **\(.counts.HIGH)** · WARN **\(.counts.WARN)** · INFO **\(.counts.INFO)**"),
+          (if .properties.supplyChain then
+             (.properties.supplyChain as $s | $s.entries as $entries |
+              ([$entries[] | select(any((.declared, .locked); .status == "MATCH" or .status == "NO_MATCH"))] | length) as $checked |
+              "", "Supply chain snapshot **\($s.snapshot.status)** · as of \($s.snapshot.asOf // "unknown") · \($checked)/\($entries | length) entries checked")
+           else empty end),
           "",
           (.invocations[0].toolExecutionNotifications[:20][] | "- \(.descriptor.id) · \(.message.text)"),
           (.results[:20][] | "- \(.level) · \(.ruleId) · \(.locations[0].logicalLocations[0].fullyQualifiedName)"),
@@ -69,6 +100,10 @@ runs:
         fi
         if [[ "$coverage" != COMPLETE ]]; then
           echo "::error::Expected complete MCP coverage. Review the job summary."
+          exit 2
+        fi
+        if [[ "$MCP_SUPPLY_CHAIN" == true ]] && ! jq -e '.runs[0].properties.supplyChain.snapshot.status == "FRESH"' "$report" >/dev/null; then
+          echo "::error::Supply chain checks require a current advisory snapshot. Update the pinned scanner."
           exit 2
         fi
         if [[ "$code" != 0 ]]; then

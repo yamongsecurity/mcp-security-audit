@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in [offline package checks](docs/supply-chain.md) for selected npm and PyPI MCP launches. Compare declarations and an optional npm lockfile separately. Expose advisory provenance, expiration and evidence gaps in text, JSON v1, SARIF and the GitHub Action.
+
 - Add `schemaVersion: 1` to JSON scan reports and ship a [JSON Schema](schemas/report-v1.json). All prior fields and CLI exit codes remain available.
 - Add `--sarif` for redacted SARIF 2.1.0 reports. Keep findings, coverage gaps and execution failures separate.
 - Provide a [GitHub Action](docs/reporting.md#github-actions) that requires complete coverage and no HIGH findings, with a job summary and a local SARIF file.

@@ -5,7 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { inspect, locations, parseConfig } from '../scanner/check-mcp-posture.mjs'
+import { advisorySnapshot, inspect, locations, parseConfig } from '../scanner/check-mcp-posture.mjs'
 
 const file = (s) => fileURLToPath(new URL(s, import.meta.url))
 const cli = file('../scanner/check-mcp-posture.mjs')
@@ -360,6 +360,178 @@ test('coverage distinguishes empty, unsupported and failed inputs independently 
   const missing = execute(['--path', file + '.missing', '--json'])
   assert.equal(missing.status, 2)
   assert.equal(JSON.parse(missing.stdout).coverage.status, 'ERROR')
+})
+
+const supplyArgs = ['--path', fixture('supply-chain'), '--supply-chain']
+const advisoryFindings = report => report.findings.filter(f => f.rule === 'PACKAGE_ADVISORY')
+const snapshot = advisorySnapshot(new Date('2026-12-17T00:00:00Z'))
+function supply(command, args, options = { snapshot }) {
+  return inspect({ mcpServers: { demo: { command, args } } }, 'Test', {}, '', { supplyChain: options })
+}
+
+test('offline advisories respect inclusive and exclusive limits for stable versions in each ecosystem', () => {
+  assert.equal(snapshot.status, 'FRESH')
+  for (const [name, cases] of [
+    ['mcp-remote', [['0.0.4', 0], ['0.0.5', 1], ['0.1.9', 1], ['v0.1.15', 1], ['0.1.16', 0]]],
+    ['@playwright/mcp', [['0.0.39', 1], ['0.0.40', 0]]],
+    ['@modelcontextprotocol/server-filesystem', [
+      ['0.6.2', 2], ['0.6.3', 0], ['2025.1.13', 0], ['2025.1.14', 2], ['2025.6.30', 2], ['2025.7.1', 0],
+    ]],
+    ['mcp-server-git', [
+      ['2025.9.24', 4], ['2025.9.25', 3], ['2025.12.17', 3], ['2025.12.18', 1], ['2026.1.14', 0],
+    ]],
+  ]) {
+    const python = name === 'mcp-server-git'
+    for (const [version, count] of cases) {
+      const result = supply(python ? 'uvx' : 'npx', [name + (python ? '==' : '@') + version])
+      const findings = advisoryFindings(result)
+      const entry = result.entries[0]
+      assert.equal(entry.declared.status, count ? 'MATCH' : 'NO_MATCH', name + ' ' + version)
+      assert.equal(entry.locked.status, 'NOT_PROVIDED')
+      assert.equal(findings.length, count, name + ' ' + version)
+      assert.deepEqual(entry.declared.advisories ?? [], findings.map(f => f.advisory))
+      for (const f of findings) {
+        assert.equal(f.location, 'Test mcpServers[1]')
+        assert.equal(f.severity, python ? 'WARN' : 'HIGH')
+      }
+    }
+  }
+})
+
+test('only attributable launcher specs can drive supply chain findings', () => {
+  for (const [command, args, status] of [
+    ['deno', ['run', 'npm:mcp-remote@0.1.15'], 'MATCH'],
+    ['pipx', ['run', '--spec', 'MCP_Server_Git==2025.12.18', 'mcp-server-git'], 'MATCH'],
+    ['uvx', ['mcp-server-git@2025.12.18'], 'MATCH'],
+    ['uvx', ['--version', '2025.12.18', 'mcp-server-git'], 'MATCH'],
+    ['uv', ['tool', 'run', '--from', 'mcp-server-git==2025.12.18', 'mcp-server-git'], 'MATCH'],
+    ['npx', ['mcp-server-git@2025.12.18'], 'NO_DATA'],
+    ['uvx', ['mcp-remote==0.1.15'], 'NO_DATA'],
+    ['npm', ['exec', '--', '@sentry/mcp-server@1.2.3'], 'NO_DATA'],
+    ['npx', ['mcp-remote@^0.1.15'], 'UNKNOWN_VERSION'],
+    ['npx', ['mcp-remote@latest'], 'UNKNOWN_VERSION'],
+    ['npx', ['mcp-remote@0.1.15-DEMO_LABEL_PRIVATE'], 'UNKNOWN_VERSION'],
+    ['npx', ['mcp-remote@00.1.15'], 'UNKNOWN_VERSION'],
+    ['npx', ['mcp-remote@1234567890.1.15'], 'UNKNOWN_VERSION'],
+    ['uvx', ['mcp-server-git>=2025.1.1'], 'UNKNOWN_VERSION'],
+    ['npx', ['DEMO_PACKAGE_PRIVATE@1.2.3', 'mcp-remote@0.1.15'], 'UNSUPPORTED'],
+    ['go', ['run', 'mcp-remote@0.1.15'], 'UNSUPPORTED'],
+    ['deno', ['run', 'jsr:mcp-remote@0.1.15'], 'UNSUPPORTED'],
+    ['docker', ['run', 'mcp-remote:0.1.15'], 'UNSUPPORTED'],
+    ['npx', ['mcp-remote==0.1.15'], 'UNSUPPORTED'],
+    ['npx', ['--from', 'mcp-remote@0.1.15', 'example'], 'UNSUPPORTED'],
+  ]) {
+    const result = supply(command, args)
+    assert.doesNotMatch(JSON.stringify(result), /DEMO_[A-Z_]+_PRIVATE/)
+    assert.equal(result.entries[0].declared.status, status, command + ' ' + args[0])
+    assert.equal(advisoryFindings(result).length, status === 'MATCH' ? 1 : 0)
+  }
+  const multi = supply('env', ['npx', '-p', 'mcp-remote@0.1.15', '--package=@playwright/mcp@0.0.39',
+    '-p', 'mcp-remote@0.1.15', 'example'])
+  assert.deepEqual(advisoryFindings(multi).map(f => f.package), ['mcp-remote', '@playwright/mcp'])
+})
+
+test('lock evidence never replaces the declared version or identifies an installed package', () => {
+  for (const [record, status, integrity] of [
+    [undefined, 'MISSING', null],
+    [{ version: '0.1.15', name: 'other' }, 'UNSUPPORTED', null],
+    [{ version: '0.1.15', link: true }, 'UNSUPPORTED', null],
+    [{ version: '0.1.15', resolved: 'file:DEMO_PATH_PRIVATE' }, 'UNSUPPORTED', null],
+    [{ version: '0.1.15', resolved: 'https://DEMO_HOST_PRIVATE/other.tgz' }, 'UNSUPPORTED', null],
+    [{ version: '0.1.15-DEMO_LABEL_PRIVATE' }, 'UNKNOWN_VERSION', null],
+    [{ version: '0.1.15' }, 'MATCH', 'MISSING'],
+    [{ version: '0.1.16', integrity: 'DEMO_KEY_PRIVATE' }, 'NO_MATCH', 'UNRECOGNIZED'],
+    [{ version: '0.1.15', integrity: 'sha512-' + Buffer.alloc(64).toString('base64') }, 'MATCH', 'RECORDED'],
+  ]) {
+    const lock = { 'node_modules/other/node_modules/mcp-remote': { version: '0.1.15' } }
+    if (record) lock['node_modules/mcp-remote'] = record
+    const result = supply('npx', ['mcp-remote@latest'], { snapshot, lock })
+    assert.doesNotMatch(JSON.stringify(result), /DEMO_[A-Z_]+_PRIVATE/)
+    const [entry] = result.entries
+    assert.equal(entry.declared.status, 'UNKNOWN_VERSION')
+    assert.equal(entry.locked.status, status)
+    assert.equal(entry.locked.integrity, integrity)
+    assert.equal(entry.conflict, false)
+    assert.deepEqual(advisoryFindings(result).map(f => f.severity), status === 'MATCH' ? ['WARN'] : [])
+  }
+})
+
+test('supply chain evidence is opt-in and redacted across inventory, text and SARIF', () => {
+  const baseline = JSON.parse(execute(['--path', fixture('supply-chain'), '--json']).stdout)
+  assert.equal(baseline.supplyChain, undefined)
+  assert.deepEqual(advisoryFindings(baseline), [])
+  const args = [...supplyArgs, '--lockfile', fixture('npm-evidence')]
+  const p = execute([...args, '--json', '--inventory'])
+  assert.equal(p.status, 1)
+  const report = JSON.parse(p.stdout)
+  assert.equal(report.files, 1)
+  assert.equal(report.coverage.status, 'COMPLETE')
+  const [bridge, browser, git] = report.supplyChain.entries
+  assert.equal(bridge.conflict, false)
+  assert.equal(bridge.declared.status, 'MATCH')
+  assert.deepEqual(bridge.declared.advisories, bridge.locked.advisories)
+  assert.equal(browser.conflict, true)
+  assert.equal(browser.declared.version, '0.0.40')
+  assert.equal(browser.locked.version, '0.0.39')
+  assert.equal(git.locked.status, 'UNSUPPORTED')
+  const findings = advisoryFindings(report)
+  assert.deepEqual(findings.map(f => [f.advisory, f.severity]), [
+    ['GHSA-6xpm-ggf7-wc3p', 'HIGH'], ['GHSA-6fg3-hvw7-2fwq', 'WARN'], ['GHSA-vjqx-cfc4-9h6v', 'WARN'],
+  ])
+  for (const entry of report.inventory)
+    assert.equal(entry.findingCount, report.findings.filter(f => f.location.startsWith(entry.location)).length)
+  const text = execute(args).stdout
+  assert.match(text, /declared=0\.1\.15 MATCH .*locked=0\.1\.15 MATCH/)
+  assert.match(text, /VERSION CONFLICT/)
+  const [run] = JSON.parse(execute([...args, '--sarif']).stdout).runs
+  assert.deepEqual(run.properties.supplyChain, report.supplyChain)
+  assert.deepEqual(run.results.filter(f => f.ruleId === 'PACKAGE_ADVISORY').map(f => f.properties.advisory),
+    findings.map(f => f.advisory))
+})
+
+test('invalid lockfiles retain configuration findings, fail the scan and never leak paths', t => {
+  const dir = temp(t)
+  const filename = 'DEMO_LOCK_PRIVATE.json'
+  const args = [...supplyArgs, '--json', '--lockfile', filename]
+  for (const [content, code] of [
+    [null, 'NOT_FOUND'], ['{DEMO_BAD_PRIVATE', 'INVALID_JSON'],
+    ['{"lockfileVersion":1}', 'INVALID_LOCKFILE'], ['{"lockfileVersion":3,"packages":[]}', 'INVALID_LOCKFILE'],
+    ['{"lockfileVersion":2,"packages":{}}', null],
+  ]) {
+    if (content) fs.writeFileSync(path.join(dir, filename), content)
+    const p = execute(args, dir)
+    const report = JSON.parse(p.stdout)
+    assert.equal(p.status, code ? 2 : 1)
+    assert.equal(report.coverage.status, code ? 'PARTIAL' : 'COMPLETE')
+    assert.equal(report.errors[0]?.code ?? null, code)
+    assert.equal(report.supplyChain.entries[0].locked.status, code ? 'INVALID' : 'MISSING')
+    assert.equal(report.counts.HIGH, 1)
+  }
+  for (const flags of [[], ['--path', 'foo'], ['--supply-chain'], ['--supply-chain', '--workspace', '.'],
+    [...supplyArgs, '--path', 'foo'], [...supplyArgs, '--lockfile', 'foo']]) {
+    const p = execute([...flags, '--lockfile', filename], dir)
+    assert.equal(p.status, 2)
+    assert.equal(p.stdout, '')
+  }
+})
+
+test('expired advisories retain matches and damaged data cannot produce a negative result', t => {
+  const expires = new Date(snapshot.expires)
+  assert.equal(advisorySnapshot(new Date(expires.getTime() - 1)).status, 'FRESH')
+  const expired = advisorySnapshot(expires)
+  assert.equal(expired.status, 'EXPIRED')
+  assert.equal(supply('npx', ['mcp-remote@0.1.16'], { snapshot: expired }).entries[0].declared.status, 'EXPIRED')
+  assert.equal(advisoryFindings(supply('npx', ['mcp-remote@0.1.15'], { snapshot: expired })).length, 1)
+  const dir = temp(t)
+  const damaged = path.join(dir, 'damaged.mjs')
+  fs.writeFileSync(damaged, fs.readFileSync(cli, 'utf8').replaceAll('GHSA-6xpm-ggf7-wc3p', 'DEMO_TAMPER_PRIVATE'))
+  const p = execute([...supplyArgs, '--json'], dir, {}, damaged)
+  assert.equal(p.status, 2)
+  const report = JSON.parse(p.stdout)
+  assert.equal(report.errors[0].code, 'INVALID_SNAPSHOT')
+  assert.equal(report.supplyChain.snapshot.status, 'INVALID')
+  assert.equal(report.supplyChain.entries[0].declared.status, 'INVALID')
+  assert.deepEqual(advisoryFindings(report), [])
 })
 
 test('SARIF preserves reported findings and levels using only logical locations', () => {

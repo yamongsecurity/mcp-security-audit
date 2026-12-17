@@ -1,10 +1,12 @@
+import type { SupplyInputs } from './supply-chain'
+
 export const isMap = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
 export type Origin = { client: string | null, scope: Scope }
-export type Options = { requireProxy?: boolean, inventory?: boolean, origin?: Origin }
+export type Options = { requireProxy?: boolean, inventory?: boolean, origin?: Origin, supplyChain?: SupplyInputs }
 
 export interface Server {
   command?: string
@@ -36,6 +38,7 @@ export interface Finding extends FindingDetails {
   rule: string
   location: string
   package?: string
+  advisory?: string
   message: string
 }
 

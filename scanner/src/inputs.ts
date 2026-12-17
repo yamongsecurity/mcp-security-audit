@@ -117,6 +117,7 @@ const inputMessages = {
   NOT_DIRECTORY: 'Expected a workspace directory.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
+  INVALID_LOCKFILE: 'Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.',
   INVALID_TOML: 'Invalid or unsupported TOML.',
   INVALID_JSON: 'Invalid JSON or JSONC.',
   INVALID_CONFIG: 'Expected a configuration object.',
@@ -174,7 +175,7 @@ function assertSafeChain(full: string, expectDir = false) {
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
 }
 
-export function readLocal(full: string, codex: boolean) {
+function readText(full: string) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
   const fd = fs.openSync(
@@ -193,16 +194,24 @@ export function readLocal(full: string, codex: boolean) {
       bytes += n
     }
     if (bytes !== stat.size) inputError('CHANGED')
-    const text = buf.toString('utf8', 0, bytes)
-    if (!codex) return parseConfig(text)
-    try {
-      return parseToml(text.replace(/^\uFEFF/, ''), { maxDepth: 64, unsafeKeyBehaviour: 'throw' })
-    } catch {
-      // Parser errors include excerpts of unrelated settings and credentials.
-      inputError('INVALID_TOML')
-    }
+    return buf.toString('utf8', 0, bytes)
   } finally {
     fs.closeSync(fd)
+  }
+}
+
+export function readLockfile(file: string) {
+  return JSON.parse(readText(resolveLocalPath(file)).replace(/^\uFEFF/, '')) as unknown
+}
+
+export function readLocal(full: string, codex: boolean) {
+  const text = readText(full)
+  if (!codex) return parseConfig(text)
+  try {
+    return parseToml(text.replace(/^\uFEFF/, ''), { maxDepth: 64, unsafeKeyBehaviour: 'throw' })
+  } catch {
+    // Parser errors include excerpts of unrelated settings and credentials.
+    inputError('INVALID_TOML')
   }
 }
 
