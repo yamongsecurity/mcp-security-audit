@@ -1,0 +1,76 @@
+# Reglas del escáner
+
+Este catálogo resume las 28 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas describen indicios estáticos, no confirman el comportamiento de un servidor en ejecución.
+
+## Cambios de configuración
+
+Estas reglas requieren una línea base y complementan los hallazgos de configuración. Un ajuste arriesgado que no haya cambiado todavía puede seguir generando su hallazgo original.
+
+| Regla | Qué detecta | Qué revisar |
+|---|---|---|
+| `NEW_SERVER` · WARN | Aparece un destino nuevo o una instancia adicional. | Revise el origen, el comando de inicio y los permisos antes de aprobarlo. |
+| `PERMISSION_EXPANSION` · WARN | Un servidor existente obtiene más acceso, por ejemplo una ruta más amplia, otra variable reenviada o más capacidades. | Reduzca los permisos innecesarios y confirme el cambio concreto. |
+| `AMBIGUOUS_SERVER` · WARN | No se puede asociar con seguridad una instancia actual y la anterior. | Compare las declaraciones manualmente. No confíe en el alias o el orden de la lista para identificar servidores. |
+
+Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría no es un hallazgo por sí sola. Una inspección incompleta no permite inferir eliminaciones. Las excepciones de política deben aprobar un único identificador de cambio y vencen en la fecha indicada. Consulte la [guía de línea base](../policy.md).
+
+## Cadena de suministro
+
+| Regla | Qué detecta | Qué revisar |
+|---|---|---|
+| `PACKAGE_ADVISORY` · HIGH o WARN | Con `--supply-chain`, una versión exacta coincide con un aviso incluido. Por ejemplo, `mcp-remote@0.1.15` coincide con [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). Coincidencias de gravedad alta o crítica en la declaración generan HIGH; las moderadas o solo presentes en el lockfile generan WARN. | Revise el aviso original, actualice la declaración y el lockfile pertinente, y vuelva a ejecutar la comprobación. Solo se evalúan los rangos seleccionados y versiones numéricas exactas. |
+
+El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha de revisión y vencimiento. No se actualiza automáticamente. No cubre dependencias transitivas, contenido instalado ni todos los avisos. Consulte la [documentación de cadena de suministro](../supply-chain.md).
+
+## Credenciales
+
+| Regla | Qué detecta | Mitigación |
+|---|---|---|
+| `DB_PASSWORD` · HIGH | Una URI como `postgres://user:demo@db.invalid/app` contiene una contraseña. | Use un proveedor de credenciales y una URI sin contraseña, como `postgres://user@db.invalid/app`. |
+| `ARG_SECRET` · HIGH | Un argumento como `--token demo`, un encabezado literal o una asignación puede exponer el secreto en la lista de procesos. | Saque la autenticación de los argumentos. Las referencias en opciones secretas también merecen revisión porque pueden expandirse al iniciar. |
+| `REMOTE_SECRET` · HIGH | Una URL con `access_token`, un encabezado `Authorization` literal o un secreto OAuth de Codex contiene una credencial. | Elimine el literal y use una referencia compatible con el cliente cuando exista. Mantenga privados los secretos OAuth necesarios. |
+| `ENV_CREDENTIALS` · INFO | Una variable como `API_KEY=demo` podría contener un valor secreto. | Use referencias de variables admitidas o un proveedor de credenciales. Compruebe `literalCount`; el escáner no recupera el valor referido. |
+
+Los patrones de credenciales son heurísticos. Un resultado no demuestra que el valor sea válido. Los informes pueden incluir nombres conservadores de variables de entorno; revíselos antes de compartir.
+
+## Acceso y aprobaciones
+
+| Regla | Gravedad y ejemplo | Mitigación |
+|---|---|---|
+| `FILESYSTEM_SCOPE` | HIGH cuando una ruta concede acceso a `/`, a una unidad completa, al directorio personal o a datos como `~/.ssh`. | Limite el acceso a un directorio de trabajo específico, por ejemplo `./docs`. Se evalúa el texto de la ruta, sin resolver enlaces ni permisos del sistema. |
+| `GIT_SCOPE` | HIGH si `mcp-server-git` no declara una restricción de repositorio. | Indique `--repository ./checkout` o `-r ./checkout`. Esto no verifica el contenido real del repositorio. |
+| `MEMORY_PATH` | HIGH si `@modelcontextprotocol/server-memory` no tiene `MEMORY_FILE_PATH` no vacío. | Configure una ubicación privada, por ejemplo `./private/memory.jsonl`, y revise sus permisos por separado. El escáner no abre el archivo. |
+| `AUTO_APPROVE` | HIGH para `*` o herramientas de escritura como `writeFile`. WARN para listas restringidas como `readFile`. | Quite las aprobaciones automáticas innecesarias. Una lista vacía elimina esta condición. El nombre de la herramienta no demuestra su comportamiento. |
+| `UNSAFE_CAPABILITY` | HIGH para `deno run -A`, `--allow-all`, `--no-sandbox` o `--dangerously-skip-permissions`. WARN para permisos amplios como `--allow-write`. | Mantenga el aislamiento y conceda únicamente los permisos necesarios. El significado de opciones depende del ejecutable. |
+
+## Inicio y ejecución
+
+| Regla | Gravedad y ejemplo | Mitigación |
+|---|---|---|
+| `TEMP_EXECUTABLE` | HIGH si el punto de entrada ejecutable está en un directorio temporal o Descargas, por ejemplo `node /tmp/server.js`. | Coloque el código revisado en un directorio protegido. Los argumentos de datos, como `--log-file /tmp/app.log`, no son el punto de entrada. |
+| `INLINE_CODE` | WARN para programas integrados como `node -e` o `python -c`. | Mueva el código revisado a un archivo versionado y ejecute ese archivo. El escáner no evalúa el código. |
+| `SHELL_WRAPPER` | WARN para envoltorios como `sh -c`, `powershell -Command` o `npm exec --call`. | Configure directamente el ejecutable y sus argumentos. La regla de mayor prioridad `REMOTE_CODE_PIPE` puede sustituir este aviso. |
+| `REMOTE_CODE_PIPE` | HIGH para comandos de shell que canalizan una descarga de una utilidad reconocida hacia un intérprete. | Elimine la descarga del inicio y use un punto de entrada local verificado. La regla reconoce patrones, no verifica lo descargado. |
+| `ENV_WRAPPER` | WARN cuando `env -S` divide una cadena antes de identificar el ejecutable. | Separe el comando y los argumentos en la configuración. Algunos envoltorios ambiguos impiden identificar el paquete. |
+| `UNPINNED` | WARN si se selecciona una versión flotante, como `npx demo@latest`, una herramienta `uvx` sin versión o una imagen sin etiqueta. | Fije una versión exacta o un digest de imagen. Las etiquetas de imagen pueden cambiar aunque no sean `latest`. No se inspecciona código instalado. |
+
+## Conexiones y contenedores
+
+| Regla | Gravedad y ejemplo | Mitigación |
+|---|---|---|
+| `INSECURE_REMOTE_URL` | HIGH para una URL remota como `http://service.invalid/mcp` o `ws://`. | Use HTTPS o WSS y verifique certificados. No se resuelven dominios ni se comprueba la conexión. |
+| `TLS_DISABLED` | HIGH si variables u opciones como `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY=1` o `--insecure` desactivan la validación. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
+| `PROXY_REVIEW` | WARN si hay variables de proxy que requieren revisión, falta el proxy con `--require-proxy` o un lanzador conocido carece de la opción de activación esperada. | Revise el entorno heredado y el cliente utilizado. Solo medir conexiones reales confirma la ruta. Consulte el estudio de red antes de sacar conclusiones. |
+| `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, o montajes sensibles. | Elimine privilegios y monte solo el directorio necesario. Se analizan opciones antes de la imagen. |
+| `DOCKER_HOST_NET` | WARN para `--network=host` o `--net host`. | Use una red aislada si es compatible. Solo se revisan opciones de inicio del contenedor. |
+
+## Paquetes y mantenimiento
+
+| Regla | Gravedad y ejemplo | Mitigación |
+|---|---|---|
+| `RETIRED` | HIGH para un paquete en la lista local de retirados, como `@modelcontextprotocol/server-postgres`. | Revise una alternativa con mantenimiento activo y elimine la declaración antigua. Fijar la misma versión no elimina el aviso. |
+| `UNMAINTAINED` | WARN para el lanzador local `@notionhq/notion-mcp-server`. | Evalúe una integración compatible y mantenida. Una URL HTTPS sin el lanzador local no activa esta regla. |
+| `BROWSER_SCOPE` | WARN para `@playwright/mcp`, que expone funcionalidad de navegador. | Revise el aislamiento del perfil y las herramientas disponibles. El aviso puede permanecer con `--isolated`; quite `--no-sandbox` para eliminar el hallazgo de capacidades inseguras. |
+| `RUNTIME_INSTALL` | WARN cuando `mcp-server-fetch` no incluye `--no-readability-js`. El procesamiento HTML puede instalar dependencias al primer uso. | Añada la opción si es compatible con el uso previsto. La regla no comprueba si la instalación ocurrió. |
+
+Las listas locales de paquetes y avisos representan una selección revisada. La ausencia de un hallazgo no garantiza que un paquete siga mantenido o libre de vulnerabilidades.
