@@ -24,7 +24,7 @@
 | `FILESYSTEM_SCOPE` | HIGH | 루트, 홈 디렉터리 전체 또는 `~/.ssh` 등 민감한 경로가 포함됩니다. 필요한 작업 폴더만 허용하고 목록의 각 경로를 확인하세요. |
 | `GIT_SCOPE` | HIGH | `mcp-server-git`에 저장소 범위가 없습니다. `--repository ./checkout`처럼 대상 저장소를 명시하세요. |
 | `MEMORY_PATH` | HIGH | 메모리 서버의 `MEMORY_FILE_PATH`가 비어 있거나 없습니다. 개인 전용 경로를 정하고 실제 파일 권한도 점검하세요. |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` 또는 `alwaysAllow`가 `*`나 `writeFile` 같은 작업을 허용하면 HIGH, 일반 읽기 도구만 있어도 WARN입니다. 사용자 확인이 필요한 항목을 자동 승인 목록에서 빼세요. |
+| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` 또는 `alwaysAllow`가 `*`나 `writeFile` 같은 작업을 허용하면 HIGH, 일반 읽기 도구만 있어도 WARN입니다. ChatWise 스냅샷에서 `autoRun`이 켜져 있어도 HIGH입니다. 사용자 확인이 필요한 항목을 자동 승인 목록에서 빼세요. |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno 전체 권한이나 `--no-sandbox` 등은 HIGH, 광범위한 쓰기 권한 등은 WARN입니다. 격리를 유지하고 필요한 권한만 남기세요. |
 
 ## 실행 명령

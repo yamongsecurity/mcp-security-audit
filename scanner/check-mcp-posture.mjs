@@ -108,7 +108,7 @@ var init_clients = __esm({
       client("cherry-studio", "Cherry Studio", "mcpServers", []),
       client("cloudera", "Cloudera AI Agent Studio", "mcpServers", []),
       client("copilot-ide", "GitHub Copilot for JetBrains", "servers", ["$local/github-copilot/intellij/mcp.json"]),
-      client("deepchat", "DeepChat", "mcpServers", []),
+      client("deepchat", "DeepChat", "deepchat", []),
       client("deerflow", "DeerFlow", "mcpServers", ["./extensions_config.json"], true),
       client("dive", "Dive", "mcpServers", ["~/.dive/config/mcp_config.json"]),
       client("eigent", "Eigent", "mcpServers", ["~/.eigent/mcp.json"]),
@@ -2701,8 +2701,8 @@ ${cn.comment}` : item.comment;
 }
 function createPairs(schema4, iterable, ctx) {
   const { replacer } = ctx;
-  const pairs2 = new YAMLSeq(schema4);
-  pairs2.tag = "tag:yaml.org,2002:pairs";
+  const pairs3 = new YAMLSeq(schema4);
+  pairs3.tag = "tag:yaml.org,2002:pairs";
   let i = 0;
   if (iterable && Symbol.iterator in Object(iterable))
     for (let it of iterable) {
@@ -2726,9 +2726,9 @@ function createPairs(schema4, iterable, ctx) {
       } else {
         key = it;
       }
-      pairs2.items.push(createPair(key, value, ctx));
+      pairs3.items.push(createPair(key, value, ctx));
     }
-  return pairs2;
+  return pairs3;
 }
 var pairs;
 var init_pairs = __esm({
@@ -2791,9 +2791,9 @@ var init_omap = __esm({
         return map2;
       }
       static from(schema4, iterable, ctx) {
-        const pairs2 = createPairs(schema4, iterable, ctx);
+        const pairs3 = createPairs(schema4, iterable, ctx);
         const omap2 = new this();
-        omap2.items = pairs2.items;
+        omap2.items = pairs3.items;
         return omap2;
       }
     };
@@ -2805,9 +2805,9 @@ var init_omap = __esm({
       default: false,
       tag: "tag:yaml.org,2002:omap",
       resolve(seq2, onError) {
-        const pairs2 = resolvePairs(seq2, onError);
+        const pairs3 = resolvePairs(seq2, onError);
         const seenKeys = [];
-        for (const { key } of pairs2.items) {
+        for (const { key } of pairs3.items) {
           if (isScalar(key)) {
             if (seenKeys.includes(key.value)) {
               onError(`Ordered maps must not include duplicate keys: ${key.value}`);
@@ -2816,7 +2816,7 @@ var init_omap = __esm({
             }
           }
         }
-        return Object.assign(new YAMLOMap(), pairs2);
+        return Object.assign(new YAMLOMap(), pairs3);
       },
       createNode: (schema4, iterable, ctx) => YAMLOMap.from(schema4, iterable, ctx)
     };
@@ -7923,6 +7923,15 @@ function selectServers(doc, layout, visit3) {
   if (layout === "huggingchat-ui" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
     return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "deepchat-snapshot") {
+    const global = doc.mcpEnabled === true ? "on" : doc.mcpEnabled === false ? "off" : "unknown";
+    for (const group of ["stored", "plugins", "examples"]) visit3(doc[group], "global=" + global + " " + group, true);
+    return;
+  }
+  if (layout === "deepchat") {
+    if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
+    return;
+  }
   if (layout === "sim") {
     if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
     if (Object.hasOwn(doc, "url")) visit3([doc], "server", true);
@@ -8074,7 +8083,7 @@ function profileFields(raw, layout) {
   const options = layout === "continue" && raw.requestOptions !== void 0 ? raw.requestOptions : raw.requestInit;
   const request = isMap2(options) ? options : void 0;
   const headerSource = auth?.headers !== void 0 ? auth : request?.headers !== void 0 ? request : raw;
-  const headers = headerSource === raw && raw.requestHeaders !== void 0 ? "requestHeaders" : "headers";
+  const headers = layout === "deepchat" && raw.customHeaders !== void 0 ? "customHeaders" : headerSource === raw && raw.requestHeaders !== void 0 ? "requestHeaders" : "headers";
   const env = goose ? "envs" : raw.environment !== void 0 ? "environment" : "env";
   const url = goose ? "uri" : raw.baseUrl !== void 0 ? "baseUrl" : raw.base_url !== void 0 ? "base_url" : "url";
   const command = goose ? "cmd" : raw.executable !== void 0 ? "executable" : "command";
@@ -8104,6 +8113,7 @@ function profileServer(raw, layout) {
   if (!fields) return null;
   if (fields.native) return nativeServer(raw, fields.source, layout === "qwenpaw-card");
   const { vector, headerSource, headers, env, url, command } = fields;
+  if (headers === "customHeaders" && (headerSource !== raw || raw.requestHeaders !== void 0)) return null;
   if (command !== "command" && raw.command !== void 0) return null;
   if (vector && raw.args !== void 0) return null;
   if (headerSource !== raw && raw.requestHeaders !== void 0) return null;
@@ -8169,14 +8179,14 @@ function indexJson(text, doc, mark) {
   }
 }
 function serverLocator(lines, list, key, raw, codex, layout) {
-  const server2 = lines.get(list, key);
-  if (!isMap2(raw)) return () => server2;
+  const server = lines.get(list, key);
+  if (!isMap2(raw)) return () => server;
   if (layout) {
     const fields = profileFields(raw, layout);
-    if (!fields) return () => server2;
+    if (!fields) return () => server;
     const { source } = fields;
     const launch2 = lines.get(source, fields.command) ?? lines.get(source, fields.url);
-    const fallback = fields.native ? launch2 ?? server2 : server2 ?? launch2;
+    const fallback = fields.native ? launch2 ?? server : server ?? launch2;
     return (field, member) => {
       const arg = /^\.args\[(\d+)\]$/.exec(field);
       const name = arg ? "args" : field.slice(1);
@@ -8205,7 +8215,7 @@ function serverLocator(lines, list, key, raw, codex, layout) {
   const zed = !codex && isMap2(raw.command) && typeof raw.command.path === "string" ? raw.command : void 0;
   const transport = !codex && !zed && isMap2(raw.transport) ? raw.transport : void 0;
   return (field, member) => {
-    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server2;
+    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
     const arg = /^\.args\[(\d+)\]$/.exec(field);
     const name = arg ? "args" : field.slice(1);
     const nested = zed && ["command", "args", "env"].includes(name) ? zed : transport && ["command", "args", "env", "url", "headers"].includes(name) ? transport : void 0;
@@ -8213,7 +8223,7 @@ function serverLocator(lines, list, key, raw, codex, layout) {
     const parent = nested && nested[actual] != null ? nested : raw;
     const item = arg?.[1] ?? member;
     const point = item === void 0 ? void 0 : lines.get(parent[actual], item);
-    return point ?? lines.get(parent, actual) ?? server2;
+    return point ?? lines.get(parent, actual) ?? server;
   };
 }
 var SourceLines;
@@ -8832,9 +8842,9 @@ var init_inputs = __esm({
       DISCOVERY_LIMIT: "Directory size or depth exceeded the discovery limit. Select individual files with --path.",
       TOO_LARGE: "Configuration exceeds the 8 MiB limit.",
       CHANGED: "File size changed during the scan. Retry after saving.",
-      SNAPSHOT_REQUIRED: "Select a detached Cherry Studio SQLite snapshot created with VACUUM INTO. Do not use the live database.",
+      SNAPSHOT_REQUIRED: "Select a detached SQLite snapshot created with VACUUM INTO. Do not use the live database.",
       SNAPSHOT_CHANGED: "The snapshot changed during inspection. Create a new snapshot and retry.",
-      SNAPSHOT_SCHEMA: "Unrecognized Cherry Studio schema or migration history. Use the MCP JSON export instead.",
+      SNAPSHOT_SCHEMA: "Unrecognized schema or migration history for this client. Check the snapshot version or select MCP JSON.",
       SNAPSHOT_LIMIT: "Snapshot inspection exceeded its time, read or data limits. Use an MCP JSON export.",
       SNAPSHOT_UNREADABLE: "Could not verify the SQLite snapshot. Check for encryption, damage or an incomplete copy.",
       INVALID_BASELINE: "Invalid baseline version, scope or server evidence. Export a new baseline for this input.",
@@ -18909,6 +18919,135 @@ var init_sqlite3 = __esm({
   }
 });
 
+// scanner/src/deepchat.ts
+import { isDeepStrictEqual } from "node:util";
+function deepChatRegistry(mcpEnabled) {
+  const stored = [];
+  const plugins = [];
+  const examples = [];
+  function add(name, raw) {
+    if (typeof name !== "string" || !name.trim() || !isMap2(raw)) return stored.push(null);
+    const { type, enabled, command, args, env, baseUrl, customHeaders, ownerPluginId } = raw;
+    if (type === "inmemory") return;
+    const plugin = raw.source === "plugin" || typeof ownerPluginId === "string" && ownerPluginId.trim() !== "";
+    const list = plugin ? plugins : stored;
+    if (typeof enabled !== "boolean" || ownerPluginId !== void 0 && typeof ownerPluginId !== "string" || command !== void 0 && typeof command !== "string" || baseUrl !== void 0 && typeof baseUrl !== "string" || raw.headers !== void 0 || raw.url !== void 0) return list.push(null);
+    if (type === "stdio") {
+      if (typeof command !== "string" || !command.trim() || baseUrl) return list.push(null);
+      return list.push({ type, command, args, env, enabled, headers: customHeaders });
+    }
+    if (type !== "sse" && type !== "http" || typeof baseUrl !== "string" || !baseUrl.trim() || command)
+      return list.push(null);
+    const preset = presets.get(name);
+    const matches = !plugin && preset && type === "http" && baseUrl === preset[0] && command === "" && isDeepStrictEqual(customHeaders, preset[1]) && isDeepStrictEqual(args, []) && isDeepStrictEqual(env, {}) && raw.authorization === void 0 && raw.source === void 0 && raw.environmentVariables === void 0 && ownerPluginId === void 0 && raw.sourceId === void 0;
+    if (matches) {
+      if (enabled) examples.push({ type, url: baseUrl, enabled });
+      return;
+    }
+    list.push({ type, url: baseUrl, headers: customHeaders, args, env, enabled });
+  }
+  return { doc: { mcpEnabled, stored, plugins, examples }, add };
+}
+var presets;
+var init_deepchat = __esm({
+  "scanner/src/deepchat.ts"() {
+    "use strict";
+    init_model();
+    presets = /* @__PURE__ */ new Map([
+      ["nowledge-mem", ["http://localhost:14242/mcp", { APP: "DeepChat" }]],
+      ["mcd-mcp", ["https://mcp.mcd.cn", { Authorization: "Bearer YOUR_MCP_TOKEN" }]],
+      ["youcom-search", ["https://api.you.com/mcp?profile=free"]],
+      ["serply-search", ["https://api.serply.io/mcp", { "X-Api-Key": "YOUR_SERPLY_API_KEY" }]],
+      ["webz-news-search", ["https://news-search-mcp.webz.io/mcp", { Authorization: "Bearer YOUR_WEBZ_API_TOKEN" }]],
+      ["bowmark-web-data", ["https://api.bowmark.ai/mcp", { Authorization: "Bearer YOUR_BOWMARK_API_KEY" }]],
+      ["skyaccess-empty-legs", ["https://mcp.skyaccess.com/mcp"]],
+      ["cohesivity", ["https://cohesivity.ai/mcp"]],
+      ["keenable-search", ["https://api.keenable.ai/mcp", { "X-Keenable-Title": "DeepChat" }]],
+      ["evolink", ["https://mcp.evolink.ai/mcp"]],
+      ["deed-page", ["https://deed.page/mcp"]],
+      ["sofya-search", ["https://mcp.sofya.co/mcp", { Authorization: "Bearer YOUR_SOFYA_API_KEY" }]],
+      ["specstream-search", ["https://api.specstream.ai/mcp", { Authorization: "Bearer YOUR_SPECSTREAM_API_KEY" }]],
+      ["tapline-web-data", ["https://api.tapline.sh/mcp", { Authorization: "Bearer YOUR_TAPLINE_API_KEY", "User-Agent": "deepchat-mcp" }]]
+    ]);
+  }
+});
+
+// scanner/src/chatwise.ts
+function commandLine(line) {
+  if (typeof line !== "string" || /[\r\n\0]/.test(line)) return null;
+  const words = [];
+  let quote = "";
+  let word = "";
+  let started = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (!quote && (ch === " " || ch === "	")) {
+      if (started) words.push(word);
+      if (words.length > 4096) return null;
+      word = "";
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === quote) quote = "";
+    else if (!quote && (ch === '"' || ch === "'")) quote = ch;
+    else if (ch === "\\" && quote !== "'" && (line[i + 1] === '"' || !quote && line[i + 1] === " "))
+      word += line[++i];
+    else if (!quote && /[|;&<>\x60]/.test(ch)) return null;
+    else word += ch;
+  }
+  if (quote) return null;
+  if (started) words.push(word);
+  if (!words[0]?.trim() || words.length > 4096) return null;
+  return { command: words[0], args: words.slice(1) };
+}
+function pairs2(raw, headers) {
+  if (raw === void 0 || raw === "") return void 0;
+  if (typeof raw !== "string") return null;
+  const result = /* @__PURE__ */ Object.create(null);
+  const seen = /* @__PURE__ */ new Set();
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const at = line.indexOf("=");
+    if (at <= 0) return null;
+    const key = line.slice(0, at);
+    const canonical = headers ? key.toLowerCase() : key;
+    if (!/^[a-z0-9_.-]+$/i.test(key) || seen.has(canonical)) return null;
+    seen.add(canonical);
+    try {
+      const value = JSON.parse(line.slice(at + 1));
+      if (typeof value !== "string") return null;
+      result[key] = value;
+    } catch {
+      return null;
+    }
+  }
+  return result;
+}
+function chatWiseServer(config, enabled, autoRun) {
+  if (!isMap2(config) || ![enabled, autoRun].every((v2) => v2 === 0 || v2 === 1 || v2 === null)) return null;
+  const { type, command, args, env, url, headers } = config;
+  if (args !== void 0) return null;
+  const common = {
+    type,
+    enabled: enabled === null ? void 0 : enabled === 1,
+    autoApprove: autoRun === 1 ? ["*"] : void 0
+  };
+  if (type === "stdio" && url === void 0 && headers === void 0) {
+    const launch2 = commandLine(command);
+    return launch2 && { ...common, ...launch2, env: pairs2(env, false) };
+  }
+  if ((type === "http" || type === "sse") && typeof url === "string" && command === void 0 && env === void 0)
+    return { ...common, url, headers: pairs2(headers, true) };
+  return null;
+}
+var init_chatwise = __esm({
+  "scanner/src/chatwise.ts"() {
+    "use strict";
+    init_model();
+  }
+});
+
 // scanner/src/sqlite.ts
 var sqlite_exports = {};
 __export(sqlite_exports, {
@@ -18988,24 +19127,44 @@ function snapshotVfs(sqlite, fd, size) {
   });
   return () => remaining < 0;
 }
-function validateSchema(db) {
-  for (const [name, columns] of [
-    ["__drizzle_migrations", ["hash", "created_at"]],
-    ["mcp_server", ["type", "base_url", "command", "args", "env", "headers", "is_active"]]
-  ]) {
+function validateTables(db, tables) {
+  for (const [name, columns] of Object.entries(tables)) {
     const sql = db.selectValue("SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=?", [name]);
     if (typeof sql !== "string" || !/^CREATE TABLE /i.test(sql)) inputError("SNAPSHOT_SCHEMA");
     const fields = db.selectObjects("PRAGMA main.table_xinfo(" + name + ")");
-    for (const column of columns) {
+    for (const [column, type] of Object.entries(columns)) {
       const field = fields.find((f) => f.name === column);
-      const type = column === "is_active" ? "integer" : column === "created_at" ? "numeric" : "text";
       if (!field || field.hidden !== 0 || String(field.type).toLowerCase() !== type)
         inputError("SNAPSHOT_SCHEMA");
     }
+    if (db.selectValue("PRAGMA main.quick_check(" + name + ")") !== "ok") inputError("SNAPSHOT_UNREADABLE");
   }
+}
+function cherryStudio(db) {
+  validateTables(db, {
+    __drizzle_migrations: { hash: "text", created_at: "numeric" },
+    mcp_server: {
+      type: "text",
+      base_url: "text",
+      command: "text",
+      args: "text",
+      env: "text",
+      headers: "text",
+      is_active: "integer"
+    }
+  });
   const rows = db.selectArrays("SELECT created_at, hash FROM main.__drizzle_migrations NOT INDEXED ORDER BY created_at LIMIT 53");
   if (rows.length !== 52 || !rows.every(([time, hash]) => Number.isSafeInteger(time) && typeof hash === "string") || !histories.has(createHash3("sha256").update(JSON.stringify(rows)).digest("hex")))
     inputError("SNAPSHOT_SCHEMA");
+  const mcpServers = {};
+  readRows(
+    db,
+    "SELECT type, base_url, command, args, env, headers, is_active FROM main.mcp_server NOT INDEXED",
+    (row, index) => {
+      if (row.type !== "inMemory") mcpServers[index] = cherryServer(row);
+    }
+  );
+  return { mcpServers };
 }
 function jsonField(value) {
   if (value === null) return void 0;
@@ -19016,7 +19175,7 @@ function jsonField(value) {
     return null;
   }
 }
-function server(row) {
+function cherryServer(row) {
   const { type, command, base_url: url, is_active: active } = row;
   if (active !== 0 && active !== 1) return null;
   if (type === "stdio") {
@@ -19034,21 +19193,60 @@ function server(row) {
     enabled: active === 1
   };
 }
-function registry(db) {
-  const mcpServers = {};
+function readRows(db, sql, visit3) {
   let rows = 0;
   let bytes = 0;
-  db.exec("SELECT type, base_url, command, args, env, headers, is_active FROM main.mcp_server NOT INDEXED LIMIT 257", {
+  db.exec(sql + " LIMIT 257", {
     rowMode: "object",
     callback(row) {
       for (const v2 of Object.values(row)) if (typeof v2 === "string") bytes += Buffer.byteLength(v2);
       if (++rows > 256 || bytes > 2 * 1024 * 1024) inputError("SNAPSHOT_LIMIT");
-      if (row.type !== "inMemory") mcpServers[rows] = server(row);
+      visit3(row, rows);
     }
+  });
+}
+function deepChat(db) {
+  validateTables(db, {
+    schema_versions: { version: "integer", applied_at: "integer" },
+    config_migrations: { id: "text", applied_at: "integer" },
+    mcp_settings: { key: "text", value_json: "text" },
+    mcp_servers: { name: "text", config_json: "text", sort_order: "integer" }
+  });
+  const migrations = [
+    "app-startup-state-v1",
+    "config-presenter-sqlite-v1",
+    "portable-sync-settings-v1",
+    "raw-provider-model-facts-v1",
+    "sensitive-config-sqlite-v1",
+    "user-model-config-only-v1"
+  ];
+  const ids = db.selectArrays("SELECT id FROM main.config_migrations NOT INDEXED ORDER BY id COLLATE BINARY LIMIT 7");
+  if (db.selectValue("SELECT MAX(version) FROM main.schema_versions NOT INDEXED") !== 70 || ids.length !== migrations.length || !ids.every(([id], i) => id === migrations[i])) inputError("SNAPSHOT_SCHEMA");
+  const settings = db.selectArrays("SELECT value_json FROM main.mcp_settings NOT INDEXED WHERE key='mcpEnabled' LIMIT 2");
+  const enabled = settings.length ? jsonField(settings[0][0]) : void 0;
+  if (settings.length > 1 || settings.length && typeof enabled !== "boolean") inputError("SNAPSHOT_SCHEMA");
+  const registry = deepChatRegistry(enabled);
+  readRows(db, "SELECT name, config_json FROM main.mcp_servers NOT INDEXED", (row) => {
+    registry.add(row.name, jsonField(row.config_json));
+  });
+  return registry.doc;
+}
+function chatWise(db) {
+  validateTables(db, {
+    _sqlx_migrations: { version: "bigint", success: "boolean", checksum: "blob" },
+    tool: { config: "text", enabled: "integer", displayId: "text", autoRun: "integer", excludedTools: "text" }
+  });
+  const rows = db.selectArrays(`SELECT version, success,
+    CASE WHEN typeof(checksum)='blob' AND length(checksum)=48 THEN hex(checksum) END
+    FROM main._sqlx_migrations NOT INDEXED ORDER BY version LIMIT 37`);
+  if (rows.length !== 36 || createHash3("sha256").update(JSON.stringify(rows)).digest("hex") !== "6ea3eb419b25aa8970423f40b568a64eb7166daa1cca9b06d4ae08b7448963e6") inputError("SNAPSHOT_SCHEMA");
+  const mcpServers = {};
+  readRows(db, "SELECT config, enabled, autoRun FROM main.tool NOT INDEXED", (row, index) => {
+    mcpServers[index] = chatWiseServer(jsonField(row.config), row.enabled, row.autoRun);
   });
   return { mcpServers };
 }
-async function extractSnapshot(fd, size) {
+async function extractSnapshot(fd, size, client2) {
   const sqlite = await loadSQLite();
   const c = sqlite.capi;
   const exceeded = snapshotVfs(sqlite, fd, size);
@@ -19059,11 +19257,10 @@ async function extractSnapshot(fd, size) {
     c.sqlite3_limit(db, c.SQLITE_LIMIT_LENGTH, 512 * 1024);
     c.sqlite3_limit(db, c.SQLITE_LIMIT_ATTACHED, 0);
     db.exec("PRAGMA hard_heap_limit=16777216; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;");
-    validateSchema(db);
-    for (const table of ["__drizzle_migrations", "mcp_server"]) {
-      if (db.selectValue("PRAGMA main.quick_check(" + table + ")") !== "ok") inputError("SNAPSHOT_UNREADABLE");
-    }
-    return registry(db);
+    if (client2 === "cherry-studio") return cherryStudio(db);
+    if (client2 === "deepchat") return deepChat(db);
+    if (client2 === "chatwise") return chatWise(db);
+    inputError("SNAPSHOT_SCHEMA");
   } catch (error) {
     if (exceeded() || error instanceof sqlite.SQLite3Error && (error.resultCode === c.SQLITE_TOOBIG || error.resultCode === c.SQLITE_NOMEM)) inputError("SNAPSHOT_LIMIT");
     throw error;
@@ -19078,6 +19275,8 @@ var init_sqlite = __esm({
     init_node();
     init_sqlite3();
     init_inputs();
+    init_deepchat();
+    init_chatwise();
     histories = /* @__PURE__ */ new Set([
       "42c69d65605ffd2de9ea8cc7c2ae1bcdb613d90fc9a3cfed7838acebe2a83602",
       "c7cd67cc6a21021db8a4e29713b4c445ad7ac986ba69f4a983d217427aff0f0a",
@@ -19098,10 +19297,15 @@ init_inputs();
 import fs2 from "node:fs";
 import path3 from "node:path";
 import { Worker } from "node:worker_threads";
-var snapshotWorker = "mcp-security-audit/cherry-snapshot";
-async function extract(fd, size) {
+var snapshotWorker = "mcp-security-audit/sqlite-snapshot";
+var snapshotClients = /* @__PURE__ */ new Map([
+  ["--cherry-snapshot", "cherry-studio"],
+  ["--deepchat-snapshot", "deepchat"],
+  ["--chatwise-snapshot", "chatwise"]
+]);
+async function extract(fd, size, client2) {
   const worker = new Worker(new URL(import.meta.url), {
-    workerData: { kind: snapshotWorker, fd, size },
+    workerData: { kind: snapshotWorker, fd, size, client: client2 },
     env: {},
     execArgv: [],
     stdout: true,
@@ -19134,8 +19338,8 @@ function checkDetached(full, expected) {
     if (fs2.lstatSync(full + suffix, { throwIfNoEntry: false })) inputError("SNAPSHOT_REQUIRED");
   }
 }
-async function readSnapshot(full) {
-  if (path3.basename(full).toLowerCase() === "cherrystudio.sqlite") inputError("SNAPSHOT_REQUIRED");
+async function readSnapshot(full, client2) {
+  if (["cherrystudio.sqlite", "agent.db", "app.db"].includes(path3.basename(full).toLowerCase())) inputError("SNAPSHOT_REQUIRED");
   const fd = openLocal(full);
   try {
     const st = fs2.fstatSync(fd, { bigint: true });
@@ -19147,7 +19351,7 @@ async function readSnapshot(full) {
     if (header[18] !== 1 || header[19] !== 1) inputError("SNAPSHOT_REQUIRED");
     const pageSize = header.readUInt16BE(16) === 1 ? 65536 : header.readUInt16BE(16);
     if (pageSize < 512 || (pageSize & pageSize - 1) !== 0 || header.readUInt32BE(24) !== header.readUInt32BE(92) || header.readUInt32BE(28) * pageSize !== Number(st.size)) inputError("SNAPSHOT_UNREADABLE");
-    const doc = await extract(fd, Number(st.size));
+    const doc = await extract(fd, Number(st.size), client2);
     if (identity(fs2.fstatSync(fd, { bigint: true })) !== expected) inputError("SNAPSHOT_CHANGED");
     checkDetached(full, expected);
     return doc;
@@ -19606,11 +19810,11 @@ function launch(command, args, start) {
 }
 
 // scanner/src/inventory.ts
-function transportOf(server2, client2) {
-  const remote = server2.url?.trim() || server2.serverUrl?.trim() || server2.httpUrl?.trim();
-  if (server2.command?.trim()) return remote ? "unknown" : "stdio";
-  if (server2.type === "sse") return "sse";
-  if (client2 === "Codex" || server2.httpUrl?.trim() || server2.type === "http" || server2.type === "streamable-http")
+function transportOf(server, client2) {
+  const remote = server.url?.trim() || server.serverUrl?.trim() || server.httpUrl?.trim();
+  if (server.command?.trim()) return remote ? "unknown" : "stdio";
+  if (server.type === "sse") return "sse";
+  if (client2 === "Codex" || server.httpUrl?.trim() || server.type === "http" || server.type === "streamable-http")
     return "http";
   return "remote";
 }
@@ -19619,18 +19823,18 @@ function declaredEnabled({ enabled, disabled }) {
   if (typeof disabled !== "boolean" || enabled !== void 0 && enabled !== !disabled) return null;
   return !disabled;
 }
-function inventoryEntry(server2, launch2, location, origin, findingCount) {
+function inventoryEntry(server, launch2, location, origin, findingCount) {
   const name = known.has(launch2.name) ? launch2.name : null;
   const version = name && launch2.version && /^v?\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(launch2.version) ? launch2.version : null;
   return {
     location,
     client: origin.client,
     scope: origin.scope,
-    transport: transportOf(server2, origin.client),
+    transport: transportOf(server, origin.client),
     runner: publicRunner(launch2.runner),
     package: name,
     declaredVersion: version,
-    enabled: declaredEnabled(server2),
+    enabled: declaredEnabled(server),
     findingCount
   };
 }
@@ -19711,15 +19915,15 @@ function inspectRemoteUrl(rawUrl, field, add) {
     );
   }
 }
-function checkEndpoints(server2, options, add) {
+function checkEndpoints(server, options, add) {
   const codex = options.origin?.client === "Codex";
   const { layout } = options;
   for (const urlField of ["url", "serverUrl", "httpUrl"]) {
-    if (typeof server2[urlField] === "string" && server2[urlField].trim()) {
-      inspectRemoteUrl(credentialValue(server2[urlField].trim(), layout), "." + urlField, add);
+    if (typeof server[urlField] === "string" && server[urlField].trim()) {
+      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add);
     }
   }
-  if (codex && typeof server2.oauthClientSecret === "string" && server2.oauthClientSecret.trim() && !reference.test(server2.oauthClientSecret.trim())) {
+  if (codex && typeof server.oauthClientSecret === "string" && server.oauthClientSecret.trim() && !reference.test(server.oauthClientSecret.trim())) {
     add(
       "HIGH",
       "REMOTE_SECRET",
@@ -19728,9 +19932,9 @@ function checkEndpoints(server2, options, add) {
       { value: MASK }
     );
   }
-  if (layout === "continue" && server2.url && server2.apiKey && literalHeader("Authorization", server2.apiKey, layout))
+  if (layout === "continue" && server.url && server.apiKey && literalHeader("Authorization", server.apiKey, layout))
     add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
-  for (const [hk, hv] of Object.entries(server2.headers ?? {})) {
+  for (const [hk, hv] of Object.entries(server.headers ?? {})) {
     if (literalHeader(hk, hv, layout)) {
       add(
         "HIGH",
@@ -19986,10 +20190,10 @@ function mountSource(key, spec) {
   const separator = spec.indexOf(":", prefix.length);
   return separator < 0 ? "" : spec.slice(0, separator);
 }
-function checkServer(server2, location, inherited, home, findings, options, locate) {
-  const configured = server2.env || {};
-  const args = server2.args || [];
-  const command = server2.command || "";
+function checkServer(server, location, inherited, home, findings, options, locate) {
+  const configured = server.env || {};
+  const args = server.args || [];
+  const command = server.command || "";
   const context = unwrapEnv(command, args, configured, inherited);
   const { start, env, host, positions, unresolved } = context;
   const envLocation = (...keys) => {
@@ -20026,7 +20230,7 @@ function checkServer(server2, location, inherited, home, findings, options, loca
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
   if (name === "@notionhq/notion-mcp-server")
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
-  checkEndpoints(server2, options, add);
+  checkEndpoints(server, options, add);
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add);
   }
@@ -20114,7 +20318,7 @@ function checkServer(server2, location, inherited, home, findings, options, loca
     );
   }
   for (const field of ["autoApprove", "alwaysAllow"]) {
-    const list = server2[field];
+    const list = server[field];
     if (!Array.isArray(list)) continue;
     const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
     if (!names2.length) continue;
@@ -20224,12 +20428,12 @@ function endpoint(value) {
   }
   return null;
 }
-function identity2({ server: server2, launch: launch2, context }) {
-  const urls = [server2.url, server2.serverUrl, server2.httpUrl].filter((v2) => Boolean(v2?.trim()));
-  if (urls.length) return !server2.command && urls.length === 1 ? endpoint(urls[0]) : null;
+function identity2({ server, launch: launch2, context }) {
+  const urls = [server.url, server.serverUrl, server.httpUrl].filter((v2) => Boolean(v2?.trim()));
+  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0]) : null;
   const { runner, packages, scriptIndex, targetIndex, name } = launch2;
   if (context.unresolved !== void 0 || launch2.inlineIndex !== void 0 || launch2.shellCommand !== void 0 || runner === "cmd") return null;
-  const args = server2.args ?? [];
+  const args = server.args ?? [];
   const base = ["local", context.command, runner];
   if (launch2.containerOptions) {
     const image = args[targetIndex]?.split("@")[0].replace(/:[^/]*$/, "");
@@ -20271,7 +20475,7 @@ var Capture = class {
   ancestors = 0;
   record(entry, relative) {
     if (this.current.length >= maxServers || (entry.project?.length ?? 0) > 4096) inputError("COMPARISON_LIMIT");
-    const { server: server2, origin, raw, launch: launch2, context, locate, location } = entry;
+    const { server, origin, raw, launch: launch2, context, locate, location } = entry;
     const { salt } = this.baseline;
     const points = /* @__PURE__ */ new Map();
     const ancestors = /* @__PURE__ */ new Map();
@@ -20286,13 +20490,13 @@ var Capture = class {
       return id;
     };
     const target = identity2(entry);
-    const enabled = declaredEnabled(server2);
-    if (enabled === null && (server2.enabled !== void 0 || server2.disabled !== void 0))
+    const enabled = declaredEnabled(server);
+    if (enabled === null && (server.enabled !== void 0 || server.disabled !== void 0))
       inputError("INVALID_PERMISSIONS");
-    const endpointField = server2.command ? ".command" : server2.url ? ".url" : server2.httpUrl ? ".httpUrl" : ".serverUrl";
+    const endpointField = server.command ? ".command" : server.url ? ".url" : server.httpUrl ? ".httpUrl" : ".serverUrl";
     mark("server", locate?.(endpointField));
-    mark("ENABLEMENT", locate?.(server2.disabled === void 0 ? ".enabled" : ".disabled"));
-    const approvals = ["autoApprove", "alwaysAllow"].flatMap((field) => names(server2[field]).map((name, i) => grant("AUTO_APPROVE", name, locate?.("." + field, i))));
+    mark("ENABLEMENT", locate?.(server.disabled === void 0 ? ".enabled" : ".disabled"));
+    const approvals = ["autoApprove", "alwaysAllow"].flatMap((field) => names(server[field]).map((name, i) => grant("AUTO_APPROVE", name, locate?.("." + field, i))));
     const codex = origin.client === "Codex";
     const restricted = codex && raw.enabled_tools !== void 0;
     const tools = (field) => names(raw[field]).map((v2, i) => grant("CODEX_TOOLS", v2, locate?.("." + field, i)));
@@ -20324,7 +20528,7 @@ var Capture = class {
       ancestors.set(key, parents);
     };
     if (launch2.name === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
-      server2.args?.forEach((arg, i) => {
+      server.args?.forEach((arg, i) => {
         if (i >= launch2.offset && (!arg.startsWith("-") || arg.startsWith("--dir=")))
           directory(arg.replace(/^--dir=/, ""), locate?.(".args", i));
       });
@@ -20350,7 +20554,7 @@ var Capture = class {
     }
     if (entry.unrestrictedGit) capabilities.push(grant("CAPABILITY", "unrestricted-git", locate?.(".args")));
     for (const i of entry.capabilities) {
-      const flag = i === launch2.denoAllIndex ? "--allow-all" : server2.args[i].toLowerCase();
+      const flag = i === launch2.denoAllIndex ? "--allow-all" : server.args[i].toLowerCase();
       capabilities.push(grant("CAPABILITY", flag, locate?.(".args", i)));
     }
     const state = {
@@ -20733,8 +20937,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
     const checks = layout === options.layout ? options : { ...options, layout };
     Object.entries(list).forEach(([key, entry], index) => {
       if (layout === "extensions" && isMap2(entry) && typeof entry.type === "string" && ["builtin", "platform", "frontend", "inline_python"].includes(entry.type)) return;
-      const server2 = codex ? normalizeCodex(entry) : layout && isMap2(entry) ? profileServer(entry, layout) : normalizeServerEntry(entry);
-      if (!isServer(server2)) {
+      const server = codex ? normalizeCodex(entry) : layout && isMap2(entry) ? profileServer(entry, layout) : normalizeServerEntry(entry);
+      if (!isServer(server)) {
         invalid2++;
         return;
       }
@@ -20743,11 +20947,11 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const before = findings.length;
       const lines = options.lines;
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
-      const evidence = checkServer(server2, location, host, home, findings, checks, locate);
+      const evidence = checkServer(server, location, host, home, findings, checks, locate);
       const { launch: launch2 } = evidence;
       if (options.observe && isMap2(entry)) {
         options.observe({
-          server: server2,
+          server,
           ...evidence,
           raw: entry,
           location,
@@ -20764,7 +20968,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
           if (!findings[i].point) inputError("UNKNOWN_LOCATION");
       }
       if (inventory)
-        inventory.push(inventoryEntry(server2, launch2, location, { client: client2, scope }, findings.length - before));
+        inventory.push(inventoryEntry(server, launch2, location, { client: client2, scope }, findings.length - before));
     });
   };
   if (selection) {
@@ -20990,7 +21194,7 @@ function sarif(report) {
 
 // scanner/src/cli.ts
 init_inputs();
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--cherry-snapshot FILE | --client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--cherry-snapshot FILE | --deepchat-snapshot FILE | --chatwise-snapshot FILE | --client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
 var help = [
   usage,
   "",
@@ -21001,6 +21205,8 @@ var help = [
   "  --list-clients    Show client IDs and modes (auto, shared project file, export).",
   "  --client ID       Use the selected configuration layout for one --path file.",
   "  --cherry-snapshot FILE  Inspect one detached Cherry Studio SQLite snapshot (VACUUM INTO).",
+  "  --deepchat-snapshot FILE  Inspect one detached DeepChat SQLite snapshot (VACUUM INTO).",
+  "  --chatwise-snapshot FILE  Inspect one detached ChatWise SQLite snapshot (VACUUM INTO).",
   "                         Use alone or with reporting, --require-proxy or --supply-chain.",
   "  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.",
   "  --workspace DIR   Search for project configs up to five levels deep.",
@@ -21070,8 +21276,16 @@ async function main(argv) {
       if (!client2) return usageError(json);
       continue;
     }
-    if (argv[i] === "--cherry-snapshot" && !snapshot && argv[i + 1] && !argv[i + 1].startsWith("--")) {
-      snapshot = argv[++i];
+    const snapshotId = snapshotClients.get(argv[i]);
+    if (snapshotId && !snapshot && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      snapshot = snapshotId;
+      const profile = clients.find((c) => c.id === snapshotId);
+      custom.push({
+        source: profile.name + " snapshot",
+        file: argv[++i],
+        origin: { client: profile.name, scope: "unknown" },
+        layout: snapshotId === "deepchat" ? "deepchat-snapshot" : profile.layout
+      });
       continue;
     }
     if (argv[i] === "--path" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
@@ -21084,16 +21298,8 @@ async function main(argv) {
     }
     return usageError(json);
   }
-  if (snapshot) {
-    if (client2 || custom.length || workspaces.length || root || emit || baseline || lockfile) return usageError(json);
-    const cherry = clients.find((c) => c.id === "cherry-studio");
-    custom.push({
-      source: cherry.name + " snapshot",
-      file: snapshot,
-      origin: { client: cherry.name, scope: "unknown" },
-      layout: cherry.layout
-    });
-  }
+  if (snapshot && (client2 || custom.length !== 1 || workspaces.length || root || emit || baseline || lockfile))
+    return usageError(json);
   if (client2) {
     if (custom.length !== 1 || workspaces.length) return usageError(json);
     custom[0].origin.client = client2.name;
@@ -21186,7 +21392,7 @@ async function main(argv) {
     try {
       full = resolveLocalPath(file);
       if (seen.has(full)) continue;
-      const doc = snapshot ? await readSnapshot(full) : configuredJson ? readLocalJson(full) : readLocal(full, lines);
+      const doc = snapshot ? await readSnapshot(full, snapshot) : configuredJson ? readLocalJson(full) : readLocal(full, lines);
       const relative = capture && workspaces.length ? path7.relative(resolveLocalPath(workspaces[0]), full).split(path7.sep).join("/") : "";
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy,
@@ -21274,7 +21480,7 @@ async function run() {
   if (!isMainThread && workerData?.kind === snapshotWorker) {
     try {
       const { extractSnapshot: extractSnapshot2 } = await Promise.resolve().then(() => (init_sqlite(), sqlite_exports));
-      parentPort.postMessage({ doc: await extractSnapshot2(workerData.fd, workerData.size) });
+      parentPort.postMessage({ doc: await extractSnapshot2(workerData.fd, workerData.size, workerData.client) });
     } catch (error) {
       parentPort.postMessage({ error: errorCode(error) });
     }

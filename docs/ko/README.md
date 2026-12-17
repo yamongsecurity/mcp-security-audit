@@ -78,7 +78,7 @@ Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스�
 
 예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
 
-Cherry Studio v2.2.8의 [SQLite 스냅샷](../scanning.md#cherry-studio-snapshots)은 `--cherry-snapshot FILE --inventory`로 직접 지정할 수 있습니다. `VACUUM INTO`로 만든 별도 사본만 사용하세요. 대화와 인증 정보가 포함될 수 있으니 비공개로 보관하세요. 기본 검사는 앱 DB를 열지 않습니다.
+앱에서 분리한 [SQLite 스냅샷](../scanning.md#sqlite-snapshots)은 Cherry Studio v2.2.8에서 `--cherry-snapshot FILE`, DeepChat v1.1.5에서 `--deepchat-snapshot FILE`, ChatWise 26.9.1에서 `--chatwise-snapshot FILE`로 지정합니다. `--inventory`를 붙이면 비활성 서버를 포함해 검사한 목록을 확인할 수 있습니다. `VACUUM INTO`로 만든 별도 사본만 사용하세요. 대화와 인증 정보가 포함될 수 있으니 비공개로 보관하세요. 기본 검사는 앱 DB를 열지 않습니다.
 
 다른 위치의 텍스트 설정 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다. 이 방식은 앱의 데이터베이스, 브라우저 저장소, 클라우드 계정에 접근하지 않습니다. 검사 결과만으로 앱이 실제로 불러온 설정이나 실행 중인 서버를 알 수 없습니다.
 

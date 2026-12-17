@@ -63,6 +63,15 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
   if (layout === 'huggingchat-ui' || ((layout === 'nomi' || layout === 'llama-cpp') && Array.isArray(doc)))
     return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'deepchat-snapshot') {
+    const global = doc.mcpEnabled === true ? 'on' : doc.mcpEnabled === false ? 'off' : 'unknown'
+    for (const group of ['stored', 'plugins', 'examples']) visit(doc[group], 'global=' + global + ' ' + group, true)
+    return
+  }
+  if (layout === 'deepchat') {
+    if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
+    return
+  }
   if (layout === 'sim') {
     if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
     if (Object.hasOwn(doc, 'url')) visit([doc], 'server', true)
@@ -218,7 +227,8 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
   const options = layout === 'continue' && raw.requestOptions !== undefined ? raw.requestOptions : raw.requestInit
   const request = isMap(options) ? options : undefined
   const headerSource = auth?.headers !== undefined ? auth : request?.headers !== undefined ? request : raw
-  const headers = headerSource === raw && raw.requestHeaders !== undefined ? 'requestHeaders' : 'headers'
+  const headers = layout === 'deepchat' && raw.customHeaders !== undefined ? 'customHeaders' :
+    headerSource === raw && raw.requestHeaders !== undefined ? 'requestHeaders' : 'headers'
   const env = goose ? 'envs' : raw.environment !== undefined ? 'environment' : 'env'
   const url = goose ? 'uri' : raw.baseUrl !== undefined ? 'baseUrl' : raw.base_url !== undefined ? 'base_url' : 'url'
   const command = goose ? 'cmd' : raw.executable !== undefined ? 'executable' : 'command'
@@ -252,6 +262,7 @@ export function profileServer(raw: Record<string, unknown>, layout: Layout) {
   if (!fields) return null
   if (fields.native) return nativeServer(raw, fields.source, layout === 'qwenpaw-card')
   const { vector, headerSource, headers, env, url, command } = fields
+  if (headers === 'customHeaders' && (headerSource !== raw || raw.requestHeaders !== undefined)) return null
   if (command !== 'command' && raw.command !== undefined) return null
   if (vector && raw.args !== undefined) return null
   if (headerSource !== raw && raw.requestHeaders !== undefined) return null
