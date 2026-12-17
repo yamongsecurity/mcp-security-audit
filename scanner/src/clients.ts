@@ -3,7 +3,8 @@
 export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 'opencode' |
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'list' | 'map' |
-  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card'
+  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
+  'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
 export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw'
@@ -29,6 +30,9 @@ export function discoveryMode(profile: Client) {
   if (typeof profile.paths === 'string') return 'shared'
   return profile.paths?.length === 0 ? 'export' : 'auto'
 }
+
+export const llamaCpp = client('llama-cpp', 'llama.cpp Web UI', 'llama-cpp')
+export const llamaServer = 'llama.cpp server'
 
 export const clients: Client[] = [
   // These clients have platform-specific paths and legacy source labels in inputs.ts.
@@ -104,7 +108,7 @@ export const clients: Client[] = [
   client('archon', 'Archon', 'wrapped-map', [{ root: './.archon/mcp', directory: 'archon' }]),
   client('astrbot', 'AstrBot', 'mcpServers', ['~/.astrbot/data/mcp_server.json', './data/mcp_server.json']),
   client('better-chatbot', 'Better Chatbot', 'map', ['./.mcp-config.json']),
-  client('browser-use', 'Browser Use WebUI', 'mcpServers', []),
+  client('browser-use', 'Browser Use WebUI', 'browser-use', []),
   client('chatbox', 'Chatbox', 'settings.mcp.servers[]', ['$app/xyz.chatboxapp.app/config.json'], true),
   client('chatwise', 'ChatWise', 'mcpServers', []),
   client('cherry-studio', 'Cherry Studio', 'mcpServers', []),
@@ -122,7 +126,7 @@ export const clients: Client[] = [
   client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', ['./.ai/mcp/mcp.json']),
   client('langflow', 'Langflow', 'mcpServers', []),
   client('litellm', 'LiteLLM', 'mcp_servers', ['./litellm_config.yaml'], true),
-  client('llama-cpp', 'llama.cpp Web UI', 'list', []),
+  llamaCpp,
   client('lobe', 'LobeHub', 'mcpServers', []),
   client('maxkb', 'MaxKB', 'map', []),
   client('mcpc', 'Apify mcpc', 'mcpServers', 'mcp.json'),

@@ -24,10 +24,12 @@ function discoveryMode(profile) {
   if (typeof profile.paths === "string") return "shared";
   return profile.paths?.length === 0 ? "export" : "auto";
 }
-var clients;
+var llamaCpp, llamaServer, clients;
 var init_clients = __esm({
   "scanner/src/clients.ts"() {
     "use strict";
+    llamaCpp = client("llama-cpp", "llama.cpp Web UI", "llama-cpp");
+    llamaServer = "llama.cpp server";
     clients = [
       // These clients have platform-specific paths and legacy source labels in inputs.ts.
       client("claude-desktop", "Claude Desktop", "mcpServers"),
@@ -100,7 +102,7 @@ var init_clients = __esm({
       client("archon", "Archon", "wrapped-map", [{ root: "./.archon/mcp", directory: "archon" }]),
       client("astrbot", "AstrBot", "mcpServers", ["~/.astrbot/data/mcp_server.json", "./data/mcp_server.json"]),
       client("better-chatbot", "Better Chatbot", "map", ["./.mcp-config.json"]),
-      client("browser-use", "Browser Use WebUI", "mcpServers", []),
+      client("browser-use", "Browser Use WebUI", "browser-use", []),
       client("chatbox", "Chatbox", "settings.mcp.servers[]", ["$app/xyz.chatboxapp.app/config.json"], true),
       client("chatwise", "ChatWise", "mcpServers", []),
       client("cherry-studio", "Cherry Studio", "mcpServers", []),
@@ -118,7 +120,7 @@ var init_clients = __esm({
       client("jetbrains-ai", "JetBrains AI Assistant", "mcpServers", ["./.ai/mcp/mcp.json"]),
       client("langflow", "Langflow", "mcpServers", []),
       client("litellm", "LiteLLM", "mcp_servers", ["./litellm_config.yaml"], true),
-      client("llama-cpp", "llama.cpp Web UI", "list", []),
+      llamaCpp,
       client("lobe", "LobeHub", "mcpServers", []),
       client("maxkb", "MaxKB", "map", []),
       client("mcpc", "Apify mcpc", "mcpServers", "mcp.json"),
@@ -7881,12 +7883,50 @@ function importLayout(doc, layout) {
   if (isMap2(doc)) {
     if (layout === "settings.mcp.servers[]" && !Object.hasOwn(doc, "settings")) return "single";
     if (layout === "qwenpaw-card" && Object.hasOwn(doc, "mcpServers") && !Object.hasOwn(doc, "endpoint") && !Object.hasOwn(doc, "protocol")) return "mcpServers";
+    if (layout === "llama-cpp" && isMap2(doc.mcpServers) && !(isMap2(doc.config) && Object.hasOwn(doc.config, "mcpServers"))) return "llama-server";
   }
   return layout;
 }
+function decode(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return void 0;
+  }
+}
+function browserUse(doc, visit3) {
+  const fields = agentFields.filter((key) => Object.hasOwn(doc, key));
+  if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
+  else if (!fields.length) {
+    if (!Object.keys(doc).some((key) => /^(agent_settings|deep_research_agent|browser_settings)\./.test(key)))
+      visit3(doc, "servers");
+    return;
+  }
+  for (const key of fields) {
+    const value = doc[key];
+    const config = value === null || value === "" ? {} : typeof value === "string" ? decode(value) : void 0;
+    const list = isMap2(config) && Object.hasOwn(config, "mcpServers") ? config.mcpServers : config;
+    visit3(list, '["' + key + '"]', false, { parent: doc, key });
+  }
+}
+function llamaSettings(doc, exported, visit3) {
+  const settings = exported ? doc.config : doc;
+  const label = exported ? "config.mcpServers" : "mcpServers";
+  if (!isMap2(settings) || exported && (doc.version !== 1 || Object.hasOwn(doc, "mcpServers")))
+    return visit3(void 0, label);
+  if (!Object.hasOwn(settings, "mcpServers")) return;
+  const value = settings.mcpServers;
+  if (typeof value !== "string") return visit3(value, label, true);
+  visit3(value.trim() ? decode(value) : [], label, true, { parent: settings, key: "mcpServers" });
+}
 function selectServers(doc, layout, visit3) {
-  if (layout === "list" || layout === "nomi" && Array.isArray(doc)) return visit3(doc, "servers", true);
+  if (layout === "list" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
+    return visit3(doc, "servers", true);
   if (!isMap2(doc)) return visit3(void 0, "servers");
+  if (layout === "browser-use") return browserUse(doc, visit3);
+  if (layout === "llama-ui" || layout === "llama-cpp")
+    return llamaSettings(doc, layout === "llama-cpp" && Object.hasOwn(doc, "config"), visit3);
+  if (layout === "llama-server") return visit3(doc.mcpServers, "mcpServers");
   if (layout === "qwenpaw-card") {
     if (doc.protocol === "mcp") visit3([doc], "driver", true);
     return;
@@ -7984,6 +8024,18 @@ function nativeServer(raw, endpoint2, card) {
   };
 }
 function profileFields(raw, layout) {
+  if (layout === "llama-server" || layout === "llama-ui" || layout === "llama-cpp") {
+    return {
+      native: false,
+      source: raw,
+      vector: false,
+      headerSource: raw,
+      headers: "headers",
+      env: "env",
+      url: "url",
+      command: "command"
+    };
+  }
   if (layout === "settings.mcp.servers[]" || layout === "qwenpaw-card") {
     const endpoint2 = layout === "qwenpaw-card" ? raw.endpoint : raw.transport;
     if (!isMap2(endpoint2)) return null;
@@ -8010,6 +8062,20 @@ function profileFields(raw, layout) {
   return { native: false, source: raw, vector, headerSource, headers, env, url, command };
 }
 function profileServer(raw, layout) {
+  if (layout === "llama-server")
+    return { command: raw.command, args: raw.args, env: raw.env };
+  if (layout === "llama-cpp" || layout === "llama-ui") {
+    if (raw.enabled !== void 0 && typeof raw.enabled !== "boolean") return null;
+    let headers2 = raw.headers;
+    if (typeof headers2 === "string") {
+      if (!headers2.trim()) headers2 = void 0;
+      else {
+        headers2 = decode(headers2);
+        if (!isMap2(headers2)) return null;
+      }
+    }
+    return { url: raw.url, headers: headers2, enabled: raw.enabled };
+  }
   const fields = profileFields(raw, layout);
   if (!fields) return null;
   if (fields.native) return nativeServer(raw, fields.source, layout === "qwenpaw-card");
@@ -8032,11 +8098,12 @@ function profileServer(raw, layout) {
     url: raw[url]
   };
 }
-var credentialReference;
+var agentFields, credentialReference;
 var init_profiles = __esm({
   "scanner/src/profiles.ts"() {
     "use strict";
     init_model();
+    agentFields = ["agent_settings.mcp_server_config", "deep_research_agent.mcp_server_config"];
     credentialReference = "$CREDENTIAL";
   }
 });
@@ -8326,6 +8393,17 @@ function candidates(platform, home, cwd, env) {
   const user = (source, file, client2 = source, shared = false) => ({ source, file, origin: { client: client2, scope: "user" }, shared });
   const extension = (id, name) => join(app, "Code", "User", "globalStorage", id, "settings", name);
   const { root, cursor, vscode, codex, gemini, settings, mcp, servers } = projectInputs(cwd, join);
+  const deployment = [];
+  if (env.LLAMA_ARG_MCP_SERVERS_CONFIG) deployment.push({
+    ...user(llamaServer, env.LLAMA_ARG_MCP_SERVERS_CONFIG),
+    layout: "llama-server",
+    configuredJson: true
+  });
+  if (env.LLAMA_ARG_UI_CONFIG_FILE) deployment.push({
+    ...user("llama.cpp UI defaults", env.LLAMA_ARG_UI_CONFIG_FILE, llamaCpp.name, true),
+    layout: "llama-ui",
+    configuredJson: true
+  });
   return [
     user("Claude Desktop", join(app, "Claude", "claude_desktop_config.json")),
     user("Cursor user", join(home, ".cursor", "mcp.json"), "Cursor"),
@@ -8356,7 +8434,9 @@ function candidates(platform, home, cwd, env) {
     ...templates.map(({ input, base, parts }) => {
       const file = win && base === "~" && parts[0] === ".gitlab" ? join(app, "GitLab", ...parts.slice(1)) : join(bases[base], ...parts);
       return { ...input, file };
-    })
+    }),
+    // A launch variable must not hide an existing project's declarations.
+    ...deployment
   ];
 }
 function locations(platform, home, cwd, env = {}) {
@@ -20350,6 +20430,7 @@ init_inputs();
 // scanner/src/inspect.ts
 init_inputs();
 init_model();
+init_clients();
 init_profiles();
 init_source_lines();
 
@@ -20545,9 +20626,10 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   const entries = options.supplyChain ? [] : void 0;
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
-  const codex = origin.client === "Codex";
   const layout = options.layout === "standard" ? void 0 : options.layout;
-  const scanList = (list, prefix, scope = origin.scope, project, container = prefix, array = false) => {
+  const client2 = layout === "llama-server" ? llamaServer : origin.client;
+  const codex = client2 === "Codex";
+  const scanList = (list, prefix, scope = origin.scope, project, container = prefix, array = false, encoded) => {
     matchedContainer = true;
     if (!isMap2(list) && !Array.isArray(list)) {
       invalid2++;
@@ -20567,7 +20649,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const location = source + " " + prefix + "[" + (index + 1) + "]";
       servers++;
       const before = findings.length;
-      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex, layout);
+      const lines = options.lines;
+      const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
       const evidence = checkServer(server2, location, host, home, findings, options, locate);
       const { launch: launch2 } = evidence;
       if (options.observe && isMap2(entry)) {
@@ -20578,7 +20661,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
           location,
           locate,
           project,
-          origin: { ...origin, scope },
+          origin: { client: client2, scope },
           container: project === void 0 ? container : "projects.mcpServers"
         });
       }
@@ -20589,11 +20672,11 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
           if (!findings[i].point) inputError("UNKNOWN_LOCATION");
       }
       if (inventory)
-        inventory.push(inventoryEntry(server2, launch2, location, { ...origin, scope }, findings.length - before));
+        inventory.push(inventoryEntry(server2, launch2, location, { client: client2, scope }, findings.length - before));
     });
   };
   if (layout) {
-    selectServers(doc, layout, (list, label, array) => scanList(list, label, origin.scope, void 0, label, array));
+    selectServers(doc, layout, (list, label, array, encoded) => scanList(list, label, origin.scope, void 0, label, array, encoded));
   } else if (!isMap2(doc)) inputError("INVALID_CONFIG");
   else if (codex) {
     if (Object.hasOwn(doc, "mcp_servers")) scanList(doc.mcp_servers, "mcp_servers");
@@ -20819,6 +20902,7 @@ var help = [
   "",
   "Read local MCP settings without starting servers or sending network requests.",
   "With no paths, check user, managed and current project settings.",
+  "This includes local JSON files named by LLAMA_ARG_MCP_SERVERS_CONFIG and LLAMA_ARG_UI_CONFIG_FILE.",
   "Prepared exports in ~/.mcp-security-audit/clients/ or ./.mcp-security-audit/clients/ use ID.json.",
   "  --list-clients    Show client IDs and modes (auto, shared project file, export).",
   "  --client ID       Use the selected configuration layout for one --path file.",
@@ -21003,12 +21087,12 @@ async function main(argv) {
     paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, (error) => scan.errors.push(error)));
   }
   const seen = /* @__PURE__ */ new Set();
-  for (const { source, file, origin, shared, layout, allowImport } of paths) {
+  for (const { source, file, origin, shared, layout, allowImport, configuredJson } of paths) {
+    let full;
     try {
-      const full = resolveLocalPath(file);
+      full = resolveLocalPath(file);
       if (seen.has(full)) continue;
-      seen.add(full);
-      const doc = snapshot ? await readSnapshot(full) : readLocal(full, lines);
+      const doc = snapshot ? await readSnapshot(full) : configuredJson ? readLocalJson(full) : readLocal(full, lines);
       const relative = capture && workspaces.length ? path7.relative(resolveLocalPath(workspaces[0]), full).split(path7.sep).join("/") : "";
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy,
@@ -21029,6 +21113,7 @@ async function main(argv) {
       if (shared && !result.matchedContainer) {
         continue;
       }
+      seen.add(full);
       scan.files++;
       if (!result.matchedContainer) scan.coverage.unsupported.push(source);
       else if (!result.servers && !result.invalid) scan.coverage.empty.push(source);
@@ -21042,7 +21127,8 @@ async function main(argv) {
         scan.findings.push(f);
       }
     } catch (e) {
-      if (automatic && ["ENOENT", "ENOTDIR"].includes(errorCode(e))) continue;
+      if (automatic && !configuredJson && ["ENOENT", "ENOTDIR"].includes(errorCode(e))) continue;
+      if (full) seen.add(full);
       scan.errors.push(reportError(source, e, shared));
     }
   }

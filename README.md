@@ -67,7 +67,7 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 ### Auto-discovered client locations
 
-Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). The scanner checks **product-specific paths for 89 profiles** and **6 profiles that share project files**. For **16 profiles**, place a [prepared export](docs/clients.md#prepared-exports) in `~/.mcp-security-audit/clients/`, for example `msty.json`. Refresh it when settings change. The next scan finds it without `--path`.
+Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). The scanner checks **89 profiles at known locations**, **6 through shared project files** and **one through [llama.cpp environment variables](docs/scanning.md#llamacpp-deployments-and-web-ui)** when set. Each shared file is inspected once. For the **15 other profiles**, select a file directly or save a [prepared export](docs/clients.md#prepared-exports) such as `~/.mcp-security-audit/clients/msty.json`. Refresh saved copies when settings change.
 
 Use `--client ID --path FILE` for one-off reviews or files stored elsewhere.
 

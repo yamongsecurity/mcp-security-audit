@@ -14,9 +14,9 @@ The list prints each profile’s ID, product and discovery mode. Run `--inventor
 
 | Mode | Profiles | What the scanner looks for |
 | --- | ---: | --- |
-| [`auto`](#automatic-discovery) | 89 | Product-specific settings and deployment paths. |
+| [`auto`](#automatic-discovery) | 90 | 89 profiles with known locations and one with [environment-selected deployment paths](scanning.md#llamacpp-deployments-and-web-ui). |
 | [`shared`](#shared-project-files) | 6 | Common project files that several tools can read. |
-| [`export`](#prepared-exports) | 16 | A local copy or snippet you prepare and refresh when settings change. |
+| [`export`](#prepared-exports) | 15 | An explicitly selected original file, a saved copy or a snippet. |
 
 Any profile accepts `--client ID` with exactly one `--path FILE` for relocated files and one-off reviews. This selects an input layout and sets the inventory label. The scanner cannot authenticate the originating app. Check the server count and `coverage.status` before relying on the results.
 
@@ -91,6 +91,7 @@ Android Studio version folders (for example `AndroidStudio2026.1`), Archon JSON 
 | [kubectl-ai](https://github.com/gke-labs/kubectl-ai/blob/062cd064914be6bff206efa985126a70c4def198/README.md) | `kubectl-ai` | YAML `servers[]` | `~/.config/kubectl-ai/mcp.yaml` |
 | [LibreChat](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/mcp_servers) | `librechat` | YAML `mcpServers` | `./librechat.yaml` |
 | [LiteLLM](https://github.com/BerriAI/litellm/blob/533ae6b095701d91d17b96f4724728146e4f5756/litellm/rust/crates/gateway/mcp_config.yaml) | `litellm` | YAML `mcp_servers` | `./litellm_config.yaml` · [Proxy configuration convention](https://docs.litellm.ai/docs/) |
+| [llama.cpp Web UI and server](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/tools/server/README.md#L203-L211) | `llama-cpp` | [UI defaults or stdio map](scanning.md#llamacpp-deployments-and-web-ui) in `mcpServers`. Also accepts a selected Web UI export or URL array. | `LLAMA_ARG_UI_CONFIG_FILE` · `LLAMA_ARG_MCP_SERVERS_CONFIG` when set |
 | [LM Studio](https://lmstudio.ai/blog/lmstudio-v0.3.17) | `lm-studio` | JSON `mcpServers` | `~/.lmstudio/mcp.json` |
 | [MCP Agent](https://github.com/lastmile-ai/mcp-agent/blob/f62d849350816588b1c6294e7914bbe4d8b84072/docs/mcp-agent-sdk/core-components/configuring-your-application.mdx) | `mcp-agent` | YAML `mcp.servers` | `./mcp_agent.config.yaml` |
 | [MCP Inspector](https://github.com/modelcontextprotocol/inspector/blob/e2a07b2019bc885bc5a36b4a13eb3b37a0d87b0a/docs/mcp-server-configuration.md) | `inspector` | JSON `mcpServers` | `~/.mcp-inspector/mcp.json` |
@@ -155,7 +156,7 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 16 profiles need a prepared input. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, you can also explicitly select a [detached SQLite snapshot](scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. Discovery continues to use the JSON layout below.
+These 15 profiles need you to choose an input. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), you can point directly to an existing file. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, you can also explicitly select a [detached SQLite snapshot](scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. Discovery continues to use the JSON layout below.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
@@ -175,15 +176,14 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 
 | Client and source | ID | Input | Layout |
 | --- | --- | --- | --- |
-| [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/e5355a0442da4bfd8d01a638ca4e365b844db863/src/utils/mcp_client.py) | `browser-use` | MCP JSON | `mcpServers` |
+| [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/utils/mcp_client.py#L34-L38) | `browser-use` | MCP upload or [UI save](scanning.md#browser-use-webui-and-mcpo) | `mcpServers`, bare map or two agent settings |
 | [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import | `mcpServers` |
-| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/79a49a32c1454f83fed2c7a31025d4b7bcc2383a/tests/e2e/regression/scenarios/importMcpServer.ts) | `cherry-studio` | JSON import or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
+| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) | `cherry-studio` | MCP JSON export or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
 | [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON | `mcpServers` |
-| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import | `mcpServers` |
+| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import. The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
 | [Flowise](https://github.com/FlowiseAI/Flowise/blob/9291856d1ea4a4ceea9f8fef8ce14f4f6c81e8eb/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts) | `flowise` | Custom MCP JSON | `one entry` |
 | [Hugging Face Chat UI](https://github.com/huggingface/chat-ui/blob/cb524e11a5d6f3fb3ab0b7f5e1b051ce43667d48/docs/source/configuration/mcp-tools.md) | `huggingchat-ui` | MCP_SERVERS JSON value | `bare array` |
 | [Langflow](https://github.com/langflow-ai/langflow/blob/b9ba7fa3c00f41809ed0ba8e012e84b2f302e741/docs/docs/Tutorials/mcp-tutorial.mdx) | `langflow` | JSON import | `mcpServers` |
-| [llama.cpp Web UI](https://github.com/ggml-org/llama.cpp/blob/4fd791031e645eb8627aeac5fcc720a0826fe276/ui/apps/chat/tests/unit/parse-mcp-server-settings.test.ts) | `llama-cpp` | mcpServers JSON array | `bare array` |
 | [LobeHub](https://github.com/lobehub/lobehub/blob/7592043c5530cdc921fec07e2095ca908fa78c1b/docs/usage/community/mcp-market.mdx) | `lobe` | JSON import | `mcpServers` |
 | [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/36dccd1aa116ac5d526a55f1e5601bc3c9704b2b/apps/common/mcp/config.py) | `maxkb` | Remote server map | `bare map` |
 | [mcpo](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/README.md) | `mcpo` | JSON config | `mcpServers` |

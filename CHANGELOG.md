@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- Discover [llama.cpp deployment files](docs/scanning.md#llamacpp-deployments-and-web-ui) when their paths are set in the scanner’s environment. Inspect llama.cpp Web UI exports and [Browser Use WebUI saves](docs/scanning.md#browser-use-webui-and-mcpo) directly with `--client`. Repository SARIF points to the field containing embedded JSON.
 - Inspect a [detached Cherry Studio SQLite snapshot](docs/scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. The bundled SQLite reader loads only on request. Discovery, JSON imports and the GitHub Action retain their existing input scope.
 
-- Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 89 profiles with product-specific paths (`auto`), 6 that use common project files (`shared`) and 16 that need a prepared input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
+- Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 90 profiles with product-specific paths (`auto`, including one conditional on the environment), 6 that use common project files (`shared`) and 15 that need a selected input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
 - Scan custom servers from Chatbox Desktop settings and MCP driver files from QwenPaw’s default workspace. Both profiles still accept their previous JSON inputs. An existing copy and a native file count separately.
 - Discover [saved inputs](docs/clients.md#prepared-exports) by profile ID under `.mcp-security-audit/clients/` in the home or project directory. Workspace scans only check project locations. A new `DISCOVERY_LIMIT` error reports oversized directory listings.
 - Read additional JSON layouts, TOML tables and arrays, and bounded YAML. Preserve physical source locations for normalized fields in repository SARIF.

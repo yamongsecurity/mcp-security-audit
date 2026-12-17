@@ -40,7 +40,7 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-El código actual ofrece [111 perfiles de cliente](../clients.md). El escáner busca rutas propias de cada producto en 89 perfiles (`auto`). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. Los 16 restantes necesitan una copia guardada previamente (`export`). Esta función se añadió después de v1.0.0-rc.1.
+El código actual ofrece [111 perfiles de cliente](../clients.md). El modo `auto` cubre 89 perfiles con rutas conocidas y uno que usa las [variables de entorno de llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. En los 15 restantes, el usuario elige el archivo (`export`). También se pueden analizar los ajustes exportados de la interfaz web de llama.cpp y los archivos guardados por [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo). Esta función se añadió después de v1.0.0-rc.1.
 
 Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 

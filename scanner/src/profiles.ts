@@ -1,7 +1,8 @@
 import type { Layout } from './clients'
 import { isMap } from './model'
 
-type Visit = (list: unknown, label: string, array?: boolean) => void
+export type EncodedField = { parent: object, key: string }
+type Visit = (list: unknown, label: string, array?: boolean, encoded?: EncodedField) => void
 
 // Only named inputs and prepared exports accept the older import shapes.
 // A native config may contain unrelated commands outside its MCP settings.
@@ -10,15 +11,62 @@ export function importLayout(doc: unknown, layout?: Layout): Layout | undefined 
     if (layout === 'settings.mcp.servers[]' && !Object.hasOwn(doc, 'settings')) return 'single'
     if (layout === 'qwenpaw-card' && Object.hasOwn(doc, 'mcpServers') &&
       !Object.hasOwn(doc, 'endpoint') && !Object.hasOwn(doc, 'protocol')) return 'mcpServers'
+    if (layout === 'llama-cpp' && isMap(doc.mcpServers) &&
+      !(isMap(doc.config) && Object.hasOwn(doc.config, 'mcpServers'))) return 'llama-server'
   }
   return layout
+}
+
+// Decode only the documented string fields. Returning an invalid entry lets
+// the scan keep findings from other servers or the other agent in a save.
+function decode(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
+}
+
+const agentFields = ['agent_settings.mcp_server_config', 'deep_research_agent.mcp_server_config']
+
+function browserUse(doc: Record<string, unknown>, visit: Visit) {
+  const fields = agentFields.filter(key => Object.hasOwn(doc, key))
+  if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
+  else if (!fields.length) {
+    // An MCP-only upload can be a bare map. Do not search other UI settings.
+    if (!Object.keys(doc).some(key => /^(agent_settings|deep_research_agent|browser_settings)\./.test(key)))
+      visit(doc, 'servers')
+    return
+  }
+  for (const key of fields) {
+    const value = doc[key]
+    const config = value === null || value === '' ? {} : typeof value === 'string' ? decode(value) : undefined
+    const list = isMap(config) && Object.hasOwn(config, 'mcpServers') ? config.mcpServers : config
+    visit(list, '["' + key + '"]', false, { parent: doc, key })
+  }
+}
+
+function llamaSettings(doc: Record<string, unknown>, exported: boolean, visit: Visit) {
+  const settings = exported ? doc.config : doc
+  const label = exported ? 'config.mcpServers' : 'mcpServers'
+  if (!isMap(settings) || (exported && (doc.version !== 1 || Object.hasOwn(doc, 'mcpServers'))))
+    return visit(undefined, label)
+  if (!Object.hasOwn(settings, 'mcpServers')) return
+  const value = settings.mcpServers
+  if (typeof value !== 'string') return visit(value, label, true)
+  visit(value.trim() ? decode(value) : [], label, true, { parent: settings, key: 'mcpServers' })
 }
 
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
-  if (layout === 'list' || (layout === 'nomi' && Array.isArray(doc))) return visit(doc, 'servers', true)
+  if (layout === 'list' || ((layout === 'nomi' || layout === 'llama-cpp') && Array.isArray(doc)))
+    return visit(doc, 'servers', true)
   if (!isMap(doc)) return visit(undefined, 'servers')
+  if (layout === 'browser-use') return browserUse(doc, visit)
+  if (layout === 'llama-ui' || layout === 'llama-cpp')
+    return llamaSettings(doc, layout === 'llama-cpp' && Object.hasOwn(doc, 'config'), visit)
+  if (layout === 'llama-server') return visit(doc.mcpServers, 'mcpServers')
   if (layout === 'qwenpaw-card') {
     if (doc.protocol === 'mcp') visit([doc], 'driver', true)
     return
@@ -127,6 +175,12 @@ function nativeServer(raw: Record<string, unknown>, endpoint: Record<string, unk
 // Select the source of each value once so that normalized security checks
 // and repository SARIF both refer to the same field.
 export function profileFields(raw: Record<string, unknown>, layout: Layout) {
+  if (layout === 'llama-server' || layout === 'llama-ui' || layout === 'llama-cpp') {
+    return {
+      native: false, source: raw, vector: false, headerSource: raw,
+      headers: 'headers', env: 'env', url: 'url', command: 'command',
+    } as const
+  }
   if (layout === 'settings.mcp.servers[]' || layout === 'qwenpaw-card') {
     const endpoint = layout === 'qwenpaw-card' ? raw.endpoint : raw.transport
     if (!isMap(endpoint)) return null
@@ -148,6 +202,20 @@ export function profileFields(raw: Record<string, unknown>, layout: Layout) {
 }
 
 export function profileServer(raw: Record<string, unknown>, layout: Layout) {
+  if (layout === 'llama-server')
+    return { command: raw.command, args: raw.args, env: raw.env }
+  if (layout === 'llama-cpp' || layout === 'llama-ui') {
+    if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') return null
+    let headers = raw.headers
+    if (typeof headers === 'string') {
+      if (!headers.trim()) headers = undefined
+      else {
+        headers = decode(headers)
+        if (!isMap(headers)) return null
+      }
+    }
+    return { url: raw.url, headers, enabled: raw.enabled }
+  }
   const fields = profileFields(raw, layout)
   if (!fields) return null
   if (fields.native) return nativeServer(raw, fields.source, layout === 'qwenpaw-card')

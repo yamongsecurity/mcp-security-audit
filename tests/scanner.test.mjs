@@ -160,10 +160,14 @@ test('default discovery reads each advertised client from a synthetic home or pr
   put('kit', project, '.kit.yml', 'mcpServers:\n  demo: {type: local, command: [node, -e, DEMO_COMMAND_PRIVATE]}')
   put('librechat', project, 'librechat.yaml', 'mcpServers:\n  demo: ' + launch)
   put('mcp-agent', project, 'mcp_agent.config.yaml', 'mcp:\n  servers:\n    demo: ' + launch)
+  put('llama-cpp', home, 'DEMO_DEFAULTS_PRIVATE.json', {
+    mcpServers: JSON.stringify([{ url: 'https://host.invalid', enabled: false }]),
+  })
 
   assert.equal(expected.length, nameById.size)
   const env = {
     HOME: home, USERPROFILE: home, APPDATA: cfg, XDG_CONFIG_HOME: cfg, LOCALAPPDATA: local, XDG_DATA_HOME: data,
+    LLAMA_ARG_UI_CONFIG_FILE: path.join(home, 'DEMO_DEFAULTS_PRIVATE.json'),
   }
   for (const extra of [[], ['--workspace', '.']]) {
     const result = execute([...extra, '--json', '--inventory'], project, env)
@@ -173,7 +177,8 @@ test('default discovery reads each advertised client from a synthetic home or pr
     assert.equal(scan.coverage.status, 'COMPLETE')
     const selected = expected.filter(label => !extra.length || label.endsWith('/project'))
     assert.deepEqual(scan.inventory.map(s => s.client + '/' + s.scope).sort(), selected.sort())
-    assert.equal(scan.findings.filter(f => f.rule === 'INLINE_CODE').length, selected.length)
+    assert.equal(scan.findings.filter(f => f.rule === 'INLINE_CODE').length,
+      selected.filter(label => label !== 'llama.cpp Web UI/user').length)
   }
 })
 
@@ -284,6 +289,89 @@ test('user discovery restricts version directories and exports to safe local can
   assert.deepEqual(scan().errors.map(e => e.code), ['INVALID_JSON'])
   for (let i = 0; i < 512; i++) fs.writeFileSync(path.join(exported, 'DEMO_NAME_PRIVATE' + i), '')
   assert.deepEqual(scan().errors.map(e => e.code), ['DISCOVERY_LIMIT'])
+})
+
+test('llama.cpp deployment files use separate launch and UI settings in the current environment', t => {
+  const dir = temp(t)
+  const remote = { url: 'http://host.invalid', enabled: false, headers: '{"Authorization":"DEMO_TOKEN_PRIVATE"}' }
+  const local = { command: 'node', args: ['-e', 'DEMO_CODE_PRIVATE'], disabled: true }
+  const env = {
+    LLAMA_ARG_MCP_SERVERS_CONFIG: 'DEMO_SERVER_PRIVATE',
+    LLAMA_ARG_UI_CONFIG_FILE: path.join(dir, 'DEMO_UI_PRIVATE'),
+    LLAMA_ARG_MCP_SERVERS_JSON: JSON.stringify({ mcpServers: { ignored: local } }),
+  }
+  const server = path.join(dir, env.LLAMA_ARG_MCP_SERVERS_CONFIG)
+  fs.writeFileSync(server, JSON.stringify({ mcpServers: { DEMO_ALIAS_PRIVATE: local } }))
+  fs.writeFileSync(env.LLAMA_ARG_UI_CONFIG_FILE, JSON.stringify({ mcpServers: JSON.stringify([remote]) }))
+  const run = (...args) => execute(['--inventory', '--json', ...args], dir, env)
+  assert.equal(JSON.parse(execute(['--json'], dir).stdout).coverage.status, 'NO_INPUTS')
+  assert.equal(JSON.parse(run('--workspace', '.').stdout).coverage.status, 'NO_INPUTS')
+  const scan = JSON.parse(run().stdout)
+  assert.equal(scan.coverage.status, 'COMPLETE')
+  assert.deepEqual(scan.inventory.map(s => [s.client, s.transport, s.enabled]), [
+    ['llama.cpp server', 'stdio', null], ['llama.cpp Web UI', 'remote', false],
+  ])
+  assert.deepEqual(scan.findings.map(f => f.rule), ['INLINE_CODE', 'INSECURE_REMOTE_URL', 'REMOTE_SECRET'])
+  const explicit = JSON.parse(run('--client', 'llama-cpp', '--path', server).stdout)
+  assert.deepEqual(explicit.inventory.map(s => [s.client, s.scope]), [['llama.cpp server', 'unknown']])
+  fs.writeFileSync(server, JSON.stringify({ mcpServers: { invalid: remote, valid: local } }))
+  fs.writeFileSync(env.LLAMA_ARG_UI_CONFIG_FILE, JSON.stringify({ config: { mcpServers: [remote] } }))
+  const partial = JSON.parse(run().stdout)
+  assert.equal(partial.servers, 1)
+  assert.equal(partial.coverage.status, 'PARTIAL')
+  assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY'])
+  fs.unlinkSync(server)
+  const missing = run()
+  assert.equal(missing.status, 2)
+  assert.deepEqual(JSON.parse(missing.stdout).errors.map(e => e.code), ['NOT_FOUND'])
+  fs.writeFileSync(server, '{"mcpServers":{},}')
+  assert.deepEqual(JSON.parse(run().stdout).errors.map(e => e.code), ['INVALID_JSON'])
+  env.LLAMA_ARG_UI_CONFIG_FILE = 'mcp.json'
+  env.LLAMA_ARG_MCP_SERVERS_CONFIG = '.mcp.json'
+  fs.writeFileSync(path.join(dir, 'mcp.json'), JSON.stringify({ servers: { demo: local } }))
+  const shared = JSON.parse(run().stdout)
+  assert.deepEqual(shared.inventory.map(s => s.client), ['Shared MCP project'])
+  assert.deepEqual(shared.errors.map(e => e.code), ['NOT_FOUND'])
+  fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { demo: local } }))
+  assert.equal(JSON.parse(run().stdout).servers, 2)
+})
+
+test('saved web settings decode only documented MCP fields and retain valid siblings', t => {
+  const dir = temp(t)
+  const remote = { url: 'http://host.invalid', enabled: true }
+  const local = { command: 'node', args: ['-e', 'DEMO_VALUE_PRIVATE'] }
+  const agent = 'agent_settings.mcp_server_config'
+  const research = 'deep_research_agent.mcp_server_config'
+  const ignored = { 'agent_settings.api_key': 'DEMO_TOKEN_PRIVATE', other: local }
+  const encoded = JSON.stringify({ mcpServers: { DEMO_ALIAS_PRIVATE: remote } })
+  for (const [id, doc, coverage, rules] of [
+    ['browser-use', { ...ignored, [agent]: encoded, [research]: JSON.stringify({ a: local }) },
+      'COMPLETE', ['INSECURE_REMOTE_URL', 'INLINE_CODE']],
+    ['browser-use', { ...ignored, [agent]: null, [research]: '' }, 'NO_SERVERS', []],
+    ['browser-use', { mcpServers: { demo: local }, [agent]: '' }, 'COMPLETE', ['INLINE_CODE']],
+    ['browser-use', { ...ignored, [agent]: '[', [research]: encoded }, 'PARTIAL', ['INSECURE_REMOTE_URL']],
+    ['browser-use', { [agent]: JSON.stringify(encoded) }, 'ERROR', []],
+    ['browser-use', ignored, 'UNSUPPORTED', []],
+    ['browser-use', { DEMO_ALIAS_PRIVATE: local }, 'COMPLETE', ['INLINE_CODE']],
+    ['llama-cpp', { version: 1, config: { mcpServers: JSON.stringify([remote]), apiKey: 'DEMO_KEY_PRIVATE' } },
+      'COMPLETE', ['INSECURE_REMOTE_URL']],
+    ['llama-cpp', { version: 1, config: { mcpServers: '[]' } }, 'NO_SERVERS', []],
+    ['llama-cpp', { version: 1, config: { mcpServers: 'DEMO_KEY_PRIVATE' } }, 'ERROR', []],
+    ['llama-cpp', { version: 2, config: { mcpServers: [remote] } }, 'ERROR', []],
+    ['llama-cpp', { version: 1, config: { mcpServers: [] }, mcpServers: { a: local } }, 'ERROR', []],
+    ['llama-cpp', { version: 1, config: { other: local } }, 'UNSUPPORTED', []],
+    ['llama-cpp', { mcpServers: [remote, { ...remote, headers: '[]' }, local] }, 'PARTIAL', ['INSECURE_REMOTE_URL']],
+  ]) {
+    fs.writeFileSync(path.join(dir, 'saved.json'), JSON.stringify(doc))
+    const p = execute(['--client', id, '--path', 'saved.json', '--json'], dir)
+    const report = JSON.parse(p.stdout)
+    assert.equal(report.coverage.status, coverage, id)
+    assert.deepEqual(report.findings.map(f => f.rule), rules)
+    if (coverage === 'ERROR' || coverage === 'PARTIAL') {
+      assert.equal(p.status, 2)
+      assert.deepEqual(report.errors.map(e => e.code), ['INVALID_ENTRY'])
+    }
+  }
 })
 
 const cherrySnapshot = file('./fixtures/cherry.snapshot.sqlite')
@@ -1085,7 +1173,18 @@ const point = result => {
 
 test('client adapters preserve physical credential, launch and package evidence across formats', t => {
   const root = temp(t)
+  const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
+  const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['llama-cpp', 'json', ['{"version":1,"config":{',
+      '"mcpServers":' + JSON.stringify(JSON.stringify([entry])), '}}'],
+      [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],
+    ['llama-cpp', 'json', ['[{', '"url":"http://host.invalid",',
+      '"headers":' + JSON.stringify(entry.headers), '}]'],
+      [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 3]]],
+    ['browser-use', 'json', ['{', '"agent_settings.mcp_server_config":null,',
+      '"deep_research_agent.mcp_server_config":' + JSON.stringify(JSON.stringify({ a: endpoint })), '}'],
+      [['INSECURE_REMOTE_URL', 3], ['REMOTE_SECRET', 3]]],
     ['chatbox', 'json', [
       '{"settings":{"mcp":{"servers":[{"id":"1","name":"test","enabled":true,"transport":{',
       '"type":"stdio","command":"npx","args":[',
