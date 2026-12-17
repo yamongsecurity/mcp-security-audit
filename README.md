@@ -71,7 +71,7 @@ Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). T
 
 Use `--client ID --path FILE` for one-off reviews or files stored elsewhere.
 
-JSON, JSONC, TOML and a restricted subset of YAML are supported. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
+JSON, JSONC, TOML and a restricted subset of YAML are supported. You can also inspect a [detached Cherry Studio SQLite snapshot](docs/scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. The scanner never searches for app databases. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
 
 ## Scanner rules
 

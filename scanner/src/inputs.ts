@@ -183,6 +183,11 @@ const inputMessages = {
   DISCOVERY_LIMIT: 'Too many directory entries for bounded discovery. Select individual files with --path.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
+  SNAPSHOT_REQUIRED: 'Select a detached Cherry Studio SQLite snapshot created with VACUUM INTO. Do not use the live database.',
+  SNAPSHOT_CHANGED: 'The snapshot changed during inspection. Create a new snapshot and retry.',
+  SNAPSHOT_SCHEMA: 'Unrecognized Cherry Studio schema or migration history. Use the MCP JSON export instead.',
+  SNAPSHOT_LIMIT: 'Snapshot inspection exceeded its time, read or data limits. Use an MCP JSON export.',
+  SNAPSHOT_UNREADABLE: 'Could not verify the SQLite snapshot. Check for encryption, damage or an incomplete copy.',
   INVALID_BASELINE: 'Invalid baseline version, scope or server evidence. Export a new baseline for this input.',
   INVALID_POLICY: 'Invalid policy version, rule, exception scope or expiry date.',
   INVALID_PERMISSIONS: 'Unsupported permission declaration. Check tool lists and enablement settings.',
@@ -332,13 +337,17 @@ export function repositoryLines(root: string) {
   return new SourceLines(full)
 }
 
-function readText(full: string, yaml = false) {
+export function openLocal(full: string) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
-  const fd = fs.openSync(
+  return fs.openSync(
     full,
     fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (fs.constants.O_NOFOLLOW || 0),
   )
+}
+
+function readText(full: string, yaml = false) {
+  const fd = openLocal(full)
   try {
     const stat = fs.fstatSync(fd)
     if (!stat.isFile()) inputError('NOT_FILE')

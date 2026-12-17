@@ -16,6 +16,7 @@ node scanner/check-mcp-posture.mjs
 | --- | --- |
 | List profiles without reading any settings | `--list-clients` |
 | Select the format of one named input | `--client opencode --path ./example.jsonc` |
+| Inspect a [Cherry Studio snapshot](#cherry-studio-snapshots) | `--cherry-snapshot ./review.sqlite` |
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
 | Compare with a [private baseline](policy.md) | `--path .mcp.json --baseline .mcp-baseline.json` |
@@ -31,6 +32,45 @@ node scanner/check-mcp-posture.mjs
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
 For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules and other inputs use the common server containers. It does not run configured commands, expand credential references or contact a server.
+
+## Cherry Studio snapshots
+
+Use `--cherry-snapshot` for a **private, detached SQLite snapshot** of the Cherry Studio server registry. To try it with synthetic data from the checkout, run the command below. Expect three external servers, including two disabled ones, and two HIGH findings (exit 1).
+
+```sh
+node scanner/check-mcp-posture.mjs --cherry-snapshot tests/fixtures/cherry.snapshot.sqlite --inventory
+```
+
+### Prepare a private input
+
+If you only need a few declarations, a [JSON export](clients.md#prepared-exports) keeps the input small. For a database review, use a trusted, completed [SQLite `VACUUM INTO` snapshot](https://sqlite.org/lang_vacuum.html#vacuuminto) in a private directory outside your checkout. A snapshot can contain **conversations, settings and credentials**. Keep it out of version control, CI artifacts and public reports.
+
+1. Start with a known consistent backup of the database. If your backup tool exposes a SQLite connection to that backup, run `VACUUM INTO 'review.sqlite'` in a private directory with a new output filename. Wait for the operation to finish and close the connection. This separate preparation step writes a copy. The scanner never creates or repairs one.
+2. Keep the snapshot offline and unchanged. Do not pass the app database, a backup archive or a copy of the main file taken while the app was running. In [WAL mode](https://sqlite.org/wal.html), committed changes may still reside in a separate file. Never delete the app's journal files to make a scan pass.
+3. From the checkout, replace the sample path below with your snapshot path. Check `coverage.status`, the number of servers and the backup time. Refresh the input after changes.
+
+```sh
+node scanner/check-mcp-posture.mjs --cherry-snapshot /private/path/review.sqlite --inventory --json
+```
+
+This flag selects **one** snapshot. It replaces discovery and supports text, `--json`, logical `--sarif`, `--inventory`, `--require-proxy` and `--supply-chain` with the usual output restrictions. It cannot be combined with other inputs, a baseline, a lockfile or repository line reporting. Neither automatic discovery nor the GitHub Action selects SQLite snapshots.
+
+### What the scanner checks
+
+The reader targets the [Cherry Studio v2.2.8 registry](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/main/data/db/schemas/mcpServer.ts) and its [52 migrations through 0051](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/migrations/sqlite-drizzle/meta/_journal.json), including the [accepted variants of migration 0042](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/main/data/db/restore/appliedChain.ts). The reader checks the recorded migration hashes and timestamps and the required columns. A matching schema cannot authenticate the app, establish freshness or prove how the file was created.
+
+The inventory covers stored `stdio`, `sse` and `streamableHttp` declarations, including disabled servers. It uses `type`, `base_url`, `command`, `args`, `env`, `headers` and `is_active` from `mcp_server`. The scope is `unknown` for a detached copy. In-process `inMemory` tools, assistant assignments, per-tool approvals and live activity are outside this check.
+
+The SQLite virtual filesystem reads only the supplied file descriptor. It reads pages on demand and checks the schema, migration history and registry. SQLite pages can contain other data. The worker has a five-second deadline, an 8 MiB page-read budget and a 16 MiB SQLite heap limit. The registry is limited to 256 rows including internal tools, 512 KiB per SQLite value or record and 2 MiB of projected text. A large unrelated table need not fit in memory.
+
+| Result | Next step |
+| --- | --- |
+| `SNAPSHOT_REQUIRED` or `SNAPSHOT_CHANGED` | Use a completed, unlinked snapshot with a new filename. The reader rejects `cherrystudio.sqlite`, WAL-format files, journal companions and detected changes. It cannot detect every external lock. |
+| `SNAPSHOT_SCHEMA` | Check the schema version or use a JSON export. The scanner performs no migrations. |
+| `SNAPSHOT_UNREADABLE` or `SNAPSHOT_LIMIT` | Check backup integrity and limits. Encrypted input is unsupported. No keys are requested. |
+| `INVALID_ENTRY` | Review unsupported transports and malformed fields. Other valid servers can still produce findings with `PARTIAL` coverage. |
+
+Input errors return exit 2. A successful scan covers the supplied snapshot at its creation time only.
 
 ## Server inventory
 
@@ -96,7 +136,7 @@ The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if 
 
 ## Scanning dotfiles
 
-Use regular files on local storage. The scanner rejects UNC paths and files larger than 8 MiB. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.
+Use regular files on local storage. The scanner rejects UNC paths. Text inputs have an 8 MiB file limit. [SQLite snapshots](#cherry-studio-snapshots) have a separate page-read budget. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.
 
 <details>
 <summary>Using a dotfile manager or seeing a SYMLINK error?</summary>

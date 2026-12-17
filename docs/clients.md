@@ -155,7 +155,7 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 16 profiles need a local input because a stable, readable settings file is unavailable or unverified. Examples include [Cherry Studio’s SQLite storage](https://github.com/CherryHQ/cherry-studio/blob/9cbd1e98e70e73a923e7a9da47e69fd65f1f5b76/src/main/data/db/schemas/mcpServer.ts), browser settings and deployment-specific paths. The scanner never reads a clipboard, queries app databases or signs in to a cloud service.
+These 16 profiles need a prepared input. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, you can also explicitly select a [detached SQLite snapshot](scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. Discovery continues to use the JSON layout below.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
@@ -177,7 +177,7 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | --- | --- | --- | --- |
 | [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/e5355a0442da4bfd8d01a638ca4e365b844db863/src/utils/mcp_client.py) | `browser-use` | MCP JSON | `mcpServers` |
 | [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import | `mcpServers` |
-| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/79a49a32c1454f83fed2c7a31025d4b7bcc2383a/tests/e2e/regression/scenarios/importMcpServer.ts) | `cherry-studio` | JSON import | `mcpServers` |
+| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/79a49a32c1454f83fed2c7a31025d4b7bcc2383a/tests/e2e/regression/scenarios/importMcpServer.ts) | `cherry-studio` | JSON import or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
 | [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON | `mcpServers` |
 | [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import | `mcpServers` |
 | [Flowise](https://github.com/FlowiseAI/Flowise/blob/9291856d1ea4a4ceea9f8fef8ce14f4f6c81e8eb/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts) | `flowise` | Custom MCP JSON | `one entry` |
