@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import {
-  automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, readLocal, reportError, resolveLocalPath,
+  automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, readLocal, reportError,
+  repositoryLines, resolveLocalPath,
   type Input,
 } from './inputs'
 import { inspect } from './inspect'
@@ -17,7 +18,7 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
 const help = [
   usage,
   '',
@@ -31,6 +32,7 @@ const help = [
   '  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.',
   '  --json            Print a versioned JSON report with redacted values.',
   '  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.',
+  '  --repository-root DIR  Include relative paths and lines. Requires --sarif and explicit inputs.',
   '',
   'Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.',
   'Check coverage.status and the server count. Exit 0 alone does not guarantee full coverage.',
@@ -47,12 +49,17 @@ function main(argv: string[]) {
   const inventory = argv.includes('--inventory')
   const supplyChain = argv.includes('--supply-chain')
   let lockfile: string | undefined
+  let root: string | undefined
   const asSarif = argv.includes('--sarif')
   if (asSarif && (json || inventory)) return usageError(json)
   const custom: Input[] = []
   const workspaces = []
   for (let i = 0; i < argv.length; i++) {
     if (['--json', '--sarif', '--require-proxy', '--inventory', '--supply-chain'].includes(argv[i])) continue
+    if (argv[i] === '--repository-root' && !root && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      root = argv[++i]
+      continue
+    }
     if (argv[i] === '--lockfile' && !lockfile && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       lockfile = argv[++i]
       continue
@@ -72,16 +79,27 @@ function main(argv: string[]) {
     return usageError(json)
   }
 
+  const automatic = !custom.length && !workspaces.length
+  if (root && (!asSarif || automatic)) return usageError(json)
   if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json)
   const scan: Scan = {
     files: 0, servers: 0, counts: { HIGH: 0, WARN: 0, INFO: 0 }, findings: [], errors: [],
     coverage: { empty: [], unsupported: [], limits: [] },
   }
   if (inventory) scan.inventory = []
+  let lines
+  if (root) {
+    try {
+      lines = repositoryLines(root)
+    } catch (error) {
+      scan.errors.push(reportError('Repository', error))
+      return output(scan, json, asSarif)
+    }
+  }
   let supply: SupplyInputs | undefined
   if (supplyChain) {
     const snapshot = advisorySnapshot()
-    supply = { snapshot }
+    supply = { snapshot, lines }
     scan.supplyChain = { snapshot, entries: [] }
     if (snapshot.status === 'INVALID')
       scan.errors.push({
@@ -90,7 +108,7 @@ function main(argv: string[]) {
       })
     if (lockfile) {
       try {
-        supply.lock = lockPackages(lockfile)
+        supply.lock = lockPackages(lockfile, lines)
       } catch (e) {
         supply.lock = null
         scan.errors.push(reportError('Lockfile', e))
@@ -99,14 +117,13 @@ function main(argv: string[]) {
   }
   const paths: Input[] = []
 
-  const automatic = !custom.length && !workspaces.length
   if (!automatic) {
     paths.push(...custom)
     for (let w = 0; w < workspaces.length; w++) {
       const source = 'Workspace #' + (w + 1)
       const onError = (error: unknown) => scan.errors.push(reportError(source, error))
       try {
-        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError)
+        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines)
         found.forEach((input, i) => paths.push({ ...input, source: source + ' file #' + (i + 1) }))
         for (const code of limits) scan.coverage.limits.push({ source, code })
       } catch (error) {
@@ -123,8 +140,10 @@ function main(argv: string[]) {
       const full = resolveLocalPath(file)
       if (seen.has(full)) continue
       seen.add(full)
-      const doc = readLocal(full, origin.client === 'Codex')
-      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin, supplyChain: supply })
+      const doc = readLocal(full, origin.client === 'Codex', lines)
+      const result = inspect(doc, source, process.env, os.homedir(), {
+        requireProxy, inventory, origin, supplyChain: supply, lines,
+      })
       if (shared && !result.matchedContainer) {
         continue
       }
@@ -145,6 +164,10 @@ function main(argv: string[]) {
       scan.errors.push(reportError(source, e, shared))
     }
   }
+  output(scan, json, asSarif)
+}
+
+function output(scan: Scan, json: boolean, asSarif: boolean) {
   const report = finish(scan)
   if (json || asSarif) console.log(JSON.stringify(asSarif ? sarif(report) : report, null, 2))
   else console.log(render(report))

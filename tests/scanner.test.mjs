@@ -566,6 +566,152 @@ test('SARIF preserves reported findings and levels using only logical locations'
   assert.doesNotMatch(sarif.stdout, /physicalLocation|DEMO_API_KEY|STRIPE_SECRET_KEY|SECOND_TOKEN|risky\.json|proxy\.invalid/)
 })
 
+const repoArgs = ['--sarif', '--repository-root', '.']
+const point = result => {
+  const { artifactLocation, region } = result.locations[0].physicalLocation
+  return [result.properties.rule, artifactLocation.uri, region.startLine]
+}
+
+test('repository SARIF maps JSONC tokens to real lines without exposing aliases, keys or absolute paths', t => {
+  const root = temp(t)
+  const folder = 'mcp #1, 50% 한국어'
+  const file = folder + '/.mcp.json'
+  fs.mkdirSync(path.join(root, folder))
+  fs.writeFileSync(path.join(root, file), [
+    '\uFEFF{ /* This comment includes',
+    'a fake "args": ["--token", "secret"] */',
+    '  "servers": {',
+    '    "DEMO_ALIAS_PRIVATE": { "command": "node", "args": ["safe"],',
+    '      "\\u0061rgs": [ // last duplicate key wins',
+    '        "demo.js", "--token",',
+    '        "DEMO_VALUE_PRIVATE",',
+    '      ],',
+    '      "env": {',
+    '        "DEMO_KEY_PRIVATE_TOKEN": "DEMO_VALUE_PRIVATE",',
+    '        "NODE_TLS_REJECT_UNAUTHORIZED": "0"',
+    '      },',
+    '      "autoApprove": ["read",',
+    '        "writeFile"]',
+    '    },',
+    '    "10": {"url": "https://example.invalid", "headers": {',
+    '      "Authorization": "Bearer DEMO_VALUE_PRIVATE"}},',
+    '    "1": {"url": "https://DEMO_HOST_PRIVATE/?token=DEMO_VALUE_PRIVATE"}',
+    '  }',
+    '}',
+  ].join('\r\n'))
+  const p = execute([...repoArgs, '--workspace', '.'], root)
+  assert.equal(p.status, 1)
+  assert.ok(!p.stdout.includes(root))
+  assert.doesNotMatch(p.stdout, /NODE_TLS_REJECT_UNAUTHORIZED|snippet|example\.invalid/)
+  const [run] = JSON.parse(p.stdout).runs
+  const uri = encodeURIComponent(folder) + '/.mcp.json'
+  assert.deepEqual(run.results.map(point), [
+    ['REMOTE_SECRET', uri, 18], ['REMOTE_SECRET', uri, 17], ['ARG_SECRET', uri, 7],
+    ['TLS_DISABLED', uri, 11], ['AUTO_APPROVE', uri, 14], ['ENV_CREDENTIALS', uri, 10],
+  ])
+  for (const result of run.results) {
+    const rule = run.tool.driver.rules[result.ruleIndex]
+    assert.equal(rule.id, result.ruleId)
+    assert.equal(rule.defaultConfiguration.level, result.level)
+    assert.equal(rule.properties['security-severity'], result.level === 'error' ? '7.0' : undefined)
+    assert.ok(result.locations[0].logicalLocations[0].fullyQualifiedName.startsWith('Workspace #1 file #1'))
+  }
+})
+
+test('repository SARIF tracks Zed, Continue, dotted keys, Codex arrays and nested tables', t => {
+  const root = temp(t)
+  fs.writeFileSync(path.join(root, 'config.json'), [
+    '{"context_servers": {"DEMO_ALIAS_PRIVATE": {"command": {',
+    '  "path":"node", "args": ["server.js",',
+    '    "--insecure"]}}},',
+    ' "experimental": {"modelContextProtocolServers": [{"transport": {',
+    '   "url":"https://demo.invalid", "headers": {',
+    '     "Authorization":"Bearer DEMO_TOKEN_PRIVATE"}}}]},',
+    ' "mcp.servers":{"demo":{',
+    '   "url":"https://example.invalid/?token=DEMO_TOKEN_PRIVATE"}}}',
+  ].join('\n'))
+  fs.writeFileSync(path.join(root, 'config.toml'), [
+    'description = """a multiline string',
+    '[mcp_servers.DECOY]',
+    '"""',
+    '[mcp_servers."DEMO_ALIAS_PRIVATE.\\u0061"]',
+    'command = "npx"',
+    'args = [ # the next line is a comment',
+    '# "mcp-remote@0.1.16"',
+    '  "-y",',
+    '  \'mcp-remote@0.1.15\',',
+    '  "--enable-proxy",',
+    ']',
+    '[mcp_servers."DEMO_ALIAS_PRIVATE.a".env]',
+    'NODE_TLS_REJECT_UNAUTHORIZED = "0"',
+    '[mcp_servers.remote]',
+    'url = "https://example.invalid"',
+    'http_headers = { Authorization = "Bearer DEMO_TOKEN_PRIVATE" }',
+    'oauth.client_secret = "DEMO_SECRET_PRIVATE"',
+  ].join('\n'))
+  const p = execute([...repoArgs, '--supply-chain', '--path', 'config.json', '--path', 'config.toml'], root)
+  assert.equal(p.status, 1, p.stdout)
+  assert.deepEqual(JSON.parse(p.stdout).runs[0].results.map(point), [
+    ['TLS_DISABLED', 'config.json', 3], ['REMOTE_SECRET', 'config.json', 8], ['REMOTE_SECRET', 'config.json', 6],
+    ['TLS_DISABLED', 'config.toml', 13], ['PACKAGE_ADVISORY', 'config.toml', 9],
+    ['REMOTE_SECRET', 'config.toml', 17], ['REMOTE_SECRET', 'config.toml', 16],
+  ])
+})
+
+test('advisory locations distinguish explicit requests, separate version flags and lock-only matches', t => {
+  const root = temp(t)
+  fs.writeFileSync(path.join(root, 'mcp.json'), [
+    '{"servers":{"one":{"command":"env","args":["npx",',
+    '"--package=mcp-remote@0.1.15", "-p",',
+    '"@modelcontextprotocol/server-filesystem@0.6.2",',
+    '"-p","@playwright/mcp@0.0.40", "tool"]},',
+    '"two":{"command":"uvx","args":["--version",',
+    '"2025.12.18",',
+    '"mcp-server-git", "--repository", "./docs"]}}}',
+  ].join('\n'))
+  fs.copyFileSync(fixture('npm-evidence'), path.join(root, 'lock.json'))
+  const result = execute([...repoArgs, '--path', 'mcp.json', '--supply-chain', '--lockfile', 'lock.json'], root)
+  const [run] = JSON.parse(result.stdout).runs
+  const matches = run.results.filter(f => f.properties.advisory)
+  assert.equal(result.status, 1)
+  assert.deepEqual(matches.map(f => point(f).slice(1)), [
+    ['mcp.json', 2], ['mcp.json', 3], ['mcp.json', 3], ['lock.json', 9], ['mcp.json', 6],
+  ])
+  assert.equal(new Set(matches.map(f => f.ruleId)).size, 5)
+  for (const f of matches)
+    assert.equal(run.tool.driver.rules[f.ruleIndex].helpUri, 'https://github.com/advisories/' + f.properties.advisory)
+})
+
+test('repository paths require explicit scoped SARIF and guard config, discovery and lockfile reads', t => {
+  const root = temp(t)
+  const repo = path.join(root, 'checkout')
+  fs.mkdirSync(repo)
+  const outside = 'DEMO_OUTSIDE_PRIVATE'
+  fs.copyFileSync(fixture('risky'), path.join(root, outside))
+  fs.copyFileSync(fixture('hardened'), path.join(repo, 'safe.json'))
+  for (const extra of [['--path', '../' + outside], ['--workspace', '..'], ['--path', '.git/config'],
+    ['--path', 'DEMO_PATH_PRIVATE\n::error::private'],
+    ['--path', 'safe.json', '--supply-chain', '--lockfile', '../' + outside]]) {
+    const p = execute([...repoArgs, ...extra], repo)
+    assert.equal(p.status, 2)
+    const [run] = JSON.parse(p.stdout).runs
+    assert.equal(run.invocations[0].toolExecutionNotifications[0].descriptor.id, 'OUTSIDE_REPOSITORY')
+    assert.deepEqual(run.results, [])
+  }
+  for (const flags of [repoArgs, ['--repository-root', '.', '--path', 'safe.json'],
+    [...repoArgs, '--repository-root', '..', '--path', 'safe.json']]) {
+    const p = execute(flags, repo)
+    assert.equal(p.status, 2)
+    assert.equal(p.stdout, '')
+  }
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(root, outside), path.join(repo, 'link.json'))
+    const p = execute([...repoArgs, '--path', 'link.json'], repo)
+    assert.equal(p.status, 2)
+    assert.match(p.stdout, /SYMLINK/)
+  }
+})
+
 test('SARIF distinguishes clean scans, gaps and input failures without dropping valid results', (t) => {
   const root = temp(t)
   const missing = path.join(root, 'DEMO_MISSING_PRIVATE.json')

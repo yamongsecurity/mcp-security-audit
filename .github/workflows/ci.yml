@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      verify-upload:
+        description: Test GitHub Code Scanning with synthetic warnings on a disposable branch
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   check:
+    if: ${{ !inputs.verify-upload }}
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -46,8 +52,44 @@ jobs:
       - name: Verify the offline npm package and JSON contract
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         run: npm run verify:package
-      - name: Scan a synthetic configuration with the local action
+      - name: Annotate an example environment reference with the local action
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         uses: ./
         with:
-          path: tests/fixtures/hardened.json
+          path: tests/fixtures/annotations.jsonc
+          annotations: 'true'
+
+  verify-upload:
+    if: inputs.verify-upload && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Keep synthetic alerts off the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$GITHUB_REF_TYPE" != branch || "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+            echo "::error::Choose a disposable branch to test Code Scanning."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Upload synthetic warnings and wait for processing
+        id: verify
+        uses: ./
+        with:
+          path: tests/fixtures/supply-chain.json
+          annotations: 'true'
+          upload-sarif: 'true'
+          category: mcp-security-audit-verification
+      - name: Verify that GitHub accepted an analysis containing warnings
+        env:
+          SARIF_ID: ${{ steps.verify.outputs.sarif-id }}
+          REPORT: ${{ steps.verify.outputs.sarif-file }}
+        run: |
+          test -n "$SARIF_ID"
+          jq -e 'any(.runs[0].results[]; .level == "warning" and .locations[0].physicalLocation.region.startLine > 0)' "$REPORT"

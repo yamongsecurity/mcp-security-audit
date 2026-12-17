@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 // scanner/src/inputs.ts
 import fs from "node:fs";
-import path from "node:path";
+import path2 from "node:path";
 
 // node_modules/smol-toml/dist/error.js
 function getLineColFromPtr(string, ptr) {
@@ -768,6 +768,201 @@ function parse(toml, options = {}) {
 // node_modules/smol-toml/dist/stringify.js
 var HAS_WELLFORMED = !!"".isWellFormed;
 
+// scanner/src/source-lines.ts
+import path from "node:path";
+
+// scanner/src/model.ts
+var isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
+
+// scanner/src/source-lines.ts
+var SourceLines = class {
+  constructor(root) {
+    this.root = root;
+  }
+  root;
+  lines = /* @__PURE__ */ new WeakMap();
+  relative(full) {
+    const relative = path.relative(this.root, full);
+    const parts = relative.split(path.sep);
+    if (path.isAbsolute(relative) || parts.some((part) => part === ".." || part.toLowerCase() === ".git" || /[\\:\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(part)))
+      throw Object.assign(new Error(), { code: "OUTSIDE_REPOSITORY" });
+    return parts.map(encodeURIComponent).join("/");
+  }
+  marker(full, keepFirst = false) {
+    const uri = this.relative(full);
+    let count = 0;
+    return (parent, key, line) => {
+      if (++count > 3e5) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
+      let fields = this.lines.get(parent);
+      if (!fields) this.lines.set(parent, fields = /* @__PURE__ */ new Map());
+      if (!keepFirst || !fields.has(key)) fields.set(key, { uri, line });
+    };
+  }
+  get(parent, key) {
+    if (!parent || typeof parent !== "object") return void 0;
+    return this.lines.get(parent)?.get(String(key));
+  }
+};
+function indexJson(text, doc, mark) {
+  const stack = [];
+  let line = 1;
+  for (const [token] of text.matchAll(/\r\n?|\n|"(?:[^"\\]|\\.)*"|[{}\[\]]|[^\s,:"{}\[\]]+/g)) {
+    if (token[0] === "\n" || token[0] === "\r") {
+      line++;
+      continue;
+    }
+    if (token === "}" || token === "]") {
+      stack.pop();
+      continue;
+    }
+    const frame = stack.at(-1);
+    let value = doc;
+    if (frame) {
+      if (frame.index < 0 && frame.key === void 0) {
+        frame.key = JSON.parse(token);
+        continue;
+      }
+      const key = frame.key ?? String(frame.index++);
+      frame.key = void 0;
+      const parent = frame.value;
+      value = void 0;
+      if ((isMap(parent) || Array.isArray(parent)) && Object.hasOwn(parent, key)) {
+        mark(parent, key, line);
+        value = Array.isArray(parent) ? parent[Number(key)] : parent[key];
+      }
+    }
+    if (token === "{" || token === "[") {
+      if (stack.length >= 64) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
+      stack.push({ value, index: token === "[" ? 0 : -1 });
+    }
+  }
+}
+function serverLocator(lines, list, key, raw, codex) {
+  const server = lines.get(list, key);
+  if (!isMap(raw)) return () => server;
+  const zed = !codex && isMap(raw.command) && typeof raw.command.path === "string" ? raw.command : void 0;
+  const transport = !codex && !zed && isMap(raw.transport) ? raw.transport : void 0;
+  return (field, member) => {
+    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
+    const arg = /^\.args\[(\d+)\]$/.exec(field);
+    const name = arg ? "args" : field.slice(1);
+    const nested = zed && ["command", "args", "env"].includes(name) ? zed : transport && ["command", "args", "env", "url", "headers"].includes(name) ? transport : void 0;
+    const actual = zed && name === "command" ? "path" : name;
+    const parent = nested && nested[actual] != null ? nested : raw;
+    const item = arg?.[1] ?? member;
+    const point = item === void 0 ? void 0 : lines.get(parent[actual], item);
+    return point ?? lines.get(parent, actual) ?? server;
+  };
+}
+
+// scanner/src/toml-lines.ts
+function indexToml(text, doc, mark) {
+  let offset = 0;
+  let line = 1;
+  let table = doc;
+  function advance() {
+    const ch = text[offset++];
+    if (ch === "\n") line++;
+    return ch;
+  }
+  function trivia() {
+    while (offset < text.length) {
+      if (text[offset] === "#") {
+        while (offset < text.length && advance() !== "\n") {
+        }
+      } else if (/\s/.test(text[offset])) advance();
+      else break;
+    }
+  }
+  function expect(token) {
+    if (text[offset] !== token) throw Object.assign(new Error(), { code: "UNKNOWN_LOCATION" });
+    advance();
+  }
+  function skipString() {
+    const quote = advance();
+    const multiline = text.startsWith(quote + quote, offset);
+    if (multiline) offset += 2;
+    while (offset < text.length) {
+      const ch = advance();
+      if (ch === "\\" && quote === '"') advance();
+      else if (ch === quote) {
+        if (!multiline) return;
+        const start = offset - 1;
+        while (text[offset] === quote) advance();
+        if (offset - start >= 3) return;
+      }
+    }
+  }
+  function keyPath(parent) {
+    do {
+      trivia();
+      const start = offset;
+      let key;
+      if (text[offset] === '"' || text[offset] === "'") {
+        skipString();
+        key = String(parse("key = " + text.slice(start, offset)).key);
+      } else {
+        while (offset < text.length && /[A-Za-z0-9_-]/.test(text[offset])) advance();
+        key = text.slice(start, offset);
+      }
+      if (parent === doc && key !== "mcp_servers") parent = void 0;
+      if (isMap(parent) && Object.hasOwn(parent, key)) {
+        mark(parent, key, line);
+        parent = parent[key];
+      } else parent = void 0;
+      trivia();
+      if (text[offset] !== ".") break;
+      advance();
+    } while (offset < text.length);
+    return parent;
+  }
+  function assignment2(parent) {
+    const value = keyPath(parent);
+    expect("=");
+    trivia();
+    skipValue(value);
+  }
+  function skipValue(value) {
+    const first = text[offset];
+    if (first === '"' || first === "'") return skipString();
+    if (first !== "[" && first !== "{") {
+      while (offset < text.length && !/[\n,#\]}]/.test(text[offset])) advance();
+      return;
+    }
+    const end = first === "[" ? "]" : "}";
+    advance();
+    trivia();
+    let i = 0;
+    while (offset < text.length && text[offset] !== end) {
+      if (first === "[") {
+        const array = Array.isArray(value) ? value : void 0;
+        if (array) mark(array, String(i), line);
+        skipValue(array?.[i++]);
+      } else assignment2(value);
+      trivia();
+      if (text[offset] !== ",") break;
+      advance();
+      trivia();
+    }
+    expect(end);
+  }
+  trivia();
+  while (offset < text.length) {
+    if (text[offset] === "[") {
+      advance();
+      const arrayTable = text[offset] === "[";
+      if (arrayTable) advance();
+      table = keyPath(doc);
+      expect("]");
+      if (arrayTable) {
+        expect("]");
+        table = void 0;
+      }
+    } else assignment2(table);
+    trivia();
+  }
+}
+
 // scanner/src/inputs.ts
 var MAX_BYTES = 8 * 1024 * 1024;
 var MAX_WALK_DIRS = 2e3;
@@ -800,7 +995,7 @@ function explicitInput(source, file) {
 }
 function automaticInputs(platform, home, cwd, env) {
   const win = platform === "win32";
-  const paths = win ? path.win32 : path.posix;
+  const paths = win ? path2.win32 : path2.posix;
   const join = (base, ...parts) => /^[\\/]{2}/.test(base) ? base : paths.join(base, ...parts);
   const app = win ? env.APPDATA || join(home, "AppData", "Roaming") : platform === "darwin" ? join(home, "Library", "Application Support") : env.XDG_CONFIG_HOME || join(home, ".config");
   const xdg = win ? app : env.XDG_CONFIG_HOME || join(home, ".config");
@@ -836,13 +1031,21 @@ function locations(platform, home, cwd, env = {}) {
   return automaticInputs(platform, home, cwd, env).map(({ source, file }) => [source, file]);
 }
 function parseConfig(text) {
+  return parseJsonConfig(text);
+}
+function parseJsonConfig(text, mark) {
   const cleaned = text.replace(/^\uFEFF/, "").replace(
     /"(?:[^"\\\r\n]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-    (token) => token.startsWith("/") ? " " : token
+    (token) => token.startsWith("/") ? mark ? token.replace(/[^\r\n]+/g, " ") : " " : token
   ).replace(/"(?:[^"\\\r\n]|\\.)*"|,(?=\s*[}\]])/g, (token) => token === "," ? "" : token);
-  return JSON.parse(cleaned);
+  const doc = JSON.parse(cleaned);
+  if (mark) indexJson(cleaned, doc, mark);
+  return doc;
 }
 var inputMessages = {
+  OUTSIDE_REPOSITORY: "Use a safe file or directory inside the selected repository.",
+  LOCATION_LIMIT: "Source location indexing exceeded the input limits.",
+  UNKNOWN_LOCATION: "Could not map all findings to source lines.",
   UNSAFE_PATH: "UNC and device paths are not supported. Use a local directory.",
   SYMLINK: "Symlink or junction rejected. Inspect the real local file with --path.",
   NOT_FILE: "Expected a regular configuration file.",
@@ -884,22 +1087,28 @@ function reportError(source, error, shared = false) {
 }
 function resolveLocalPath(target) {
   if (/^[\\/]{2}/.test(target)) inputError("UNSAFE_PATH");
-  const full = path.resolve(target);
+  const full = path2.resolve(target);
   if (/^[\\/]{2}/.test(full)) inputError("UNSAFE_PATH");
   return full;
 }
 function assertSafeChain(full, expectDir = false) {
-  const root = path.parse(full).root;
-  const parts = full.slice(root.length).split(path.sep).filter(Boolean);
+  const root = path2.parse(full).root;
+  const parts = full.slice(root.length).split(path2.sep).filter(Boolean);
   let current = root;
   for (let idx = 0; idx < parts.length - 1; idx++) {
-    current = path.join(current, parts[idx]);
+    current = path2.join(current, parts[idx]);
     if (process.platform === "darwin" && idx === 0 && ["tmp", "var", "etc"].includes(parts[0])) continue;
     if (fs.lstatSync(current).isSymbolicLink()) inputError("SYMLINK");
   }
   const st = fs.lstatSync(full);
   if (st.isSymbolicLink()) inputError("SYMLINK");
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? "NOT_DIRECTORY" : "NOT_FILE");
+}
+function repositoryLines(root) {
+  const full = resolveLocalPath(root);
+  assertSafeChain(full, true);
+  if (path2.parse(full).root === full) inputError("OUTSIDE_REPOSITORY");
+  return new SourceLines(full);
 }
 function readText(full) {
   assertSafeChain(full);
@@ -924,27 +1133,38 @@ function readText(full) {
     fs.closeSync(fd);
   }
 }
-function readLockfile(file) {
-  return JSON.parse(readText(resolveLocalPath(file)).replace(/^\uFEFF/, ""));
+function readLockfile(file, lines) {
+  const full = resolveLocalPath(file);
+  const mark = lines?.marker(full);
+  const text = readText(full).replace(/^\uFEFF/, "");
+  const doc = JSON.parse(text);
+  if (mark) indexJson(text, doc, mark);
+  return doc;
 }
-function readLocal(full, codex) {
+function readLocal(full, codex, lines) {
+  const mark = lines?.marker(full, codex);
   const text = readText(full);
-  if (!codex) return parseConfig(text);
+  if (!codex) return parseJsonConfig(text, mark);
+  const toml = text.replace(/^\uFEFF/, "");
+  let doc;
   try {
-    return parse(text.replace(/^\uFEFF/, ""), { maxDepth: 64, unsafeKeyBehaviour: "throw" });
+    doc = parse(toml, { maxDepth: 64, unsafeKeyBehaviour: "throw" });
   } catch {
     inputError("INVALID_TOML");
   }
+  if (mark) indexToml(toml, doc, mark);
+  return doc;
 }
-function discoverWorkspaceConfigs(rootDir, onError) {
+function discoverWorkspaceConfigs(rootDir, onError, lines) {
   const fullRoot = resolveLocalPath(rootDir);
+  lines?.relative(fullRoot);
   assertSafeChain(fullRoot, true);
   const found = [];
   const limits = /* @__PURE__ */ new Set();
   let visited = 0;
   function walk(dir, depth) {
     visited++;
-    for (const input of Object.values(projectInputs(dir, path.join))) {
+    for (const input of Object.values(projectInputs(dir, path2.join))) {
       try {
         assertSafeChain(input.file);
         found.push(input);
@@ -971,7 +1191,14 @@ function discoverWorkspaceConfigs(rootDir, onError) {
         limits.add("DIRECTORY_LIMIT");
         break;
       }
-      walk(path.join(dir, entry.name), depth + 1);
+      const child = path2.join(dir, entry.name);
+      try {
+        lines?.relative(child);
+      } catch (error) {
+        onError(error);
+        continue;
+      }
+      walk(child, depth + 1);
     }
   }
   walk(fullRoot, 0);
@@ -979,7 +1206,7 @@ function discoverWorkspaceConfigs(rootDir, onError) {
 }
 
 // scanner/src/launch.ts
-import path2 from "node:path";
+import path3 from "node:path";
 
 // scanner/src/packages.ts
 var retired = /* @__PURE__ */ new Set([
@@ -1026,23 +1253,23 @@ var binaries = /* @__PURE__ */ new Map([
 ]);
 
 // scanner/src/launch.ts
-var basename = (s) => path2.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
+var basename = (s) => path3.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
 var exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 function specOf(text) {
   const clean = text.replace(/^(?:npm|jsr):/, "");
   const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean);
   return { name: m?.[1] || "", version: m?.[2] || "" };
 }
-function packageSpec(text, python, version = "", uvShorthand = false) {
+function packageSpec(text, index, python, version = "", uvShorthand = false) {
   if (python) {
     const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
     const m2 = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
     if (!m2) return null;
     const name = m2[1].toLowerCase().replace(/[-_.]+/g, "-");
-    return { ecosystem: "PyPI", name, version: version && text !== m2[1] ? "" : version || m2[2] || "" };
+    return { ecosystem: "PyPI", index, name, version: version && text !== m2[1] ? "" : version || m2[2] || "" };
   }
   const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text);
-  return m ? { ecosystem: "npm", name: m[1], version: m[2] || "" } : null;
+  return m ? { ecosystem: "npm", index, name: m[1], version: m[2] || "" } : null;
 }
 var containerValueFlags = /* @__PURE__ */ new Set([
   "-v",
@@ -1133,6 +1360,7 @@ function parseContainerLaunch(runner, args, start) {
   const mappedName = binaries.get(baseImage) || baseImage;
   return {
     name: mappedName,
+    targetIndex: i,
     runner,
     floating,
     offset: i + 1,
@@ -1241,7 +1469,7 @@ function scriptLaunch(runner, args, start) {
     return scriptLaunch("python", args, i + 1);
   const entry = args[i] || "";
   const name = node ? nodePackage(entry) : uv ? basename(entry) : "";
-  return { ...base, name: name || runner, scriptIndex: i, offset: i + 1 };
+  return { ...base, name: name || runner, scriptIndex: i, targetIndex: i, offset: i + 1 };
 }
 function unwrapEnv(command, args, configured, host) {
   const context = { command, start: 0, env: configured, host, positions: /* @__PURE__ */ new Map(), commands: [] };
@@ -1300,7 +1528,7 @@ function launch(command, args, start) {
     for (let i2 = start; i2 < args.length; i2++) {
       if (!args[i2].startsWith("-")) return { ...shell, scriptIndex: i2 };
       if (/^-(?:[a-z]*c|command)$/i.test(args[i2]))
-        return { ...shell, shellCommand: args.slice(i2 + 1).join(" ") };
+        return { ...shell, shellCommand: args.slice(i2 + 1).join(" "), shellIndex: i2 + 1 };
     }
     return shell;
   }
@@ -1316,7 +1544,7 @@ function launch(command, args, start) {
     const ver = atIdx > 0 ? target.slice(atIdx + 1) : "";
     const localTarget = pkg.startsWith(".") || pkg.startsWith("/") || /^[a-z]:[\\/]/i.test(pkg);
     const floating2 = Boolean(pkg) && !localTarget && !exact.test(ver);
-    return { name: pkg || "go", runner, version: ver, floating: floating2, offset: i2 + 1, scriptIndex: i2 };
+    return { name: pkg || "go", runner, version: ver, floating: floating2, offset: i2 + 1, scriptIndex: i2, targetIndex: i2 };
   }
   if (runner === "deno" && (args[start] === "run" || args[start]?.startsWith("-"))) {
     let i2 = args[start] === "run" ? start + 1 : start;
@@ -1330,7 +1558,7 @@ function launch(command, args, start) {
       if (denoValueFlags.has(flag)) i2++;
     }
     const target = args[i2] || "";
-    const spec = target.startsWith("npm:") ? packageSpec(target.slice(4), false) : null;
+    const spec = target.startsWith("npm:") ? packageSpec(target.slice(4), i2, false) : null;
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target);
     const parsed2 = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: "", version: "" };
     const floating2 = /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed2.version);
@@ -1341,6 +1569,7 @@ function launch(command, args, start) {
       floating: floating2,
       offset: i2 + 1,
       scriptIndex: i2,
+      targetIndex: i2,
       denoAllIndex,
       denoWriteIndex,
       packages: spec ? [spec] : []
@@ -1361,9 +1590,10 @@ function launch(command, args, start) {
   if (uvTool) start += 2;
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++;
   let version = "";
+  let versionIndex;
   let shellCommand;
+  let shellIndex;
   const specs = [];
-  const requests = [];
   const uv = runner === "uvx" || uvTool;
   let i = start;
   for (; i < args.length; i++) {
@@ -1375,15 +1605,19 @@ function launch(command, args, start) {
     }
     const k = arg.split("=")[0];
     const val = () => arg.includes("=") ? arg.slice(k.length + 1) : args[++i] || "";
-    if ((runner === "npx" || npmExec) && (k === "-c" || k === "--call")) shellCommand = val();
-    else if (k === "-p" && (runner === "uvx" || uvTool)) val();
+    if ((runner === "npx" || npmExec) && (k === "-c" || k === "--call")) {
+      shellCommand = val();
+      shellIndex = i;
+    } else if (k === "-p" && (runner === "uvx" || uvTool)) val();
     else if (k === "-p" && npmExec) continue;
     else if (["--from", "--package", "-p", "--spec"].includes(k)) {
       const value = val();
-      specs.push(value);
-      if (k === "--from" && uv || k === "--spec" && pipxRun || k === "--package" && npm || k === "-p" && (runner === "npx" || yarnDlx || bunX || runner === "bunx")) requests.push(value);
-    } else if (k === "--version" && python) version = val();
-    else if ([
+      const request = k === "--from" && uv || k === "--spec" && pipxRun || k === "--package" && npm || k === "-p" && (runner === "npx" || yarnDlx || bunX || runner === "bunx");
+      specs.push({ text: value, index: i, request });
+    } else if (k === "--version" && python) {
+      version = val();
+      versionIndex = i;
+    } else if ([
       "--with",
       "--with-requirements",
       "--python",
@@ -1396,12 +1630,23 @@ function launch(command, args, start) {
     ].includes(k))
       val();
   }
-  const source = specs.length ? specs : args[i] && shellCommand === void 0 ? [args[i]] : [];
-  const parsed = source.map(specOf);
+  const source = specs.length ? specs : args[i] && shellCommand === void 0 ? [{ text: args[i], index: i, request: true }] : [];
+  const parsed = source.map(({ text, index }) => ({ ...specOf(text), index }));
   const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0];
-  const floating = parsed.some((p) => !exact.test(version || p.version));
-  const packages = (specs.length ? requests : source).flatMap((text) => packageSpec(text, python, uv ? version : "", uv && !specs.length) ?? []);
-  return { name: selected?.name ?? "", packages, runner, version: version || selected?.version, floating, offset: i + 1, shellCommand };
+  const floating = parsed.find((p) => !exact.test(version || p.version));
+  const packages = source.flatMap(({ text, index, request }) => request ? packageSpec(text, versionIndex ?? index, python, uv ? version : "", uv && !specs.length) ?? [] : []);
+  return {
+    name: selected?.name ?? "",
+    packages,
+    runner,
+    version: version || selected?.version,
+    targetIndex: selected?.index,
+    floating: Boolean(floating),
+    floatingIndex: floating?.index,
+    offset: i + 1,
+    shellCommand,
+    shellIndex
+  };
 }
 
 // scanner/src/inventory.ts
@@ -1434,11 +1679,8 @@ function inventoryEntry(server, launch2, location, origin, findingCount) {
   };
 }
 
-// scanner/src/model.ts
-var isMap = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
-
 // scanner/src/rules.ts
-import path3 from "node:path";
+import path4 from "node:path";
 
 // scanner/src/credentials.ts
 var MASK = "<redacted>";
@@ -1524,7 +1766,8 @@ function checkEndpoints(server, codex, add) {
         "REMOTE_SECRET",
         codex ? ".http_headers" : ".headers",
         "Literal credential in remote headers. Reference an environment or input variable instead.",
-        { value: MASK }
+        { value: MASK },
+        hk
       );
       break;
     }
@@ -1594,13 +1837,13 @@ function checkEnvironment(configured, env, args, command, add) {
       keys,
       literalCount,
       value: MASK
-    });
+    }, vars[0]);
   }
 }
 
 // scanner/src/rules.ts
 function normalizePosixPath(input) {
-  return path3.posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
+  return path4.posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
 }
 function hostPathForRules(input) {
   return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
@@ -1711,14 +1954,18 @@ function inspectShellAndContainer(command, args, launchInfo, context, home, add)
         "HIGH",
         "REMOTE_CODE_PIPE",
         ".args",
-        "Shell command pipes downloaded content directly into an interpreter."
+        "Shell command pipes downloaded content directly into an interpreter.",
+        void 0,
+        launchInfo.shellIndex ?? cmdIndex + 1
       );
     } else {
       add(
         "WARN",
         "SHELL_WRAPPER",
         ".args",
-        "Inline shell wrapper obscures the executed binary and arguments. Invoke the server directly."
+        "Inline shell wrapper obscures the executed binary and arguments. Invoke the server directly.",
+        void 0,
+        launchInfo.shellIndex ?? cmdIndex + 1
       );
     }
   }
@@ -1760,7 +2007,7 @@ function mountSource(key, spec) {
   const separator = spec.indexOf(":", prefix.length);
   return separator < 0 ? "" : spec.slice(0, separator);
 }
-function checkServer(server, location, inherited, home, findings, options) {
+function checkServer(server, location, inherited, home, findings, options, locate) {
   const configured = server.env || {};
   const args = server.args || [];
   const command = server.command || "";
@@ -1774,11 +2021,15 @@ function checkServer(server, location, inherited, home, findings, options) {
   const launchInfo = command && unresolved === void 0 ? launch(context.command, args, start) : { name: "", runner: "", floating: false, offset: 0 };
   const { name, runner, floating, offset } = launchInfo;
   const toolArgs = args.slice(offset);
-  const add = (severity, rule, field, message, details = {}) => {
+  const add = (severity, rule, field, message, details = {}, member) => {
+    const target = launchInfo.targetIndex;
+    const index = rule === "UNPINNED" ? launchInfo.floatingIndex ?? target : target;
+    const source = field || (index === void 0 ? ".command" : ".args");
     findings.push({
       severity,
       rule,
       location: location + field,
+      ...locate && { point: locate(source, member ?? (source === ".args" ? index : void 0)) },
       ...known.has(name) ? { package: name } : {},
       message,
       ...details
@@ -1824,7 +2075,9 @@ function checkServer(server, location, inherited, home, findings, options) {
         "HIGH",
         "FILESYSTEM_SCOPE",
         envLocation(ek),
-        "Directory scope includes a root, home, system or credential path. Restrict the variable to project paths."
+        "Directory scope includes a root, home, system or credential path. Restrict the variable to project paths.",
+        void 0,
+        ek
       );
       break;
     }
@@ -1855,7 +2108,9 @@ function checkServer(server, location, inherited, home, findings, options) {
       "HIGH",
       "TLS_DISABLED",
       tlsKey ? envLocation(tlsKey) : ".args[" + tlsIndex + "]",
-      "A setting disables TLS verification. Remove the override and configure trusted certificates."
+      "A setting disables TLS verification. Remove the override and configure trusted certificates.",
+      void 0,
+      tlsKey
     );
   }
   const unrestricted = launchInfo.denoAllIndex ?? args.findIndex((a) => ["--dangerously-skip-permissions", "--no-sandbox", "--unsafe"].includes(a.toLowerCase()));
@@ -1873,15 +2128,17 @@ function checkServer(server, location, inherited, home, findings, options) {
     if (!Array.isArray(list)) continue;
     const names = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
     if (!names.length) continue;
-    const highRisk = names.some((name2) => {
+    const risky = names.find((name2) => {
       const words = name2.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
       return words === "*" || destructiveToolName.test(words);
     });
     add(
-      highRisk ? "HIGH" : "WARN",
+      risky ? "HIGH" : "WARN",
       "AUTO_APPROVE",
       "." + field,
-      highRisk ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals."
+      risky ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.",
+      void 0,
+      list.indexOf(risky ?? names[0])
     );
   }
   const proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
@@ -1903,7 +2160,7 @@ function checkServer(server, location, inherited, home, findings, options) {
   ].includes(runner);
   const unknownNode = !known.has(name) && nodeLauncher;
   if (wildcardNoProxy) {
-    add("WARN", "PROXY_REVIEW", envLocation(wildcardNoProxy), "NO_PROXY=* disables proxy routing for all destinations.");
+    add("WARN", "PROXY_REVIEW", envLocation(wildcardNoProxy), "NO_PROXY=* disables proxy routing for all destinations.", void 0, wildcardNoProxy);
   } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
     add("WARN", "PROXY_REVIEW", envLocation(...proxyKeys), "No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.");
   } else if ((direct.has(name) || proxy && unknownNode) && !nodeEnabled && !bridgeEnabled) {
@@ -1911,7 +2168,9 @@ function checkServer(server, location, inherited, home, findings, options) {
       "WARN",
       "PROXY_REVIEW",
       envLocation("NODE_USE_ENV_PROXY", "NODE_OPTIONS", proxy),
-      proxy ? "Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1." : "No proxy opt-in found. If a proxy is required, check the actual Node launch environment."
+      proxy ? "Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1." : "No proxy opt-in found. If a proxy is required, check the actual Node launch environment.",
+      void 0,
+      proxy
     );
   }
   if (floating) add("WARN", "UNPINNED", ".args", "Pin the runner package or image to an exact version.");
@@ -1959,8 +2218,8 @@ function advisorySnapshot(now = /* @__PURE__ */ new Date()) {
   const status = today >= expires ? "EXPIRED" : "FRESH";
   return { source, revision, asOf, expires, sha256, status };
 }
-function lockPackages(file) {
-  const doc = readLockfile(file);
+function lockPackages(file, lines) {
+  const doc = readLockfile(file, lines);
   if (!isMap(doc) || doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3 || !isMap(doc.packages))
     inputError("INVALID_LOCKFILE");
   return doc.packages;
@@ -2000,7 +2259,7 @@ function recordMatch(evidence, id) {
   evidence.advisories ??= [];
   evidence.advisories.push(id);
 }
-function assess(spec, location, { snapshot, lock }, findings) {
+function assess(spec, location, { snapshot, lock, lines }, findings, locate) {
   const name = spec?.name ?? null;
   const ecosystem = spec?.ecosystem ?? null;
   const version = numericVersion(spec?.version);
@@ -2035,19 +2294,20 @@ function assess(spec, location, { snapshot, lock }, findings) {
       location,
       package: name,
       advisory: id,
+      ...locate && { point: inConfig ? locate(".args", spec?.index) : lines?.get(lock?.["node_modules/" + name], "version") },
       message: id + " (" + cve + ") matches " + ecosystem + " " + name + " (" + sources + "). Review the advisory and update affected versions."
     });
   }
   return entry;
 }
-function checkSupplyChain(launch2, location, inputs, findings, entries) {
+function checkSupplyChain(launch2, location, inputs, findings, entries, locate) {
   const seen = /* @__PURE__ */ new Set();
   for (const spec of launch2.packages ?? []) {
     if (!known.has(spec.name)) continue;
     const key = spec.name + "@" + (numericVersion(spec.version) ?? "");
     if (seen.has(key)) continue;
     seen.add(key);
-    entries.push(assess(spec, location, inputs, findings));
+    entries.push(assess(spec, location, inputs, findings, locate));
   }
   if (!seen.size) entries.push(assess(void 0, location, inputs, findings));
 }
@@ -2122,7 +2382,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       invalid++;
       return;
     }
-    Object.values(list).forEach((entry, index) => {
+    Object.entries(list).forEach(([key, entry], index) => {
       const server = codex ? normalizeCodex(entry) : normalizeServerEntry(entry);
       if (!isServer(server)) {
         invalid++;
@@ -2131,8 +2391,14 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const location = source + " " + prefix + "[" + (index + 1) + "]";
       servers++;
       const before = findings.length;
-      const launch2 = checkServer(server, location, host, home, findings, options);
-      if (entries && options.supplyChain) checkSupplyChain(launch2, location, options.supplyChain, findings, entries);
+      const locate = options.lines && serverLocator(options.lines, list, key, entry, codex);
+      const launch2 = checkServer(server, location, host, home, findings, options, locate);
+      if (entries && options.supplyChain)
+        checkSupplyChain(launch2, location, options.supplyChain, findings, entries, locate);
+      if (locate) {
+        for (let i = before; i < findings.length; i++)
+          if (!findings[i].point) inputError("UNKNOWN_LOCATION");
+      }
       if (inventory)
         inventory.push(inventoryEntry(server, launch2, location, { ...origin, scope }, findings.length - before));
     });
@@ -2187,21 +2453,21 @@ function exitCode(report) {
 }
 function render(report) {
   const { files, servers, counts, errors, findings, coverage } = report;
-  const output = [
+  const output2 = [
     "MCP posture | offline configuration review",
     files + (files === 1 ? " file, " : " files, ") + servers + (servers === 1 ? " server" : " servers") + " | HIGH " + counts.HIGH + "  WARN " + counts.WARN + "  INFO " + counts.INFO,
     "Coverage: " + coverage.status + " | " + statuses[coverage.status]
   ];
-  for (const e of errors) output.push("[ERROR] " + e.source + " | " + e.message);
-  for (const source of coverage.unsupported) output.push("[UNSUPPORTED] " + source + " | No recognized MCP server list.");
-  for (const source of coverage.empty) output.push("[EMPTY] " + source + " | Empty server list.");
+  for (const e of errors) output2.push("[ERROR] " + e.source + " | " + e.message);
+  for (const source of coverage.unsupported) output2.push("[UNSUPPORTED] " + source + " | No recognized MCP server list.");
+  for (const source of coverage.empty) output2.push("[EMPTY] " + source + " | Empty server list.");
   for (const { source, code } of coverage.limits) {
-    output.push("[" + code + "] " + source + " | Scan omitted subdirectories separately with --workspace.");
+    output2.push("[" + code + "] " + source + " | Scan omitted subdirectories separately with --workspace.");
   }
   for (const entry of report.inventory ?? []) {
     const { location, client, scope, transport, runner, declaredVersion, enabled, findingCount } = entry;
     const target = entry.package && declaredVersion ? entry.package + "@" + declaredVersion : entry.package;
-    output.push([
+    output2.push([
       "[SERVER] " + location,
       client,
       "scope=" + scope,
@@ -2214,7 +2480,7 @@ function render(report) {
   }
   if (report.supplyChain) {
     const { snapshot, entries } = report.supplyChain;
-    output.push([
+    output2.push([
       "[ADVISORIES] " + snapshot.status,
       snapshot.source,
       snapshot.asOf && "as of " + snapshot.asOf,
@@ -2222,7 +2488,7 @@ function render(report) {
       snapshot.sha256 && "sha256=" + snapshot.sha256
     ].filter(Boolean).join(" | "));
     for (const { location, ecosystem, package: name, declared, locked, conflict } of entries) {
-      output.push([
+      output2.push([
         "[PACKAGE] " + location,
         name && ecosystem + " " + name,
         "declared=" + (declared.version ?? "?") + " " + declared.status,
@@ -2234,11 +2500,11 @@ function render(report) {
   }
   for (const f of findings) {
     const detail = f.keys ? " Keys: " + f.count + ", possible literals: " + f.literalCount + ". " + f.keys.join(", ") : "";
-    output.push(
+    output2.push(
       "[" + f.severity + "] " + f.rule + " | " + f.location + (f.package ? " | " + f.package : "") + "\n  " + f.message + detail + (f.value ? " " + f.value : "")
     );
   }
-  return output.join("\n");
+  return output2.join("\n");
 }
 
 // scanner/src/sarif.ts
@@ -2266,19 +2532,47 @@ function notifications({ errors, coverage, supplyChain }) {
   }
   return notes;
 }
+function ruleId({ point, rule, severity, advisory }) {
+  return point ? [rule, advisory, severity].filter(Boolean).join("/") : rule;
+}
+function descriptor(finding) {
+  const { rule, severity, advisory } = finding;
+  const id = ruleId(finding);
+  const helpUri = repository + "/blob/main/docs/rules.md";
+  if (!finding.point) return { id, helpUri };
+  return {
+    id,
+    helpUri: advisory ? "https://github.com/advisories/" + advisory : helpUri,
+    shortDescription: { text: advisory ?? rule.replaceAll("_", " ") },
+    defaultConfiguration: { level: levels[severity] },
+    properties: severity === "INFO" ? { tags: ["mcp"] } : {
+      tags: ["security", "mcp"],
+      "security-severity": severity === "HIGH" ? "7.0" : "4.0"
+    }
+  };
+}
 function sarif(report) {
   const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report;
-  const ruleIds = [...new Set(findings.map((f) => f.rule))].sort();
-  const rules = ruleIds.map((id) => ({ id, helpUri: repository + "/blob/main/docs/rules.md" }));
+  const byId = new Map(findings.map((f) => [ruleId(f), f]));
+  const ids = [...byId.keys()].sort();
+  const indexes = new Map(ids.map((id, i) => [id, i]));
+  const rules = ids.map((id) => descriptor(byId.get(id)));
   const code = exitCode(report);
-  const results = findings.map(({ rule, severity, location, message, advisory }) => ({
-    ruleId: rule,
-    ...advisory && { properties: { advisory } },
-    ruleIndex: ruleIds.indexOf(rule),
-    level: levels[severity],
-    message: { text: message },
-    locations: [{ logicalLocations: [{ fullyQualifiedName: location }] }]
-  }));
+  const results = findings.map((finding) => {
+    const { rule, severity, location, message, advisory, point } = finding;
+    const id = ruleId(finding);
+    return {
+      ruleId: id,
+      ...point || advisory ? { properties: { ...point && { rule }, ...advisory && { advisory } } } : {},
+      ruleIndex: indexes.get(id),
+      level: levels[severity],
+      message: { text: message },
+      locations: [{
+        logicalLocations: [{ fullyQualifiedName: location }],
+        ...point && { physicalLocation: { artifactLocation: { uri: point.uri }, region: { startLine: point.line } } }
+      }]
+    };
+  });
   return {
     $schema: "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
     version: "2.1.0",
@@ -2296,7 +2590,7 @@ function sarif(report) {
 }
 
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
 var help = [
   usage,
   "",
@@ -2310,6 +2604,7 @@ var help = [
   "  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.",
   "  --json            Print a versioned JSON report with redacted values.",
   "  --sarif           Print SARIF 2.1.0 with logical locations. Excludes --json and --inventory.",
+  "  --repository-root DIR  Include relative paths and lines. Requires --sarif and explicit inputs.",
   "",
   "Exit codes: 0 no HIGH findings, 1 HIGH findings, 2 usage or input errors.",
   "Check coverage.status and the server count. Exit 0 alone does not guarantee full coverage."
@@ -2324,12 +2619,17 @@ function main(argv) {
   const inventory = argv.includes("--inventory");
   const supplyChain = argv.includes("--supply-chain");
   let lockfile;
+  let root;
   const asSarif = argv.includes("--sarif");
   if (asSarif && (json || inventory)) return usageError(json);
   const custom = [];
   const workspaces = [];
   for (let i = 0; i < argv.length; i++) {
     if (["--json", "--sarif", "--require-proxy", "--inventory", "--supply-chain"].includes(argv[i])) continue;
+    if (argv[i] === "--repository-root" && !root && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      root = argv[++i];
+      continue;
+    }
     if (argv[i] === "--lockfile" && !lockfile && argv[i + 1] && !argv[i + 1].startsWith("--")) {
       lockfile = argv[++i];
       continue;
@@ -2348,6 +2648,8 @@ function main(argv) {
     }
     return usageError(json);
   }
+  const automatic = !custom.length && !workspaces.length;
+  if (root && (!asSarif || automatic)) return usageError(json);
   if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json);
   const scan = {
     files: 0,
@@ -2358,10 +2660,19 @@ function main(argv) {
     coverage: { empty: [], unsupported: [], limits: [] }
   };
   if (inventory) scan.inventory = [];
+  let lines;
+  if (root) {
+    try {
+      lines = repositoryLines(root);
+    } catch (error) {
+      scan.errors.push(reportError("Repository", error));
+      return output(scan, json, asSarif);
+    }
+  }
   let supply;
   if (supplyChain) {
     const snapshot = advisorySnapshot();
-    supply = { snapshot };
+    supply = { snapshot, lines };
     scan.supplyChain = { snapshot, entries: [] };
     if (snapshot.status === "INVALID")
       scan.errors.push({
@@ -2371,7 +2682,7 @@ function main(argv) {
       });
     if (lockfile) {
       try {
-        supply.lock = lockPackages(lockfile);
+        supply.lock = lockPackages(lockfile, lines);
       } catch (e) {
         supply.lock = null;
         scan.errors.push(reportError("Lockfile", e));
@@ -2379,14 +2690,13 @@ function main(argv) {
     }
   }
   const paths = [];
-  const automatic = !custom.length && !workspaces.length;
   if (!automatic) {
     paths.push(...custom);
     for (let w = 0; w < workspaces.length; w++) {
       const source = "Workspace #" + (w + 1);
       const onError = (error) => scan.errors.push(reportError(source, error));
       try {
-        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError);
+        const { found, limits } = discoverWorkspaceConfigs(workspaces[w], onError, lines);
         found.forEach((input, i) => paths.push({ ...input, source: source + " file #" + (i + 1) }));
         for (const code of limits) scan.coverage.limits.push({ source, code });
       } catch (error) {
@@ -2402,8 +2712,14 @@ function main(argv) {
       const full = resolveLocalPath(file);
       if (seen.has(full)) continue;
       seen.add(full);
-      const doc = readLocal(full, origin.client === "Codex");
-      const result = inspect(doc, source, process.env, os.homedir(), { requireProxy, inventory, origin, supplyChain: supply });
+      const doc = readLocal(full, origin.client === "Codex", lines);
+      const result = inspect(doc, source, process.env, os.homedir(), {
+        requireProxy,
+        inventory,
+        origin,
+        supplyChain: supply,
+        lines
+      });
       if (shared && !result.matchedContainer) {
         continue;
       }
@@ -2424,6 +2740,9 @@ function main(argv) {
       scan.errors.push(reportError(source, e, shared));
     }
   }
+  output(scan, json, asSarif);
+}
+function output(scan, json, asSarif) {
   const report = finish(scan);
   if (json || asSarif) console.log(JSON.stringify(asSarif ? sarif(report) : report, null, 2));
   else console.log(render(report));

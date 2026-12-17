@@ -4,6 +4,7 @@ import { inputError, readLockfile } from './inputs'
 import type { Launch, PackageSpec } from './launch'
 import { isMap, type Finding } from './model'
 import { known } from './packages'
+import type { Locate, SourceLines } from './source-lines'
 
 /*! Selected version ranges adapted from GitHub Advisory Database
  * https://github.com/github/advisory-database (CC BY 4.0)
@@ -37,6 +38,7 @@ interface Locked extends Evidence {
 }
 export interface SupplyInputs {
   snapshot: Snapshot
+  lines?: SourceLines
   // undefined means no lock requested. null means the requested file failed.
   lock?: Record<string, unknown> | null
 }
@@ -49,8 +51,8 @@ export interface SupplyEntry {
   conflict: boolean
 }
 
-export function lockPackages(file: string) {
-  const doc = readLockfile(file)
+export function lockPackages(file: string, lines?: SourceLines) {
+  const doc = readLockfile(file, lines)
   if (!isMap(doc) || (doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3) || !isMap(doc.packages))
     inputError('INVALID_LOCKFILE')
   return doc.packages
@@ -106,7 +108,8 @@ function recordMatch(evidence: Evidence, id: string) {
 }
 
 function assess(
-  spec: PackageSpec | undefined, location: string, { snapshot, lock }: SupplyInputs, findings: Finding[],
+  spec: PackageSpec | undefined, location: string, { snapshot, lock, lines }: SupplyInputs, findings: Finding[],
+  locate?: Locate,
 ): SupplyEntry {
   const name = spec?.name ?? null
   const ecosystem = spec?.ecosystem ?? null
@@ -141,6 +144,9 @@ function assess(
     findings.push({
       severity: inConfig && (severity === 'CRITICAL' || severity === 'HIGH') ? 'HIGH' : 'WARN',
       rule: 'PACKAGE_ADVISORY', location, package: name, advisory: id,
+      ...(locate && { point: inConfig
+        ? locate('.args', spec?.index)
+        : lines?.get(lock?.['node_modules/' + name], 'version') }),
       message: id + ' (' + cve + ') matches ' + ecosystem + ' ' + name + ' (' + sources +
         '). Review the advisory and update affected versions.',
     })
@@ -150,6 +156,7 @@ function assess(
 
 export function checkSupplyChain(
   launch: Launch, location: string, inputs: SupplyInputs, findings: Finding[], entries: SupplyEntry[],
+  locate?: Locate,
 ) {
   // A launcher may request multiple packages. Do not repeat identical public evidence
   // or reveal how many unrecognized package names it contained.
@@ -159,7 +166,7 @@ export function checkSupplyChain(
     const key = spec.name + '@' + (numericVersion(spec.version) ?? '')
     if (seen.has(key)) continue
     seen.add(key)
-    entries.push(assess(spec, location, inputs, findings))
+    entries.push(assess(spec, location, inputs, findings, locate))
   }
   if (!seen.size) entries.push(assess(undefined, location, inputs, findings))
 }

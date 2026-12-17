@@ -1,5 +1,5 @@
 import type { Log, Notification, Result } from 'sarif'
-import type { Severity } from './model'
+import type { Finding, Severity } from './model'
 import { exitCode, type Report } from './report'
 
 const levels: Record<Severity, Result.level> = { HIGH: 'error', WARN: 'warning', INFO: 'note' }
@@ -25,21 +25,55 @@ function notifications({ errors, coverage, supplyChain }: Report) {
   return notes
 }
 
+// GitHub attaches security severity to the rule descriptor. Keep the identity
+// independent of other results, including when a rule has two possible levels
+// or two advisories affect a single line. Local reports retain the original ID.
+function ruleId({ point, rule, severity, advisory }: Finding) {
+  return point ? [rule, advisory, severity].filter(Boolean).join('/') : rule
+}
+
+function descriptor(finding: Finding) {
+  const { rule, severity, advisory } = finding
+  const id = ruleId(finding)
+  const helpUri = repository + '/blob/main/docs/rules.md'
+  if (!finding.point) return { id, helpUri }
+  return {
+    id,
+    helpUri: advisory ? 'https://github.com/advisories/' + advisory : helpUri,
+    shortDescription: { text: advisory ?? rule.replaceAll('_', ' ') },
+    defaultConfiguration: { level: levels[severity] },
+    properties: severity === 'INFO' ? { tags: ['mcp'] } : {
+      tags: ['security', 'mcp'],
+      'security-severity': severity === 'HIGH' ? '7.0' : '4.0',
+    },
+  }
+}
+
 export function sarif(report: Report): Log {
   const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report
-  const ruleIds = [...new Set(findings.map(f => f.rule))].sort()
-  const rules = ruleIds.map(id => ({ id, helpUri: repository + '/blob/main/docs/rules.md' }))
+  const byId = new Map(findings.map(f => [ruleId(f), f]))
+  const ids = [...byId.keys()].sort()
+  const indexes = new Map(ids.map((id, i) => [id, i]))
+  const rules = ids.map(id => descriptor(byId.get(id)!))
   const code = exitCode(report)
 
-  // Explicitly select public fields. Never copy paths, environment keys, snippets or argv.
-  const results: Result[] = findings.map(({ rule, severity, location, message, advisory }) => ({
-    ruleId: rule,
-    ...(advisory && { properties: { advisory } }),
-    ruleIndex: ruleIds.indexOf(rule),
-    level: levels[severity],
-    message: { text: message },
-    locations: [{ logicalLocations: [{ fullyQualifiedName: location }] }],
-  }))
+  // Never copy snippets, aliases, environment keys or argv. Only explicit
+  // repository scans have a point with a checked, relative artifact URI.
+  const results: Result[] = findings.map(finding => {
+    const { rule, severity, location, message, advisory, point } = finding
+    const id = ruleId(finding)
+    return {
+      ruleId: id,
+      ...(point || advisory ? { properties: { ...(point && { rule }), ...(advisory && { advisory }) } } : {}),
+      ruleIndex: indexes.get(id),
+      level: levels[severity],
+      message: { text: message },
+      locations: [{
+        logicalLocations: [{ fullyQualifiedName: location }],
+        ...(point && { physicalLocation: { artifactLocation: { uri: point.uri }, region: { startLine: point.line } } }),
+      }],
+    }
+  })
 
   return {
     $schema: 'https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json',

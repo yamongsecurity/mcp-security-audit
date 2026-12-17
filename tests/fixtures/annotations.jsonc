@@ -1,0 +1,12 @@
+{
+  // Example secret reference for checking the location of an informational finding.
+  "mcpServers": {
+    "example": {
+      "command": "node",
+      "args": ["./example.mjs"],
+      "env": {
+        "EXAMPLE_API_KEY": "${env:EXAMPLE_API_KEY}"
+      }
+    }
+  }
+}

@@ -9,7 +9,7 @@
 Our goal is to help developers catch risky Model Context Protocol (MCP) settings before starting a server. The [scanner](scanner/check-mcp-posture.mjs) checks local JSON, JSONC and Codex TOML files for exposed credentials, broad permissions and risky launch options.
 
 - **Offline and read-only.** The scanner makes no network requests, writes no files and never runs configured commands or contacts MCP servers.
-- **Redacted reports.** Reports mask secret values and omit private paths, server aliases and URLs.
+- **Redacted reports.** Reports mask secret values and omit server aliases and configured URLs. File paths stay private unless you enable repository locations for [GitHub annotations or Code Scanning](docs/reporting.md#github-actions).
 - **Explainable findings.** Each finding points to a setting and a [rule](#scanner-rules). Compare proxy warnings with [recorded measurements](#container-measurements).
 - **One file, 25 rules.** Run it with Node.js 18+ on Linux, macOS or Windows. No package install, account or API key is required.
 
@@ -75,6 +75,7 @@ node scanner/check-mcp-posture.mjs
 | Review missing proxy settings for selected launchers | `--require-proxy` |
 | Produce a [versioned JSON report](schemas/report-v1.json) | `--json` |
 | Export [SARIF 2.1.0](docs/reporting.md#sarif-210) with redacted logical locations | `--sarif` |
+| Include repository files and line numbers in SARIF | `--path .mcp.json --sarif --repository-root .` |
 | Show usage and exit codes | `--help` |
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
@@ -254,7 +255,14 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/codex.toml --sarif > re
 
 The [GitHub Action](docs/reporting.md#github-actions) checks one repository file or workspace, adds a job summary and keeps a SARIF report in the runner's temporary directory. It requires `COMPLETE` coverage and a zero CLI exit code. The CLI itself keeps the exit codes above.
 
-SARIF uses logical positions so paths and aliases stay private. GitHub Code Scanning needs physical repository locations for annotations. The action does not upload alerts. See the [reporting guide](docs/reporting.md) for the workflow example, JSON compatibility rules and SARIF fields.
+Choose how to share results. Both options are off by default.
+
+| Action input | Where findings appear | Access |
+| --- | --- | --- |
+| [`annotations: 'true'`](docs/reporting.md#pull-request-annotations) | On the affected file and line in GitHub Actions and on matching changed lines in a PR | Read-only checkout |
+| [`upload-sarif: 'true'`](docs/reporting.md#github-code-scanning) | GitHub **Security → Code scanning** for the selected analysis category | `security-events: write` and Code Scanning availability |
+
+Either option includes repository-relative paths and line numbers. The scanner stays offline. Only the upload step sends a SARIF report to GitHub. See the [reporting guide](docs/reporting.md) for workflow examples and the privacy boundary.
 
 ## Container measurements
 

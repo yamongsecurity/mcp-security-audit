@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse as parseToml } from 'smol-toml'
+import { indexJson, SourceLines, type Mark } from './source-lines'
+import { indexToml } from './toml-lines'
 import type { Environment, Origin } from './model'
 
 export interface Input {
@@ -100,17 +102,26 @@ export function locations(platform: string, home: string, cwd: string, env: Envi
 
 // JSONC support for editor settings. Skip quoted strings before stripping comments or trailing commas.
 export function parseConfig(text: string): unknown {
+  return parseJsonConfig(text)
+}
+
+function parseJsonConfig(text: string, mark?: Mark): unknown {
   const cleaned = text
     .replace(/^\uFEFF/, '')
     .replace(/"(?:[^"\\\r\n]|\\.)*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, (token) =>
-      token.startsWith('/') ? ' ' : token,
+      token.startsWith('/') ? (mark ? token.replace(/[^\r\n]+/g, ' ') : ' ') : token,
     )
     .replace(/"(?:[^"\\\r\n]|\\.)*"|,(?=\s*[}\]])/g, (token) => (token === ',' ? '' : token))
-  return JSON.parse(cleaned)
+  const doc: unknown = JSON.parse(cleaned)
+  if (mark) indexJson(cleaned, doc, mark)
+  return doc
 }
 
 // Never include a native exception message, JSON fragment or path in the report.
 const inputMessages = {
+  OUTSIDE_REPOSITORY: 'Use a safe file or directory inside the selected repository.',
+  LOCATION_LIMIT: 'Source location indexing exceeded the input limits.',
+  UNKNOWN_LOCATION: 'Could not map all findings to source lines.',
   UNSAFE_PATH: 'UNC and device paths are not supported. Use a local directory.',
   SYMLINK: 'Symlink or junction rejected. Inspect the real local file with --path.',
   NOT_FILE: 'Expected a regular configuration file.',
@@ -175,6 +186,13 @@ function assertSafeChain(full: string, expectDir = false) {
   if (expectDir ? !st.isDirectory() : !st.isFile()) inputError(expectDir ? 'NOT_DIRECTORY' : 'NOT_FILE')
 }
 
+export function repositoryLines(root: string) {
+  const full = resolveLocalPath(root)
+  assertSafeChain(full, true)
+  if (path.parse(full).root === full) inputError('OUTSIDE_REPOSITORY')
+  return new SourceLines(full)
+}
+
 function readText(full: string) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
@@ -200,23 +218,34 @@ function readText(full: string) {
   }
 }
 
-export function readLockfile(file: string) {
-  return JSON.parse(readText(resolveLocalPath(file)).replace(/^\uFEFF/, '')) as unknown
+export function readLockfile(file: string, lines?: SourceLines) {
+  const full = resolveLocalPath(file)
+  const mark = lines?.marker(full)
+  const text = readText(full).replace(/^\uFEFF/, '')
+  const doc: unknown = JSON.parse(text)
+  if (mark) indexJson(text, doc, mark)
+  return doc
 }
 
-export function readLocal(full: string, codex: boolean) {
+export function readLocal(full: string, codex: boolean, lines?: SourceLines) {
+  const mark = lines?.marker(full, codex)
   const text = readText(full)
-  if (!codex) return parseConfig(text)
+  if (!codex) return parseJsonConfig(text, mark)
+  const toml = text.replace(/^\uFEFF/, '')
+  let doc
   try {
-    return parseToml(text.replace(/^\uFEFF/, ''), { maxDepth: 64, unsafeKeyBehaviour: 'throw' })
+    doc = parseToml(toml, { maxDepth: 64, unsafeKeyBehaviour: 'throw' })
   } catch {
     // Parser errors include excerpts of unrelated settings and credentials.
     inputError('INVALID_TOML')
   }
+  if (mark) indexToml(toml, doc, mark)
+  return doc
 }
 
-export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unknown) => void) {
+export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unknown) => void, lines?: SourceLines) {
   const fullRoot = resolveLocalPath(rootDir)
+  lines?.relative(fullRoot)
   assertSafeChain(fullRoot, true)
   const found: Input[] = []
   const limits = new Set<WalkLimit>()
@@ -252,7 +281,14 @@ export function discoverWorkspaceConfigs(rootDir: string, onError: (error: unkno
         limits.add('DIRECTORY_LIMIT')
         break
       }
-      walk(path.join(dir, entry.name), depth + 1)
+      const child = path.join(dir, entry.name)
+      try {
+        lines?.relative(child)
+      } catch (error) {
+        onError(error)
+        continue
+      }
+      walk(child, depth + 1)
     }
   }
   walk(fullRoot, 0)

@@ -1,6 +1,6 @@
 # Reports and GitHub Actions
 
-[JSON v1](#json-v1) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [Package verification](#package-verification)
+[JSON v1](#json-v1) · [SARIF 2.1.0](#sarif-210) · [GitHub Actions](#github-actions) · [PR annotations](#pull-request-annotations) · [Code Scanning](#github-code-scanning) · [Package verification](#package-verification)
 
 Run commands from the repository root. Each format uses the same inspection and exit codes. Reports go to standard output. The examples below use shell redirection to save them.
 
@@ -42,9 +42,22 @@ This example intentionally exits 1. Use `--sarif` alone or with input, proxy and
 | Versioned summary | `runs[0].properties` holds `schemaVersion`, `files`, `servers`, `counts`, `coverage` and the optional `supplyChain`. Advisory results also include `properties.advisory`. |
 | Scan errors or gaps | `runs[0].invocations[0]` includes `exitCode`, `executionSuccessful` and `toolExecutionNotifications`. HIGH alone counts as successful execution. Input errors make execution unsuccessful. |
 
-A report contains one run. There is one result per finding, even when multiple findings share a rule. The exporter leaves out physical paths, source snippets, aliases, environment keys and command lines. A consumer that requires physical locations may omit these results. In particular, [GitHub Code Scanning](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support) needs repository file locations for annotations. This action uses a job summary and does not upload code scanning alerts.
+A report contains one run. There is one result per finding, even when multiple findings share a rule. By default the exporter leaves out physical paths. All modes omit source snippets, server aliases, environment keys and command lines. Consumers that require file locations may omit logical-only results.
 
 The [OASIS SARIF 2.1.0 Errata 01 schema](https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json) is the reference for the export. Its SHA-256 is `c3b4bb2d6093897483348925aaa73af03b3e3f4bd4ca38cef26dcb4212a2682e`. An offline JSON Schema draft-04 validator can use a local copy. The scanner never fetches the schema.
+
+### Repository locations
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/annotations.jsonc --sarif --repository-root .
+```
+
+The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-root DIR` requires `--sarif` and an explicit `--path` or `--workspace`. Resolve arguments from the current directory. The root bounds the configuration, workspace and optional npm lockfile. Use a project directory on local storage and review filenames before sharing. This mode does not invoke Git or check whether files are tracked.
+
+- `physicalLocation.artifactLocation.uri` is a percent-encoded relative file URI. `physicalLocation.region.startLine` starts at 1. Logical locations remain available. No absolute checkout path is included.
+- The scanner uses the source of the selected setting or argument. A missing safeguard points to its containing declaration. An aggregate finding can point to a representative entry. A lockfile-only match points to the lockfile version. If both sources match, the launch declaration takes priority.
+- [GitHub SARIF support](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support) attaches security severity to a rule. In this mode the rule ID includes the advisory ID when present and ends with `/HIGH`, `/WARN` or `/INFO`. `result.properties.rule` preserves the original ID. HIGH and WARN map to the GitHub high and medium thresholds (7.0 and 4.0). These are display categories. They do not estimate CVSS scores. INFO remains a note.
+- The root cannot be a filesystem root. The scanner rejects paths outside it, Git metadata paths, backslashes in path components, colons and control characters. The usual local file limits apply. Location indexing supports 64 levels of JSON nesting and up to 300,000 indexed fields or items per file. Input errors exit 2.
 
 ## GitHub Actions
 
@@ -95,8 +108,67 @@ The summary includes the snapshot status, review date and number of entries with
 | `steps.audit.outputs.coverage` | The scanner's coverage status |
 | `steps.audit.outputs.exit-code` | The CLI exit code before the action applies its stricter coverage check |
 | `steps.audit.outputs.sarif-file` | Path to the redacted report in runner temporary storage for later steps in the same job |
+| `steps.audit.outputs.sarif-id` | GitHub upload ID when `upload-sarif` succeeds |
 
-The summary includes counts and up to 20 findings and 20 notifications. The job does not publish artifacts. The checkout and Node setup steps can use the network. The scan itself runs offline.
+The summary includes counts and up to 20 findings and 20 notifications. Checkout, action setup and reporting can use the network. The scan itself runs offline. The action publishes no workflow artifacts.
+
+### Pull request annotations
+
+Add `annotations: 'true'` to the scan step above. For a hosted action, replace `FULL_COMMIT_SHA` with a reviewed 40-character commit ID. Use a pinned action for pull requests so a contributor cannot change the scanner that reviews the patch.
+
+```yaml
+- uses: yamongsecurity/mcp-security-audit@FULL_COMMIT_SHA
+  with:
+    path: .mcp.json
+    annotations: 'true'
+```
+
+With a read-only checkout the action emits up to ten [workflow annotations](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#setting-a-warning-message), prioritizing errors, then warnings, then notices. GitHub controls which annotations appear in the pull request diff. Review the job summary and report for findings outside changed lines. This input alone never uploads a SARIF file.
+
+### GitHub Code Scanning
+
+Use a separate trusted job for [SARIF uploads](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file). This example runs on pushes to the default branch. It works alongside a read-only PR job. Keep the write permission scoped to the upload job. Never use `pull_request_target` to check out and run untrusted code.
+
+```yaml
+name: MCP Code Scanning
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+      # Add actions: read for a private repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: yamongsecurity/mcp-security-audit@FULL_COMMIT_SHA
+        id: audit
+        with:
+          path: .mcp.json
+          upload-sarif: 'true'
+          category: mcp-project
+```
+
+Replace the action SHA and file path before use. Code Scanning is available for public GitHub.com repositories. Eligible private and internal repositories need GitHub Code Security enabled. The action uses the built-in token and the pinned GitHub SARIF uploader. It waits for GitHub to process the analysis. Find alerts under **Security → Code scanning**. These alerts are separate from Dependabot and published security advisories.
+
+| Result | Upload behavior when enabled |
+| --- | --- |
+| Complete scan with HIGH | Upload first, then fail the job. |
+| Complete scan without HIGH | Upload even with zero findings so GitHub can close resolved alerts. |
+| Input error, incomplete coverage or expired requested advisory data | Fail before uploading. The previous analysis remains in GitHub. |
+| Upload rejected or missing upload ID | Fail the job. Check repository eligibility and token permissions. |
+
+The default `category` is `mcp-security-audit`. Use a stable, unique category for each independent configuration scope. Use 1–64 ASCII letters, digits, dots, underscores or hyphens. Reusing one category for unrelated scans can replace earlier results. Keep the scan scope and flags consistent. Configuration coverage alone cannot guarantee full advisory coverage.
+
+Both inputs are independent and default to `'false'`. Either enables [repository locations](#repository-locations). GitHub can display committed source around a finding and calculate fingerprints from it. Use only files intended to be visible in the repository. If you enable uploads for trusted pull requests, [GitHub can annotate new alerts in the diff](https://docs.github.com/en/code-security/how-tos/manage-security-alerts/manage-code-scanning-alerts/triage-alerts-in-pull-requests) independently of workflow annotations.
+
+Maintainers can run the CI workflow manually on a disposable branch with `verify-upload` selected. That job uses a synthetic fixture and the `mcp-security-audit-verification` category. Regular pushes and pull requests never run the upload job.
 
 ## Package verification
 
