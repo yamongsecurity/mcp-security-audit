@@ -688,6 +688,8 @@ test('Gemini CLI and LibreChat remote credentials respect the selected client an
     url, oauth: { client_secret: secret }, oauth_headers: { Authorization: 'Bearer ' + secret },
     apiKey: { source: 'admin', authorization_type: 'bearer', key: secret }, customUserVars, headers,
   }
+  const accessToken = '{{LIBRECHAT_OPENID_ACCESS_TOKEN}}'
+  const sessionHeaders = { Authorization: 'Bearer ' + accessToken, 'X-Auth-Token': '{{LIBRECHAT_GRAPH_ACCESS_TOKEN}}' }
   const scan = (client, mcpServers, status = 0) => {
     fs.writeFileSync(path.join(dir, 'copy.json'), JSON.stringify({ mcpServers }))
     const p = execute(['--client', client, '--path', 'copy.json', '--json'], dir, { DEMO_VAR_PRIVATE: secret })
@@ -708,6 +710,9 @@ test('Gemini CLI and LibreChat remote credentials respect the selected client an
   }), [])
   assert.deepEqual(scan('librechat', {
     direct: { url, customUserVars, headers: { 'X-Auth-Token': ref } }, bearer: { url, customUserVars, headers },
+    session: { url, headers: sessionHeaders },
+    identity: { url, headers: { Authorization: 'Bearer {{LIBRECHAT_OPENID_ID_TOKEN}}' } },
+    legacy: { url, headers: { 'X-Auth-Token': '{{LIBRECHAT_OPENID_TOKEN}}' } },
     user: { url, apiKey: { source: 'user', authorization_type: 'bearer' } },
     env: { url, oauth: { client_secret: '${SECRET}' }, oauth_headers: { Authorization: 'Bearer ${KEY}' },
       apiKey: { source: 'admin', key: '${KEY}' } },
@@ -721,6 +726,14 @@ test('Gemini CLI and LibreChat remote credentials respect the selected client an
     oauth: { url, customUserVars, oauth_headers: headers },
     unknown: { url, headers: { Authorization: 'Bearer {{LIBRECHAT_USER_UNKNOWN}}' } },
   }, 1), ['[1].headers', '[2].headers', '[3].headers', '[4].headers', '[5].oauth_headers', '[6].headers'])
+  assert.deepEqual(scan('librechat', {
+    mixed: { url, headers: { Authorization: 'Bearer ' + accessToken + '-' + secret } },
+    typo: { url, headers: { Authorization: 'Bearer {{LIBRECHAT_GRAPH_ACCESS_TOKENS}}' } },
+    unknown: { url, headers: { Authorization: 'Bearer {{LIBRECHAT_OPENID_FAKE_TOKEN}}' } },
+    auth: { url, oauth_headers: sessionHeaders, oauth: { client_secret: accessToken },
+      apiKey: { source: 'admin', key: accessToken } },
+  }, 1), ['[1].headers', '[2].headers', '[3].headers', '[4].oauth.client_secret', '[4].apiKey.key', '[4].oauth_headers'])
+  assert.deepEqual(scan('cursor', { other: { url, headers: sessionHeaders } }, 1), ['[1].headers'])
   assert.deepEqual(scan('cursor', { gemini, libre }, 1), ['[2].headers'])
   assert.deepEqual(scan('gemini-cli', { bad: { url, oauth: { clientSecret: [] } }, gemini }, 2),
     ['[2].oauth.clientSecret'])
@@ -778,6 +791,7 @@ test('Gemini CLI and LibreChat use the same credential rules across discovery an
     '      key: DEMO_KEY_PRIVATE', '    oauth:', '      token_url: http://DEMO_HOST_PRIVATE.invalid/token',
     '    customUserVars:', '      TOKEN:', '        title: Token',
     '        description: Your token', '    headers:', "      Authorization: 'Bearer {{TOKEN}}'",
+    "      X-Auth-Token: '{{LIBRECHAT_OPENID_ACCESS_TOKEN}}'",
   ].join('\n'))
   const scan = (...args) => {
     const p = execute(['--json', '--inventory', ...args], dir, { HOME: home, USERPROFILE: home })
@@ -1577,6 +1591,9 @@ test('client adapters preserve physical credential, launch and package evidence 
       '      client_secret: DEMO_SECRET_PRIVATE', '    apiKey:', '      source: admin', '      key: DEMO_KEY_PRIVATE',
       '    oauth_headers:', '      Accept: application/json', '      Authorization: Bearer DEMO_TOKEN_PRIVATE'],
       [['REMOTE_SECRET', 5], ['REMOTE_SECRET', 8], ['REMOTE_SECRET', 11]]],
+    ['librechat', 'yaml', ['mcpServers:', '  demo:', '    url: https://host.invalid', '    headers:',
+      "      Authorization: 'Bearer {{LIBRECHAT_GRAPH_ACCESS_TOKEN}}'", '      X-API-Key: DEMO_KEY_PRIVATE'],
+      [['REMOTE_SECRET', 6]]],
     ['copilot-cli', 'json', ['{"DEMO_ALIAS_PRIVATE":{"type":"local","command":"node",',
       '"args":["task.js","--token",', '"DEMO_TOKEN_PRIVATE"]}}'], [['ARG_SECRET', 3]]],
     ['flowise', 'json', ['{"nodes":[{"data":{"name":"customMCP","inputs":{',

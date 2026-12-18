@@ -9084,11 +9084,19 @@ var libreChatUserFields = /* @__PURE__ */ new Set([
   "TERMSACCEPTED",
   "TERMSACCEPTEDAT"
 ]);
-function libreChatReference(value, variables) {
+var libreChatHeaderTokens = /* @__PURE__ */ new Set([
+  "LIBRECHAT_OPENID_ACCESS_TOKEN",
+  "LIBRECHAT_OPENID_ID_TOKEN",
+  "LIBRECHAT_OPENID_TOKEN",
+  "LIBRECHAT_GRAPH_ACCESS_TOKEN"
+]);
+function libreChatReference(value, field, variables) {
   const name = /^\{\{([a-zA-Z_]\w*)\}\}$/.exec(value)?.[1];
   if (!name) return false;
   const prefix = "LIBRECHAT_USER_";
   if (name.startsWith(prefix) && libreChatUserFields.has(name.slice(prefix.length))) return true;
+  if (field !== ".headers") return false;
+  if (libreChatHeaderTokens.has(name)) return true;
   if (!isMap2(variables) || !Object.hasOwn(variables, name)) return false;
   const spec = variables[name];
   return isMap2(spec) && typeof spec.title === "string" && Boolean(spec.title.trim()) && typeof spec.description === "string" && Boolean(spec.description.trim()) && (spec.sensitive === void 0 || typeof spec.sensitive === "boolean");
@@ -9096,10 +9104,7 @@ function libreChatReference(value, variables) {
 function checkHeaders(headers, field, add, layout, auth) {
   for (const [key, value] of Object.entries(headers ?? {})) {
     if (!literalHeader(key, value, layout)) continue;
-    if (auth?.client === "LibreChat" && libreChatReference(
-      value.trim().replace(authScheme, ""),
-      field === ".headers" ? auth.customUserVars : void 0
-    )) continue;
+    if (auth?.client === "LibreChat" && libreChatReference(value.trim().replace(authScheme, ""), field, auth.customUserVars)) continue;
     add(
       "HIGH",
       "REMOTE_SECRET",
@@ -9131,7 +9136,7 @@ function checkEndpoints(server, options, add, auth) {
       );
   }
   const secret = auth?.clientSecret?.trim();
-  if (secret && !reference.test(secret) && !(auth?.client === "LibreChat" && libreChatReference(secret))) {
+  if (secret && !reference.test(secret) && !(auth?.client === "LibreChat" && libreChatReference(secret, ".oauth.client_secret"))) {
     add(
       "HIGH",
       "REMOTE_SECRET",

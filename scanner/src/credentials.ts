@@ -143,19 +143,27 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
   }
 }
 
-// Only documented user fields are built-ins. A similar prefix alone must
-// not suppress an undeclared credential (see the LibreChat configuration guide).
+// Match exact LibreChat placeholders. Unknown names can remain literal.
 const libreChatUserFields = new Set([
   'ID', 'NAME', 'USERNAME', 'EMAIL', 'PROVIDER', 'ROLE', 'GOOGLEID', 'FACEBOOKID', 'OPENIDID',
   'SAMLID', 'LDAPID', 'GITHUBID', 'DISCORDID', 'APPLEID', 'IDONTHESOURCE', 'EMAILVERIFIED',
   'TWOFACTORENABLED', 'TERMSACCEPTED', 'TERMSACCEPTEDAT',
 ])
+const libreChatHeaderTokens = new Set([
+  'LIBRECHAT_OPENID_ACCESS_TOKEN', 'LIBRECHAT_OPENID_ID_TOKEN', 'LIBRECHAT_OPENID_TOKEN',
+  'LIBRECHAT_GRAPH_ACCESS_TOKEN',
+])
 
-function libreChatReference(value: string, variables?: unknown) {
+type HeaderField = '.headers' | '.http_headers' | '.oauth_headers'
+
+function libreChatReference(value: string, field: HeaderField | '.oauth.client_secret', variables?: unknown) {
   const name = /^\{\{([a-zA-Z_]\w*)\}\}$/.exec(value)?.[1]
   if (!name) return false
   const prefix = 'LIBRECHAT_USER_'
   if (name.startsWith(prefix) && libreChatUserFields.has(name.slice(prefix.length))) return true
+  // LibreChat's OAuth fields have a narrower set of placeholders than MCP headers.
+  if (field !== '.headers') return false
+  if (libreChatHeaderTokens.has(name)) return true
   if (!isMap(variables) || !Object.hasOwn(variables, name)) return false
   const spec = variables[name]
   return isMap(spec) && typeof spec.title === 'string' && Boolean(spec.title.trim()) &&
@@ -163,12 +171,11 @@ function libreChatReference(value: string, variables?: unknown) {
     (spec.sensitive === undefined || typeof spec.sensitive === 'boolean')
 }
 
-function checkHeaders(headers: Server['headers'], field: string, add: Add, layout?: Layout, auth?: RemoteAuth) {
+function checkHeaders(headers: Server['headers'], field: HeaderField, add: Add, layout?: Layout, auth?: RemoteAuth) {
   for (const [key, value] of Object.entries(headers ?? {})) {
     if (!literalHeader(key, value, layout)) continue
-    // LibreChat accepts custom user variables in regular headers only.
-    if (auth?.client === 'LibreChat' && libreChatReference(value.trim().replace(authScheme, ''),
-      field === '.headers' ? auth.customUserVars : undefined)) continue
+    if (auth?.client === 'LibreChat' &&
+      libreChatReference(value.trim().replace(authScheme, ''), field, auth.customUserVars)) continue
     add('HIGH', 'REMOTE_SECRET', field,
       'Literal credential in remote headers. Reference an environment or input variable instead.',
       { value: MASK }, key)
@@ -196,7 +203,8 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
   }
 
   const secret = auth?.clientSecret?.trim()
-  if (secret && !reference.test(secret) && !(auth?.client === 'LibreChat' && libreChatReference(secret))) {
+  if (secret && !reference.test(secret) &&
+    !(auth?.client === 'LibreChat' && libreChatReference(secret, '.oauth.client_secret'))) {
     add(
       'HIGH',
       'REMOTE_SECRET',
