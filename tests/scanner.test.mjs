@@ -724,18 +724,50 @@ test('Gemini CLI and LibreChat remote credentials respect the selected client an
   assert.deepEqual(scan('cursor', { gemini, libre }, 1), ['[2].headers'])
   assert.deepEqual(scan('gemini-cli', { bad: { url, oauth: { clientSecret: [] } }, gemini }, 2),
     ['[2].oauth.clientSecret'])
+  assert.deepEqual(scan('gemini-cli', { bad: { url, oauth: { tokenUrl: false, clientSecret: secret } } }, 2),
+    ['[1].oauth.clientSecret'])
   assert.deepEqual(scan('librechat', {
     bad: { url, oauth_headers: { Accept: {}, Authorization: secret } },
     key: { url, apiKey: { source: 'admin', key: 42 }, headers: { Authorization: secret } },
-    good: { url, oauth: libre.oauth },
-  }, 2), ['[1].oauth_headers', '[2].headers', '[3].oauth.client_secret'])
+    invalidUrl: { url, oauth: { token_url: [] }, apiKey: libre.apiKey }, good: { url, oauth: libre.oauth },
+  }, 2), ['[1].oauth_headers', '[2].headers', '[3].apiKey.key', '[4].oauth.client_secret'])
+})
+
+test('OAuth token URL warnings apply only to non-loopback HTTP in the selected client field', () => {
+  const url = 'https://server.invalid/mcp'
+  const token = 'http://DEMO_HOST_PRIVATE.invalid/DEMO_PATH_PRIVATE'
+  const scan = (client, server) => {
+    const codex = client === 'Codex'
+    const doc = { [codex ? 'mcp_servers' : 'mcpServers']: { DEMO_ALIAS_PRIVATE: server } }
+    const report = inspect(doc, 'Test', { DEMO_HOST_PRIVATE: 'host.invalid' }, '', { origin: { client, scope: 'user' } })
+    assert.equal(report.servers, 1)
+    assert.doesNotMatch(JSON.stringify(report), /DEMO_\w+_PRIVATE/)
+    return report.findings.map(f => [f.rule, f.severity, f.location])
+  }
+  for (const [client, field, callback] of [
+    ['Gemini CLI', 'tokenUrl', 'redirectUri'], ['LibreChat', 'token_url', 'redirect_uri'],
+  ]) {
+    const check = value => scan(client, { url, oauth: { [field]: value, [callback]: 'http://localhost:3141/callback' } })
+    const expected = [['INSECURE_REMOTE_URL', 'HIGH', 'Test mcpServers[1].oauth.' + field]]
+    for (const value of [token, '  HTTP://127.service.invalid/token  ', 'http://auth.invalid/${TENANT}/token'])
+      assert.deepEqual(check(value), expected, client)
+    for (const value of ['https://auth.invalid/token', 'http://localhost/token', 'http://127.0.0.2/token',
+      'http://[::1]/token', '${DEMO_HOST_PRIVATE}', 'http://${DEMO_HOST_PRIVATE}/token', '', 'http://'])
+      assert.deepEqual(check(value), [], client)
+    const oauth = { [field]: token }
+    if (client === 'Gemini CLI') assert.deepEqual(scan(client, { url, oauth: { ...oauth, enabled: false } }), expected)
+    assert.deepEqual(scan(client, { command: 'node', oauth }), [])
+    assert.deepEqual(scan(client, { url, oauth: { [callback]: token } }), [])
+    assert.deepEqual(scan(client, { url, oauth: { [field === 'tokenUrl' ? 'token_url' : 'tokenUrl']: token } }), [])
+    for (const other of ['Cursor', 'Codex', null]) assert.deepEqual(scan(other, { url, oauth }), [])
+  }
 })
 
 test('Gemini CLI and LibreChat use the same credential rules across discovery and conventional paths', t => {
   const dir = temp(t), home = temp(t)
   const gemini = '.gemini/settings.json', libre = 'librechat.yaml'
   const doc = JSON.stringify({ mcpServers: { demo: {
-    httpUrl: 'https://host.invalid', oauth: { clientSecret: 'DEMO_SECRET_PRIVATE' },
+    httpUrl: 'https://host.invalid', oauth: { clientSecret: 'DEMO_SECRET_PRIVATE', tokenUrl: 'http://DEMO_HOST_PRIVATE.invalid/token' },
   } } })
   for (const root of [dir, home]) {
     fs.mkdirSync(path.join(root, '.gemini'))
@@ -743,7 +775,8 @@ test('Gemini CLI and LibreChat use the same credential rules across discovery an
   }
   fs.writeFileSync(path.join(dir, libre), [
     'mcpServers:', '  demo:', '    url: https://host.invalid', '    apiKey:', '      source: admin',
-    '      key: DEMO_KEY_PRIVATE', '    customUserVars:', '      TOKEN:', '        title: Token',
+    '      key: DEMO_KEY_PRIVATE', '    oauth:', '      token_url: http://DEMO_HOST_PRIVATE.invalid/token',
+    '    customUserVars:', '      TOKEN:', '        title: Token',
     '        description: Your token', '    headers:', "      Authorization: 'Bearer {{TOKEN}}'",
   ].join('\n'))
   const scan = (...args) => {
@@ -754,7 +787,8 @@ test('Gemini CLI and LibreChat use the same credential rules across discovery an
     const r = scan(...args)
     assert.equal(r.coverage.status, 'COMPLETE')
     const fields = r.findings.map(f => f.location.split(']')[1]).sort()
-    assert.deepEqual(fields, ['.apiKey.key', '.oauth.clientSecret', ...(!args.length ? ['.oauth.clientSecret'] : [])])
+    const geminiFields = ['.oauth.clientSecret', '.oauth.tokenUrl']
+    assert.deepEqual(fields, ['.apiKey.key', '.oauth.token_url', ...geminiFields, ...(!args.length ? geminiFields : [])].sort())
     if (args[0] === '--path') assert.deepEqual(r.inventory.map(i => i.client), [null, null])
   }
   assert.deepEqual(scan('--client', 'cursor', '--path', gemini).findings, [])
@@ -1528,6 +1562,11 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['gemini-cli', 'json', ['{"mcpServers":{"demo":{"httpUrl":"https://host.invalid","oauth":{',
+      '"enabled":true,', '"tokenUrl":"http://DEMO_HOST_PRIVATE.invalid/token"}}}}'], [['INSECURE_REMOTE_URL', 3]]],
+    ['librechat', 'yaml', ['mcpServers:', '  demo:', '    url: https://host.invalid', '    oauth:',
+      '      redirect_uri: http://localhost/callback', '      token_url: http://DEMO_HOST_PRIVATE.invalid/token'],
+      [['INSECURE_REMOTE_URL', 6]]],
     ['gemini-cli', 'json', ['{"mcpServers":{"demo":{"command":"node",', '"trust":true}}}'], [['AUTO_APPROVE', 2]]],
     ['codex', 'toml', ['[mcp_servers.demo]', 'command = "demo"', 'default_tools_approval_mode = "approve"',
       '[mcp_servers.other]', 'command = "other"', '[mcp_servers.other.tools.DEMO_TOOL_PRIVATE]',

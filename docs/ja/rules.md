@@ -54,7 +54,7 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `INSECURE_REMOTE_URL` | HIGH | ループバック以外の `http://` や `ws://` 接続を検出します。証明書検証が有効な `https://` または `wss://` を使います。接続確認はしません。 |
+| `INSECURE_REMOTE_URL` | HIGH | MCP 接続先が HTTP または WS の場合と、[OAuth トークンの取得先](../scanning.md#oauth-token-endpoints)が HTTP の場合に警告します。いずれもループバックは除きます。Gemini CLI の `oauth.tokenUrl` と LibreChat の `oauth.token_url` には HTTPS、MCP 接続には HTTPS または WSS を使ってください。証明書の検証は有効にしてください。ログイン用のコールバックはトークン取得先の検査対象外です。 |
 | `TLS_DISABLED` | HIGH | TLS 証明書検証を無効化する既知の環境変数や起動オプションを検出します。設定を削除し、信頼する証明書を設定します。 |
 | `PROXY_REVIEW` | WARN | `NO_PROXY=*`、`--require-proxy` と併用したプロキシ欠落、選択された起動方法での設定確認漏れを報告します。実際の継承環境と通信経路を別途検証します。設定だけでは経路を証明できません。 |
 

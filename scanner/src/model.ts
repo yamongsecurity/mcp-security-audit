@@ -23,6 +23,7 @@ export interface RemoteAuth {
   client: 'Gemini CLI' | 'LibreChat' | 'Codex'
   invalid?: boolean
   clientSecret?: string
+  tokenEndpoint?: { key: 'tokenUrl' | 'token_url', value: string }
   adminKey?: string
   oauthHeaders?: Record<string, string>
   customUserVars?: unknown

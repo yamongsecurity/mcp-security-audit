@@ -75,6 +75,12 @@ function remoteAuth(raw: unknown, client?: string): RemoteAuth | undefined {
     const secret = client === 'Gemini CLI' ? raw.oauth.clientSecret : raw.oauth.client_secret
     if (typeof secret === 'string') auth.clientSecret = secret
     else if (secret !== undefined) auth.invalid = true
+    if (client !== 'Codex') {
+      const key = client === 'Gemini CLI' ? 'tokenUrl' : 'token_url'
+      const value = raw.oauth[key]
+      if (typeof value === 'string') auth.tokenEndpoint = { key, value }
+      else if (value !== undefined) auth.invalid = true
+    }
   } else if (raw.oauth !== undefined) auth.invalid = true
   if (client !== 'LibreChat') return auth
   if (isMap(raw.apiKey)) {

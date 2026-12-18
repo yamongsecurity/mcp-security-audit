@@ -62,7 +62,7 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 
 | Regla | Gravedad y ejemplo | Mitigación |
 |---|---|---|
-| `INSECURE_REMOTE_URL` | HIGH para una URL remota como `http://service.invalid/mcp` o `ws://`. | Use HTTPS o WSS y verifique certificados. No se resuelven dominios ni se comprueba la conexión. |
+| `INSECURE_REMOTE_URL` | HIGH si una dirección MCP fuera del bucle local usa HTTP o WS, o si un [endpoint de tokens OAuth](../scanning.md#oauth-token-endpoints) fuera del bucle local usa HTTP. | Use HTTPS en `oauth.tokenUrl` de Gemini CLI y `oauth.token_url` de LibreChat. Para MCP, use HTTPS o WSS. Mantenga activa la verificación de certificados. La comprobación del endpoint de tokens excluye la URL de retorno del inicio de sesión. |
 | `TLS_DISABLED` | HIGH si variables u opciones como `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY=1` o `--insecure` desactivan la validación. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
 | `PROXY_REVIEW` | WARN si hay variables de proxy que requieren revisión, falta el proxy con `--require-proxy` o un lanzador conocido carece de la opción de activación esperada. | Revise el entorno heredado y el cliente utilizado. Solo medir conexiones reales confirma la ruta. Consulte el estudio de red antes de sacar conclusiones. |
 | `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, o montajes sensibles. | Elimine privilegios y monte solo el directorio necesario. Se analizan opciones antes de la imagen. |
