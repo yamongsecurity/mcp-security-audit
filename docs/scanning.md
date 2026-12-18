@@ -128,6 +128,20 @@ In ordinary LibreChat headers, `X-Auth-Token: '{{NAME}}'` and `Authorization: 'B
 
 These fields follow the [Gemini CLI MCP configuration](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md) and [LibreChat MCP server configuration](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx).
 
+#### LibreChat token references
+
+In a LibreChat server's `headers`, the scanner recognizes four [built-in token references](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/api/src/utils/oidc.ts#L24-L60) without a `customUserVars` declaration.
+
+| Token | Reference |
+| --- | --- |
+| OpenID Connect access token | `{{LIBRECHAT_OPENID_ACCESS_TOKEN}}` or the legacy `{{LIBRECHAT_OPENID_TOKEN}}` |
+| OpenID Connect ID token | `{{LIBRECHAT_OPENID_ID_TOKEN}}` |
+| Microsoft Graph access token | `{{LIBRECHAT_GRAPH_ACCESS_TOKEN}}` |
+
+For example, `Authorization: 'Bearer {{LIBRECHAT_OPENID_ACCESS_TOKEN}}'` contains a reference. It does not trigger `REMOTE_SECRET`. [LibreChat can forward a user's token to the server](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx#L372-L387). Check that you trust the recipient before enabling this setting.
+
+The entire credential must match the reference exactly. A misspelled name or an appended literal still triggers a warning in an authorization header. The scanner continues checking later headers for literal credentials. These four names get no special treatment in [`oauth_headers`](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx#L674-L685), `oauth.client_secret` or an administrator's `apiKey.key`.
+
 ### OAuth token endpoints
 
 A remote server can use HTTPS for MCP and still declare HTTP for OAuth token exchange. The scanner checks Gemini CLI `oauth.tokenUrl` and LibreChat `oauth.token_url` separately from the server URL. A non-loopback HTTP token URL triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers) and exit code 1 on a complete scan. Use the provider's HTTPS token endpoint. [OAuth 2.0 requires TLS for token requests](https://www.rfc-editor.org/rfc/rfc6749#section-3.2).
