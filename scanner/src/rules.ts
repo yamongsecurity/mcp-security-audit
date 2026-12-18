@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { launch, unwrapEnv, type Context, type Launch } from './launch'
+import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
@@ -99,9 +100,6 @@ export function splitScopePaths(value: string): string[] {
   paths.push(value.slice(start).trim())
   return paths.filter(Boolean)
 }
-
-const destructiveToolName =
-  /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i
 
 export function containerAccess(key: string, value: string) {
   if (key === '--privileged' && /^(?:true|1|t)?$/i.test(value)) return 'privileged'
@@ -214,8 +212,8 @@ export function checkServer(
   home: string,
   findings: Finding[],
   options: Options,
+  { auth, policy }: { auth?: RemoteAuth, policy?: ToolPolicy },
   locate?: Locate,
-  auth?: RemoteAuth,
 ) {
   const configured = server.env || {}
   const args = server.args || []
@@ -360,26 +358,7 @@ export function checkServer(
     )
   }
 
-  // Universal client tool auto-approval checks
-  for (const field of ['autoApprove', 'alwaysAllow'] as const) {
-    const list = server[field]
-    if (!Array.isArray(list)) continue
-    const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
-    if (!names.length) continue
-    const risky = names.find((name) => {
-      const words = name.trim().replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-      return words === '*' || destructiveToolName.test(words)
-    })
-    add(
-      risky ? 'HIGH' : 'WARN',
-      'AUTO_APPROVE',
-      '.' + field,
-      risky
-        ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
-        : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
-      undefined, list.indexOf(risky ?? names[0]),
-    )
-  }
+  checkApprovals(server, policy, add)
 
   const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
   const proxy = proxyKeys.find((k) => (env[k] ?? host[k])?.trim())

@@ -1,4 +1,4 @@
-import { digest, isDigest, type Baseline, type Current, type Permission, type State } from './baseline'
+import { allExcept, digest, isDigest, type Baseline, type Current, type Permission, type State } from './baseline'
 import { inputError } from './inputs'
 import { isMap, type Finding } from './model'
 import type { Scan } from './report'
@@ -71,6 +71,18 @@ export function incomplete(): Comparison {
   }
 }
 
+// Finite lists name grants. Open-ended sets name the exceptions instead.
+// Opening a finite set or removing an exception points to the new default.
+function wider(before: string[], openBefore: boolean, after: string[], openAfter: boolean, fallback: string) {
+  if (openAfter) {
+    if (!openBefore) return fallback
+    const excluded = new Set(after)
+    return before.some(k => !excluded.has(k)) ? fallback : undefined
+  }
+  const old = new Set(before)
+  return after.find(k => openBefore ? old.has(k) : !old.has(k))
+}
+
 function expansions(previous: State, { state, ancestors }: Current, salt: string) {
   const changes = new Map<Permission, string>()
   if (!previous.enabled && state.enabled) changes.set('ENABLEMENT', 'ENABLEMENT')
@@ -79,24 +91,21 @@ function expansions(previous: State, { state, ancestors }: Current, salt: string
     const item = after.find(k => !old.has(k) && !ancestors.get(k)?.some(p => old.has(p)))
     if (item) changes.set(kind, item)
   }
-  if (!previous.approvals.includes(digest(salt, 'AUTO_APPROVE', '*')))
-    added('AUTO_APPROVE', previous.approvals, state.approvals)
+  const wildcard = digest(salt, 'AUTO_APPROVE', '*')
+  const except = digest(salt, 'AUTO_APPROVE', allExcept)
+  if (!previous.approvals.includes(wildcard)) {
+    const scope = (values: string[]) => values.filter(v => v !== except)
+    const approval = state.approvals.includes(wildcard) ? wildcard :
+      wider(scope(previous.approvals), previous.approvals.includes(except),
+        scope(state.approvals), state.approvals.includes(except), except)
+    if (approval) changes.set('AUTO_APPROVE', approval)
+  }
   added('FORWARDED_ENV', previous.forwarded, state.forwarded)
   added('DIRECTORY', previous.roots, state.roots)
   added('CAPABILITY', previous.capabilities, state.capabilities)
 
-  // A finite enabled_tools list stores only allowed tools. Without that
-  // list the same field records exclusions, so removing an entry grants access.
-  if (previous.restricted && state.restricted) added('CODEX_TOOLS', previous.tools, state.tools)
-  else if (previous.restricted) changes.set('CODEX_TOOLS', 'CODEX_TOOLS')
-  else if (!state.restricted) {
-    const denied = new Set(state.tools)
-    if (previous.tools.some(k => !denied.has(k))) changes.set('CODEX_TOOLS', 'CODEX_TOOLS')
-  } else {
-    const denied = new Set(previous.tools)
-    const allowed = state.tools.find(k => denied.has(k))
-    if (allowed) changes.set('CODEX_TOOLS', allowed)
-  }
+  const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, 'CODEX_TOOLS')
+  if (tool) changes.set('CODEX_TOOLS', tool)
   return changes
 }
 

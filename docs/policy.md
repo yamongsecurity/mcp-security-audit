@@ -45,11 +45,13 @@ A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in t
 | Permission category | What the scanner compares |
 | --- | --- |
 | `ENABLEMENT` | Explicitly disabled to enabled or unspecified |
-| `AUTO_APPROVE` | New names in the combined `autoApprove` and `alwaysAllow` lists, treating `*` as all tools |
+| `AUTO_APPROVE` | New approvals in `autoApprove` and `alwaysAllow` (`*` covers all tools), [Gemini CLI trust and Codex approval modes](scanning.md#tool-approval-settings). Removing a prompt override from an approving default can expand access. |
 | `CODEX_TOOLS` | Newly permitted tools after applying [Codex allow and deny lists](https://developers.openai.com/codex/config-reference/). Removing a finite allowlist opens the set. |
 | `FORWARDED_ENV` | Added [Codex `env_vars`](https://developers.openai.com/codex/mcp/) names or sources |
 | `DIRECTORY` | Filesystem server roots, recognized directory variables and Docker or Podman mount sources. A subdirectory is narrower. Writable mounts add a separate grant. |
 | `CAPABILITY` | Selected sandbox overrides, unrestricted Git scope, host networking, host PID access, privileged containers and added container capabilities |
+
+**Upgrading an existing baseline.** The scanner still reads v1 files. Older baselines have no record of Gemini CLI trust or Codex approval modes. The first comparison may therefore flag existing approvals as newly visible grants. Review the settings before regenerating the baseline. A comparison exception never hides a configuration finding.
 
 Paths are compared lexically without resolving variables, links or OS permissions. The scanner checks declared settings even on disabled servers. It cannot establish which permissions a client actually grants.
 

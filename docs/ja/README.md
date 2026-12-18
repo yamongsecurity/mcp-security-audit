@@ -31,7 +31,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 自分の設定を調べる
 
-現行のソースには [111 件のクライアント設定プロファイル](../clients.md)があります。`auto` は既知のパスを探す 89 件と、[llama.cpp の環境変数](../scanning.md#llamacpp-deployments-and-web-ui)で指定されたファイルを調べる 1 件です。共通のプロジェクトファイルを一度だけ調べる `shared` が 6 件、利用者が入力を選ぶ `export` が 15 件です。ブラウザー内の設定は、llama.cpp や [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) から保存したファイルを指定して確認できます。この機能は v1.0.0-rc.1 の後に追加されました。
+現行のソースには [111 件のクライアント設定プロファイル](../clients.md#what-to-prepare)があります。通常のスキャンでは、既知の場所に設定がある 89 件と共通のプロジェクトファイルを使う 6 件の計 95 件を、追加設定なしで検査できます。共通ファイルは一度だけ読み取ります。アプリが実際にそのファイルを使っているかは判定できません。
+
+`auto` の 90 件には [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui) も含まれます。スキャナーの環境に `LLAMA_ARG_MCP_SERVERS_CONFIG` または `LLAMA_ARG_UI_CONFIG_FILE` が渡されていれば、自動で検査します。渡されていない場合は `--client llama-cpp --path FILE` で指定してください。プロファイル一覧は v1.0.0-rc.1 の後に追加されました。
 
 通常のスキャンでは [VS Code と Insiders のプロファイル別の `mcp.json`、Continue の設定](../scanning.md#vs-code-and-continue)を検索します。Continue のユーザー設定は `CONTINUE_GLOBAL_DIR` または `~/.continue` にあります。プロジェクトの `.continue/mcpServers/` は `--workspace` でも検索します。[Chat UI と Sim](../scanning.md#chat-ui-and-sim) は MCP 設定の JSON ファイルを指定してください。
 
@@ -39,7 +41,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 `--client-info cherry-studio` のように単独で実行すると、入力形式、準備方法、実行例、既知の制限を英語で表示します。設定ファイルや環境変数の値は読み取りません。
 
-利用者が入力を選ぶ 15 件のうち、2 件は既存のクライアント設定ファイル、13 件は MCP 設定の JSON またはエクスポートを使います。Cherry Studio、DeepChat、ChatWise では選択した JSON に含まれる MCP 設定だけを検査します。アプリのデータベースやブラウザーの保存領域は検査対象外です。アカウント情報も要求しません。詳しくは[クライアント一覧](../clients.md#prepared-exports)を参照してください。
+`export` の 15 件のうち、mcpo と [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) では既存の設定ファイルを指定します。残りの 13 件では MCP 設定の JSON またはエクスポートを用意します。Cherry Studio、DeepChat、ChatWise では選択した JSON に含まれる MCP 設定だけを検査します。アプリのデータベースやブラウザーの保存領域は検査対象外です。アカウント情報も要求しません。詳しくは[クライアント一覧](../clients.md#prepared-exports)を参照してください。
 
 `--list-clients` で ID と検出方法を確認できます。`--client opencode --path ./opencode.jsonc --inventory` のように、プロファイルを指定するときはファイルを 1 つだけ選びます。エクスポートに認証情報が含まれる場合があるため、公開しないでください。YAML は 512 KiB 以下の単一文書に限定し、アンカー、エイリアス、タグには対応していません。
 

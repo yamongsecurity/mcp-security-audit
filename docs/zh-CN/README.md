@@ -29,7 +29,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-当前源码提供 [111 个客户端配置档案](../clients.md)。`auto` 包括 89 个有已知路径的档案和 1 个通过 [llama.cpp 环境变量](../scanning.md#llamacpp-deployments-and-web-ui)指定部署文件的档案。6 个使用共享项目文件（`shared`），每个文件只检查一次。其余 15 个需要用户选择输入（`export`）。可直接指定 llama.cpp 网页端导出的设置或 [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) 保存的文件。此功能在 v1.0.0-rc.1 之后加入。
+当前源码提供 [111 个客户端配置档案](../clients.md#what-to-prepare)。只要文件在预期位置，默认扫描就能直接检查其中 95 个，无需额外设置。89 个使用已知路径，6 个使用共享项目文件。每个共享文件只检查一次，无法据此判断哪些应用正在使用它。
+
+`auto` 的 90 个档案中还包括 [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui)。只要扫描器进程能读取环境变量 `LLAMA_ARG_MCP_SERVERS_CONFIG` 或 `LLAMA_ARG_UI_CONFIG_FILE` 中的文件路径，就会自动检查。也可用 `--client llama-cpp --path FILE` 直接指定文件。配置档案列表在 v1.0.0-rc.1 之后加入。
 
 默认扫描会查找 [VS Code 和 Insiders 各配置文件下的 `mcp.json` 以及 Continue 设置](../scanning.md#vs-code-and-continue)。Continue 的用户设置目录为 `CONTINUE_GLOBAL_DIR` 或 `~/.continue`。使用 `--workspace` 也能检查项目下的 `.continue/mcpServers/`。对于 [Chat UI 和 Sim](../scanning.md#chat-ui-and-sim)，请指定仅包含 MCP 设置的 JSON 文件。
 
@@ -37,7 +39,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 单独运行 `--client-info cherry-studio`，即可查看英文版输入格式、准备步骤、命令示例和已知限制。此命令不会读取配置文件或环境变量值。
 
-需要用户选择输入的 15 个档案中，2 个使用客户端已有文件，13 个使用 MCP 配置 JSON 或导出文件。对于 Cherry Studio、DeepChat 和 ChatWise，扫描器只检查所选 JSON 中的 MCP 设置。应用数据库和浏览器存储不在扫描范围内。扫描器不会索取账户凭据。详见[客户端目录](../clients.md#prepared-exports)。
+在 15 个 `export` 档案中，mcpo 和 [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) 需要选择现有的配置文件。其余 13 个需要选择或准备 MCP 配置 JSON 或导出文件。对于 Cherry Studio、DeepChat 和 ChatWise，扫描器只检查所选 JSON 中的 MCP 设置。应用数据库和浏览器存储不在扫描范围内。扫描器不会索取账户凭据。详见[客户端目录](../clients.md#prepared-exports)。
 
 运行 `--list-clients` 查看 ID 和查找方式。指定客户端时只能选择一个文件，例如 `--client opencode --path ./opencode.jsonc --inventory`。扫描结果无法证明客户端实际加载了哪些配置。导出文件可能包含凭据，请勿公开。YAML 仅支持不超过 512 KiB 的单个文档，不支持锚点、别名和标签。
 

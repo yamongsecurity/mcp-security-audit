@@ -10,7 +10,7 @@ MCP Security Audit은 내 컴퓨터와 프로젝트에 있는 MCP(Model Context 
 - **민감정보 보호** — 보고서에서 비밀 값을 가리고 서버 별칭, 설정 URL, 개인 경로를 생략합니다. 인식한 패키지 이름이나 환경변수 이름이 남을 수 있으니 공유 전에 확인하세요.
 - **조치 방법 안내** — 보고서의 규칙 ID를 [28개 탐지 규칙과 조치 방법](rules.md)에서 찾으면 무엇을 바꾸고 다시 확인할지 알 수 있습니다.
 
-[빠른 시작](#빠른-시작) · [검사 대상](#검사-대상-선택) · [결과 해석](#결과-읽기) · [권한 변경](#서버와-권한-변경-비교) · [공급망](#패키지-버전과-보안-권고-대조) · [CI 연동](#github-actions-연동)
+[빠른 시작](#빠른-시작) · [검사 대상](#검사-대상-선택) · [클라이언트별 준비](#클라이언트별-준비-방법) · [결과 해석](#결과-읽기) · [권한 변경](#서버와-권한-변경-비교) · [공급망](#패키지-버전과-보안-권고-대조) · [CI 연동](#github-actions-연동)
 
 ## 빠른 시작
 
@@ -53,27 +53,36 @@ node scanner/check-mcp-posture.mjs --inventory
 | 프로젝트 하위의 알려진 설정 | `--workspace .` |
 | 프록시 설정이 없는 일부 실행 도구도 검토 | `--require-proxy` |
 
-현재 소스는 [MCP 설정 프로필 111개](../clients.md)를 지원합니다. `--list-clients`에서 탐색 방식을 확인할 수 있습니다. 이 기능은 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다.
+### 클라이언트별 준비 방법
 
-`--client-info ID`를 단독으로 실행하면 입력 형식, 준비 방법, 예시 명령과 검사 한계를 영어로 보여 줍니다. 이때 설정 파일이나 환경 변수 값은 읽지 않습니다.
+현재 `main`에는 [MCP 설정 프로필 111개](../clients.md#what-to-prepare)가 있습니다. 프로필 목록과 입력 안내는 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다. **95개는 설정 파일이 정해진 위치에 있다면 추가 준비 없이 기본 명령 한 번으로 검사합니다.**
 
-사용자가 입력을 선택하는 15개 프로필 중 2개는 기존 클라이언트 파일을, 13개는 MCP 설정 JSON이나 내보내기 파일을 사용합니다. Cherry Studio, DeepChat, ChatWise는 선택한 JSON에 포함된 설정만 검사합니다. 앱 데이터베이스와 브라우저 저장소는 검사 대상에서 제외하며 계정 정보를 요청하지 않습니다. 자세한 내용은 [클라이언트 목록](../clients.md#prepared-exports)을 확인하세요.
+| 사용자가 준비할 것 | 프로필 수 | CLI 표시 | 검사 방법 |
+| --- | ---: | --- | --- |
+| [제품별 기본 경로](../clients.md#automatic-discovery)에 있는 설정 | 89 | `auto` | 파일을 지정하지 않고 실행합니다. |
+| [공유 프로젝트 파일](../clients.md#shared-project-files) | 6 | `shared` | `.mcp.json`, `mcp.json`, `mcp_servers.json` 중 해당 파일이 있는 폴더에서 같은 명령을 실행합니다. |
+| [llama.cpp 설정 경로](../scanning.md#llamacpp-deployments-and-web-ui) | 1 | `auto` | 아래 환경 변수가 전달된 상태로 실행하거나 파일을 직접 지정합니다. |
+| [기존 설정 파일 선택](../scanning.md#browser-use-webui-and-mcpo) | 2 | `export` | mcpo의 `--config` 파일이나 Browser Use WebUI의 MCP 업로드 파일 또는 저장한 UI 설정을 선택합니다. |
+| [MCP JSON 선택 또는 준비](../clients.md#prepared-exports) | 13 | `export` | 제품별 형식에 맞는 내보내기 파일이나 MCP 설정 부분만 담은 JSON을 지정합니다. |
 
-| 탐색 방식 | 프로필 수 | 검사 대상 |
-| --- | ---: | --- |
-| `auto` | 90 | 제품별로 알려진 위치 89개와 환경 변수로 배포 설정 파일을 찾는 llama.cpp 1개 |
-| `shared` | 6 | 여러 도구가 함께 쓰는 `.mcp.json`, `mcp.json`, `mcp_servers.json`. 같은 파일은 한 번만 검사합니다. |
-| `export` | 15 | 사용자가 지정한 원본 파일이나 미리 저장한 사본. 설정을 바꾸면 사본도 갱신해야 합니다. |
+예를 들어 FastMCP CLI와 Apify mcpc가 같은 `mcp.json`을 쓰면 한 번만 검사합니다. 파일만으로 앱의 설치 여부나 실제 사용 여부를 판단할 수 없습니다.
+
+**llama.cpp**는 스캐너가 실행되는 환경에서 `LLAMA_ARG_MCP_SERVERS_CONFIG`로 서버 설정 경로를, `LLAMA_ARG_UI_CONFIG_FILE`로 웹 UI 기본 설정 경로를 찾습니다. 경로가 이미 전달된다면 별도 작업은 없습니다. 서비스나 컨테이너 안에만 변수가 있다면 스캐너에서 읽을 수 있는 파일을 직접 지정하세요. CLI의 `auto` 90개에는 이 조건부 프로필이 포함됩니다. 개인 브라우저 설정은 웹 UI에서 내보내야 하며 기본 내보내기에는 사용자 지정 헤더가 빠집니다.
+
+`--list-clients`로 ID를 찾고 `--client-info ID`를 단독 실행하면 입력 형식과 예시, 검사 한계를 영어로 확인할 수 있습니다. 안내 명령은 설정 파일이나 환경 변수 값을 읽지 않습니다. 아래의 검사 명령 중 해당하는 것을 골라 예시 경로를 실제 파일 경로로 바꾸세요.
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
 node scanner/check-mcp-posture.mjs --client-info cherry-studio
-node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
+node scanner/check-mcp-posture.mjs --client llama-cpp --path ./server-config.json --inventory
+node scanner/check-mcp-posture.mjs --client mcpo --path ./mcpo-config.json --inventory
+node scanner/check-mcp-posture.mjs --client browser-use --path ./ui-settings.json --inventory
+node scanner/check-mcp-posture.mjs --client cherry-studio --path ./mcp-servers.json --inventory
 ```
 
-예를 들어 FastMCP CLI와 Apify mcpc는 모두 `./mcp.json`을 사용할 수 있습니다. 스캐너는 이 파일에서 서버를 한 번만 집계합니다. 파일만으로 어떤 제품이 설치됐는지 알 수는 없습니다.
+내보내기에 로그인이 필요하면 원래 앱에서 진행하세요. 스캐너는 계정 정보를 요청하지 않으며 앱 데이터베이스나 브라우저 저장소를 검사하지 않습니다. Cherry Studio, DeepChat, ChatWise는 선택한 JSON에 있는 설정만 검사합니다.
 
-[llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui)는 실행 환경의 `LLAMA_ARG_MCP_SERVERS_CONFIG`에서 서버 실행 설정을, `LLAMA_ARG_UI_CONFIG_FILE`에서 웹 UI 기본값을 찾습니다. 두 변수 모두 없으면 자동 탐색하지 않습니다. 브라우저에서 바꾼 개별 설정은 웹 UI에서 내보낸 파일을 `--client llama-cpp --path FILE`로 지정하세요. 기본 내보내기에는 사용자 지정 헤더가 빠집니다. [Browser Use WebUI의 UI 저장본](../scanning.md#browser-use-webui-and-mcpo)은 `--client browser-use --path FILE`로 검사할 수 있습니다.
+### 사본과 사용자 지정 경로
 
 기본 검사는 [VS Code와 Insiders의 프로필별 `mcp.json` 및 Continue 설정](../scanning.md#vs-code-and-continue)을 찾습니다. Continue는 사용자 설정 폴더(`CONTINUE_GLOBAL_DIR` 또는 `~/.continue`)와 프로젝트의 `.continue/mcpServers/`에서 JSON과 YAML을 읽습니다. `--workspace`에서는 프로젝트 위치만 검사합니다. 프로필에 남은 설정만으로 현재 사용 여부를 판단하지 않습니다.
 
@@ -81,10 +90,9 @@ node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --i
 
 Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스의 MCP 설정은 [원본 파일](../clients.md#automatic-discovery)에서 찾습니다. 기존 사본이 남아 있으면 원본과 사본이 각각 집계됩니다. QwenPaw의 다른 워크스페이스는 `--client qwenpaw --path FILE`로 서버별 YAML을 지정하세요. 별도 자격 증명 파일은 읽지 않습니다.
 
-예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
+예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요. 스캐너가 사본을 자동으로 갱신하지 않으므로 원본을 바꿀 때 사본도 갱신하세요.
 
-
-다른 위치의 텍스트 설정 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다. 이 방식은 앱의 데이터베이스, 브라우저 저장소, 클라우드 계정에 접근하지 않습니다. 검사 결과만으로 앱이 실제로 불러온 설정이나 실행 중인 서버를 알 수 없습니다.
+다른 위치의 설정 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다.
 
 `--path`나 `--workspace`를 지정하면 기본 자동 탐색을 생략합니다. `--workspace`는 각 루트에서 최대 5단계, 2,000개 디렉터리까지 [목록](../clients.md#automatic-discovery)의 프로젝트 설정을 찾습니다. 링크와 일반적인 의존성·빌드 디렉터리는 건너뜁니다.
 
