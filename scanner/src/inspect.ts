@@ -3,7 +3,7 @@ import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
 import { llamaServer } from './clients'
 import { hasMaskedCredentials } from './credentials'
-import { entryLayout, profileServer, selectServers, type EncodedField } from './profiles'
+import { entryLayout, isProjectServer, profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
@@ -88,7 +88,8 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const continueImport = options.layout === 'continue'
-  const selection = options.layout === 'standard' || continueImport ? undefined : options.layout
+  const sharedMcp = options.layout === 'shared-mcp'
+  const selection = options.layout === 'standard' || continueImport || sharedMcp ? undefined : options.layout
   const client = selection === 'llama-server' ? llamaServer : origin.client
   const codex = client === 'Codex'
 
@@ -156,8 +157,10 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   else if (codex) {
     if (Object.hasOwn(doc, 'mcp_servers')) scanList(doc.mcp_servers, 'mcp_servers')
   } else {
+    // A bare Copilot map may have a server named "servers" or "mcp.servers".
+    const container = (key: string) => Object.hasOwn(doc, key) && !(sharedMcp && isProjectServer(doc[key]))
     for (const key of ['mcpServers', 'servers', 'managedMcpServers', 'context_servers']) {
-      if (Object.hasOwn(doc, key)) {
+      if (container(key)) {
         const array = key === 'mcpServers' && origin.client === 'Continue' && Array.isArray(doc[key])
         scanList(doc[key], key, key === 'managedMcpServers' ? 'managed' : origin.scope, undefined, key, array)
       }
@@ -165,7 +168,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     const mcp = doc.mcp
     const nested = isMap(mcp) && Object.hasOwn(mcp, 'servers')
     if (nested) scanList(mcp.servers, 'mcp.servers')
-    if (Object.hasOwn(doc, 'mcp.servers')) {
+    if (container('mcp.servers')) {
       scanList(doc['mcp.servers'], nested ? '["mcp.servers"]' : 'mcp.servers', origin.scope, undefined, '["mcp.servers"]')
     }
     if (isMap(doc.experimental) && Object.hasOwn(doc.experimental, 'modelContextProtocolServers')) {
@@ -176,6 +179,9 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         if (isMap(project) && Object.hasOwn(project, 'mcpServers'))
           scanList(project.mcpServers, 'projects[' + (i + 1) + '].mcpServers', 'project', key)
       })
+    // Preserve existing shared-file layouts before considering a bare project map.
+    if (sharedMcp && !matchedContainer && Object.values(doc).some(isProjectServer))
+      scanList(doc, 'servers')
     // A single server is valid in an import, never infer one from config.json.
     if (continueImport && !matchedContainer && (Object.hasOwn(doc, 'command') || Object.hasOwn(doc, 'url')))
       scanList([doc], 'server', origin.scope, undefined, 'server', true)

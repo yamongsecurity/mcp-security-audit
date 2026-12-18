@@ -76,7 +76,7 @@ function projectInputs(root: string, join: typeof path.join) {
   const convention = (name: Convention, source: string, client: string, layout?: Layout): Input =>
     ({ ...project(source, client, join(root, name)), layout })
   return {
-    root: convention('.mcp.json', 'Claude Code project', sharedProjectLabel),
+    root: convention('.mcp.json', 'Claude Code project', sharedProjectLabel, 'shared-mcp'),
     mcp: convention('mcp.json', 'Shared project mcp.json', 'Shared MCP project', 'either'),
     servers: convention('mcp_servers.json', 'Shared project mcp_servers.json', 'Shared MCP project', 'project-servers'),
     cursor: project('Cursor project', 'Cursor', join(root, '.cursor', 'mcp.json')),
@@ -89,7 +89,10 @@ function projectInputs(root: string, join: typeof path.join) {
 
 export function explicitInput(source: string, file: string): Input {
   const client = file.toLowerCase().endsWith('.toml') ? 'Codex' : null
-  return { source, file, origin: { client, scope: 'unknown' } }
+  const normalized = path.resolve(file)
+  const name = path.basename(normalized)
+  const project = name === '.mcp.json' || (name === 'mcp.json' && path.basename(path.dirname(normalized)) === '.github')
+  return { source, file, origin: { client, scope: 'unknown' }, layout: project ? 'shared-mcp' : undefined }
 }
 
 function candidates(platform: string, home: string, cwd: string, env: Environment): Candidate[] {
@@ -187,7 +190,7 @@ export function defaultLocations(platform: string, client: string) {
     openakita: '<server>/SERVER_METADATA.json',
     qwenpaw: join(...qwenPawCards, '*.{yaml,yml}'),
   }
-  const includeShared = client === 'Claude Code' || client === 'VS Code'
+  const includeShared = client === 'Claude Code' || client === 'VS Code' || client === 'GitHub Copilot CLI'
   return candidates(platform, '~', '.', {}).flatMap(({ file, directory, origin }) => {
     if (directory === 'exports' || (origin.client !== client && !(includeShared && origin.client === sharedProjectLabel)))
       return []

@@ -10,7 +10,8 @@ function settings(profile: Client) {
     case 'vscode': return 'servers in mcp.json or mcp.servers in settings.json. Profiles can be inactive.'
     case 'zed': return 'context_servers in settings.json.'
     case 'cline': return 'mcpServers. CLINE_MCP_SETTINGS_PATH can override the CLI file.'
-    case 'copilot-cli': return 'mcpServers. COPILOT_HOME can override the user directory.'
+    case 'copilot-cli': return 'mcpServers in the user file. COPILOT_HOME can override the user directory.\n' +
+      'Project files accept mcpServers or a bare map of server names to settings. The scanner does not search parent directories.'
     case 'continue': return 'JSON or YAML MCP settings. CONTINUE_GLOBAL_DIR can override the user directory.'
     case 'qwenpaw': return 'YAML cards with protocol mcp and endpoint. QWENPAW_WORKING_DIR or an existing ~/.copaw takes precedence.'
   }

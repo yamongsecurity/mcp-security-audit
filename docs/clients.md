@@ -72,7 +72,7 @@ GitLab Duo uses `%APPDATA%/GitLab/duo/mcp.json` on Windows for user settings. Th
 | [Firebase Studio](https://firebase.google.com/docs/studio/mcp-servers) | `firebase-studio` | JSON `mcpServers` | `./.idx/mcp.json` |
 | [ForgeCode](https://github.com/tailcallhq/forgecode/blob/a22b49288856d5b3f3ca57e8532683d54a662c8c/README.md) | `forge` | JSON `mcpServers` | `~/forge/.mcp.json` |
 | [Gemini CLI](scanning.md#auto-discovered-client-locations) | `gemini-cli` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
-| [GitHub Copilot CLI](scanning.md#auto-discovered-client-locations) | `copilot-cli` | mcpServers | [Platform paths](scanning.md#auto-discovered-client-locations) |
+| [GitHub Copilot CLI](scanning.md#github-copilot-cli) | `copilot-cli` | User `mcpServers`, project `mcpServers` or bare server map | [Platform paths](scanning.md#auto-discovered-client-locations) |
 | [GitHub Copilot for JetBrains](https://github.com/microsoft/apm/blob/8ed0aa2b6abc4535c4d8642d7351670de1de26a1/tests/unit/test_intellij_mcp.py) | `copilot-ide` | JSON `servers` | `$local/github-copilot/intellij/mcp.json` · [Plugin format](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server) |
 | [GitLab Duo](https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_clients/) | `gitlab-duo` | JSON `mcpServers` | `~/.gitlab/duo/mcp.json` · `./.gitlab/duo/mcp.json` |
 | [Google Antigravity](https://antigravity.google/docs/mcp/) | `antigravity` | JSON `mcpServers` | `~/.gemini/config/mcp_config.json` · `./.agents/mcp_config.json` |
@@ -165,7 +165,9 @@ These 15 profiles need an input choice. For [mcpo and Browser Use WebUI](scannin
 
 All 111 IDs work in these directories. Use the exact lowercase ID and one of `.json`, `.jsonc`, `.toml`, `.yaml` or `.yml` with a matching layout. Unknown filenames are ignored. Different paths count as separate inputs, including copies of native files. Delete outdated copies yourself. An export covers only the declarations you saved.
 
-For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/msty.json`. `--client-info msty` describes its expected object. Run `--client-info ID` for the required shape, preparation steps and inspection limits for any profile.
+In [Msty Studio 3.x](https://docs.msty.ai/studio/v3/toolbox/tools), open **Toolbox → Tools** and select one server. For STDIO, copy the object shown in **STDIO / JSON**. For HTTP, prepare an object with `url` and any `headers` you want to review. Keep workspace backups out of the scan. This file cannot confirm which tools are active.
+
+Save one tool as `~/.mcp-security-audit/clients/msty.json` for repeat scans. To check several tools, use separate files and run `--client msty --path FILE` for each one.
 
 ```json
 {
@@ -188,7 +190,7 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | [LobeHub](https://github.com/lobehub/lobehub/blob/7592043c5530cdc921fec07e2095ca908fa78c1b/docs/usage/community/mcp-market.mdx) | `lobe` | JSON import. [User, workspace and agent settings](https://github.com/lobehub/lobehub/blob/ce641c2fbedbb00ed615068fdc06e5a6c04a56b5/packages/database/src/schemas/connector.ts#L65-L147) can differ. | `mcpServers` |
 | [MaxKB](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/common/mcp/config.py) | `maxkb` | Remote server map for a selected app or [workflow node](https://github.com/1Panel-dev/MaxKB/blob/fa70c30e8ae4aca6d403348375b2b3d5b1fd0c0f/apps/application/workflow/nodes/mcp_node/mcp_node.py#L18-L68). Referenced tools are not resolved. | `bare map` |
 | [mcpo](https://github.com/open-webui/mcpo/blob/8b498e5b756048d9139705cf2c516b4d837badb5/README.md) | `mcpo` | JSON config | `mcpServers` |
-| [Msty Studio](https://msty.ai/resources/blog/tools-calendar-example/) | `msty` | Tool JSON | `one entry` |
+| [Msty Studio](https://msty.ai/resources/blog/tools-calendar-example/) | `msty` | One STDIO tool or a manually prepared HTTP entry | `one entry` |
 | [RAGFlow](https://github.com/infiniflow/ragflow/blob/43ee1ef65c11b15f6979c7a487fed7cc47a3da98/internal/service/mcp_export.go#L24-L86) | `ragflow` | [JSON import or export](scanning.md#ragflow-and-weknora). Exports can contain credentials. | `mcpServers` |
 | [Sim](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx) | `sim` | [Remote JSON](scanning.md#chat-ui-and-sim) | `mcpServers` or one `url` entry |
 | [WeKnora](https://github.com/Tencent/WeKnora/blob/71c32af9273482e0dad013d0e3bea2f4d719516c/frontend/src/views/settings/components/McpServiceDialog.vue#L487-L607) | `weknora` | [Remote server import](scanning.md#ragflow-and-weknora) | `mcpServers` or one `url` entry |

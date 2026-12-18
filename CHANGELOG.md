@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Recognize GitHub Copilot CLI bare project maps as well as `mcpServers` in project `.mcp.json` and `.github/mcp.json` files, selected client files and prepared inputs. Keep the existing `mcpServers` form for the user configuration.
+- Document how to select one MCP tool's JSON settings from Msty Studio 3.x, including HTTP settings that need manual preparation.
+
 - Retire `--cherry-snapshot`, `--deepchat-snapshot` and `--chatwise-snapshot` on `main`. These options were added after v1.0.0-rc.1 and will not be in the next release. The three client profiles continue to inspect selected MCP JSON. DeepChat JSON also checks `customHeaders`.
 - Add `--client-info ID` to print static input guidance for one profile without scanning. `--list-clients` keeps its existing three-column output and client counts.
 
