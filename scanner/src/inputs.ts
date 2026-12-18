@@ -59,6 +59,8 @@ const templates = clients.flatMap(profile => {
 })
 const projects = templates.filter(t => t.base === '.')
 const exportProfiles = new Map(clients.map(client => [client.id, client]))
+const sharedProjectLabel = 'Claude Code / VS Code'
+const qwenPawCards = ['workspaces', 'default', 'drivers', 'mcp']
 
 function exportsDirectory(root: string, scope: 'project' | 'user', join: typeof path.join): Candidate {
   return {
@@ -74,7 +76,7 @@ function projectInputs(root: string, join: typeof path.join) {
   const convention = (name: Convention, source: string, client: string, layout?: Layout): Input =>
     ({ ...project(source, client, join(root, name)), layout })
   return {
-    root: convention('.mcp.json', 'Claude Code project', 'Claude Code / VS Code'),
+    root: convention('.mcp.json', 'Claude Code project', sharedProjectLabel),
     mcp: convention('mcp.json', 'Shared project mcp.json', 'Shared MCP project', 'either'),
     servers: convention('mcp_servers.json', 'Shared project mcp_servers.json', 'Shared MCP project', 'project-servers'),
     cursor: project('Cursor project', 'Cursor', join(root, '.cursor', 'mcp.json')),
@@ -173,6 +175,27 @@ export function locations(platform: string, home: string, cwd: string, env: Envi
   return candidates(platform, home, cwd, env).filter(input => !input.directory).map(({ source, file }) => [source, file] as const)
 }
 
+// Use the discovery templates with placeholders. Help must never expand a
+// user's paths, read environment overrides or enumerate profile directories.
+export function defaultLocations(platform: string, client: string) {
+  const { join, sep } = platform === 'win32' ? path.win32 : path.posix
+  const patterns: Record<Directory, string> = {
+    studio: 'AndroidStudio[Preview]<version>/mcp.json',
+    vscode: '<profile>/mcp.json',
+    continue: '**/*.{json,yaml,yml}',
+    archon: '*.json',
+    openakita: '<server>/SERVER_METADATA.json',
+    qwenpaw: join(...qwenPawCards, '*.{yaml,yml}'),
+  }
+  const includeShared = client === 'Claude Code' || client === 'VS Code'
+  return candidates(platform, '~', '.', {}).flatMap(({ file, directory, origin }) => {
+    if (directory === 'exports' || (origin.client !== client && !(includeShared && origin.client === sharedProjectLabel)))
+      return []
+    const target = directory ? join(file, patterns[directory]) : file
+    return [origin.scope === 'project' ? '.' + sep + target : target]
+  })
+}
+
 // JSONC support for editor settings. Skip quoted strings before stripping comments or trailing commas.
 export function parseConfig(text: string): unknown {
   return parseJsonConfig(text)
@@ -202,11 +225,6 @@ const inputMessages = {
   DISCOVERY_LIMIT: 'Directory size or depth exceeded the discovery limit. Select individual files with --path.',
   TOO_LARGE: 'Configuration exceeds the 8 MiB limit.',
   CHANGED: 'File size changed during the scan. Retry after saving.',
-  SNAPSHOT_REQUIRED: 'Select a detached SQLite snapshot created with VACUUM INTO. Do not use the live database.',
-  SNAPSHOT_CHANGED: 'The snapshot changed during inspection. Create a new snapshot and retry.',
-  SNAPSHOT_SCHEMA: 'Unrecognized schema or migration history for this client. Check the snapshot version or select MCP JSON.',
-  SNAPSHOT_LIMIT: 'Snapshot inspection exceeded its time, read or data limits. Use an MCP JSON export.',
-  SNAPSHOT_UNREADABLE: 'Could not verify the SQLite snapshot. Check for encryption, damage or an incomplete copy.',
   INVALID_BASELINE: 'Invalid baseline version, scope or server evidence. Export a new baseline for this input.',
   INVALID_POLICY: 'Invalid policy version, rule, exception scope or expiry date.',
   INVALID_PERMISSIONS: 'Unsupported permission declaration. Check tool lists and enablement settings.',
@@ -369,7 +387,7 @@ function qwenPawDirectory(defaultRoot: string, home: string, override?: string) 
       if (errorCode(error) !== 'ENOENT') throw error
     }
   }
-  return path.join(resolveLocalPath(root), 'workspaces', 'default', 'drivers', 'mcp')
+  return path.join(resolveLocalPath(root), ...qwenPawCards)
 }
 
 export function automaticInputs(
@@ -395,7 +413,7 @@ export function repositoryLines(root: string) {
   return new SourceLines(full)
 }
 
-export function openLocal(full: string) {
+function openLocal(full: string) {
   // Reject UNC/device paths, symlinks, junctions and FIFOs. Never open paths derived from untrusted config values.
   assertSafeChain(full)
   return fs.openSync(

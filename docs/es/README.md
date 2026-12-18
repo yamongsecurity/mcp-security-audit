@@ -46,7 +46,9 @@ El análisis predeterminado busca [archivos `mcp.json` de los perfiles de VS Cod
 
 Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-security-audit/clients/<id>.json` o en `./.mcp-security-audit/clients/` para el proyecto. El escáner la detectará en el próximo análisis. Actualice la copia cuando cambie la configuración de la aplicación.
 
-Para revisar una [instantánea de SQLite](../scanning.md#sqlite-snapshots), use `--cherry-snapshot FILE` con Cherry Studio v2.2.8, `--deepchat-snapshot FILE` con DeepChat v1.1.5 o `--chatwise-snapshot FILE` con ChatWise 26.9.1. Añada `--inventory` para ver la lista de servidores analizados. Seleccione una copia independiente creada con `VACUUM INTO`. Puede contener conversaciones y credenciales. Manténgala en privado. El análisis predeterminado no abre la base de datos de la aplicación.
+Ejecute `--client-info cherry-studio` sin otras opciones para ver en inglés el formato de entrada, la preparación, un ejemplo y los límites del análisis. El comando no lee archivos de configuración ni valores de variables de entorno.
+
+De los 15 perfiles que requieren elegir una entrada, dos usan archivos existentes del cliente y 13 requieren una configuración MCP en JSON o una exportación. Para Cherry Studio, DeepChat y ChatWise solo se examinan los ajustes de MCP del JSON seleccionado. Las bases de datos de aplicaciones y el almacenamiento del navegador quedan fuera del análisis. El escáner no solicita credenciales de cuenta. Consulte el [catálogo de clientes](../clients.md#prepared-exports).
 
 Consulte los identificadores con `--list-clients`. Para seleccionar un perfil, indique un solo archivo, por ejemplo `--client opencode --path ./opencode.jsonc --inventory`. Los archivos exportados pueden incluir credenciales. Manténgalos en privado. Se admite un solo documento YAML de hasta 512 KiB sin anclas, alias ni etiquetas.
 

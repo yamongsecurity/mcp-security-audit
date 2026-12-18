@@ -15,10 +15,8 @@ node scanner/check-mcp-posture.mjs
 | Task | Arguments to append |
 | --- | --- |
 | List profiles without reading any settings | `--list-clients` |
+| Print input instructions without scanning | `--client-info ID` |
 | Select the format of one named input | `--client opencode --path ./example.jsonc` |
-| Inspect a [Cherry Studio snapshot](#cherry-studio-snapshots) | `--cherry-snapshot ./review.sqlite` |
-| Inspect a [DeepChat snapshot](#deepchat-snapshots) | `--deepchat-snapshot ./review.sqlite` |
-| Inspect a [ChatWise snapshot](#chatwise-snapshots) | `--chatwise-snapshot ./review.sqlite` |
 | Inspect one file | `--path ./example.json` or `--path ./config.toml` |
 | List every server inspected | `--inventory` |
 | Compare with a [private baseline](policy.md) | `--path .mcp.json --baseline .mcp-baseline.json` |
@@ -35,77 +33,23 @@ Repeat or combine `--path` and `--workspace` to choose your inputs. Either optio
 
 For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules and other inputs use the common server containers. It does not run configured commands, expand credential references or contact a server.
 
-## SQLite snapshots
+## Client input details
 
-Use these options to inspect one registry from a private, detached database. You can try the commands below from the checkout using synthetic data. The examples deliberately include HIGH findings and exit with code 1.
+Use `--client-info ID` to print the selected profile’s input instructions without scanning files. It prints static English guidance and does not read configuration files or environment variable values, or create JSON. Run it by itself. Combining it with another option is a usage error with exit code 2. Use `--list-clients` to compare IDs and discovery modes. Its three-column output remains unchanged. The scanner never requests an account, password, session cookie or API token. It does not discover or query application databases, support them as scan inputs, or inspect browser storage and credential stores. If a client requires login, export or copy its MCP settings in that application and select only that file.
 
-```sh
-node scanner/check-mcp-posture.mjs --cherry-snapshot tests/fixtures/cherry.snapshot.sqlite --inventory
-node scanner/check-mcp-posture.mjs --deepchat-snapshot tests/fixtures/deepchat.snapshot.sqlite --inventory
-node scanner/check-mcp-posture.mjs --chatwise-snapshot tests/fixtures/chatwise.snapshot.sqlite --inventory
-```
+### Cherry Studio
 
-### Prepare a private input
+Use the [MCP JSON export in Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/pages/settings/McpSettings/McpServersList.tsx) with `--client cherry-studio --path ./mcp-servers.json`. Its [export format](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) uses `mcpServers`, omits built-in and in-memory tools and does not record activation state. Exports can contain credentials. Keep the file private. A clean report covers the export only and does not show which entries are active.
 
-For a database review, use a trusted, completed [SQLite `VACUUM INTO` snapshot](https://sqlite.org/lang_vacuum.html#vacuuminto) in a private directory outside your checkout. A snapshot can contain **conversations, settings and credentials**. Keep it out of version control, CI artifacts and public reports.
+### DeepChat
 
-1. Start with a known consistent backup of the database. If your backup tool exposes a SQLite connection to that backup, run `VACUUM INTO 'review.sqlite'` in a private directory with a new output filename. Wait for the operation to finish and close the connection. This separate preparation step writes a copy. The scanner never creates or repairs one.
-2. Keep the snapshot offline and unchanged. Do not pass the app database, a backup archive or a copy of the main file taken while the app was running. In [WAL mode](https://sqlite.org/wal.html), committed changes may still reside in a separate file. Never delete the app's journal files to make a scan pass.
-3. From the checkout, replace the sample path below with your snapshot path. Check `coverage.status`, the number of servers and the backup time. Refresh the input after changes.
+Use `--client deepchat --path ./mcp.json` with an MCP-only `mcpServers` JSON file. The [legacy JSON file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L66-L115) can miss later edits after migration. The scanner recognizes `baseUrl` and `customHeaders`. The file cannot establish the app-wide MCP switch, plugin assignments, session selection, saved OAuth credentials or actual runtime behavior.
 
-```sh
-node scanner/check-mcp-posture.mjs --cherry-snapshot /private/path/review.sqlite --inventory --json
-```
+### ChatWise
 
-Each snapshot flag selects **one** snapshot. It replaces discovery and supports text, `--json`, logical `--sarif`, `--inventory`, `--require-proxy` and `--supply-chain` with the usual output restrictions. It cannot be combined with other inputs, a baseline, a lockfile or repository line reporting. Neither automatic discovery nor the GitHub Action selects SQLite snapshots.
+Use `--client chatwise --path ./mcp.json` with a JSON `mcpServers` map. A selected import file may not contain later changes to the settings saved in the application. The file cannot establish per-tool approval, automatic execution settings or saved OAuth tokens. Check the client’s current export or import behavior before relying on its coverage.
 
-### Cherry Studio snapshots
-
-For a smaller input, use the [MCP export in Cherry Studio v2.2.8](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/pages/settings/McpSettings/McpServersList.tsx) and inspect the saved JSON with `--client cherry-studio --path ./mcp-servers.json`. The [export](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) excludes built-in and in-memory tools and omits activation state. It can include secrets.
-
-The reader targets the [Cherry Studio v2.2.8 registry](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/main/data/db/schemas/mcpServer.ts) and its [52 migrations through 0051](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/migrations/sqlite-drizzle/meta/_journal.json), including the [accepted variants of migration 0042](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/main/data/db/restore/appliedChain.ts). The reader checks the recorded migration hashes and timestamps and the required columns. A matching schema cannot authenticate the app, establish freshness or prove how the file was created.
-
-The inventory covers stored `stdio`, `sse` and `streamableHttp` declarations, including disabled servers. It uses `type`, `base_url`, `command`, `args`, `env`, `headers` and `is_active` from `mcp_server`. The scope is `unknown` for a detached copy. In-process `inMemory` tools, assistant assignments, per-tool approvals and live activity are outside this check.
-
-### DeepChat snapshots
-
-Use `--deepchat-snapshot FILE` with a private snapshot of the [DeepChat v1.1.5](https://github.com/ThinkInAIXYZ/deepchat/releases/tag/v1.1.5) agent database. The [legacy JSON file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L66-L115) can miss later edits. If you already have an MCP-only JSON file, `--client deepchat --path FILE` checks its `mcpServers` entries, including `baseUrl` and `customHeaders`.
-
-The reader expects [schema version 70](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/data/mainDatabase.ts#L283-L357), the six configuration migration IDs observed on a fresh Linux install and the [MCP settings tables](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/mcp/data/settingsTable.ts#L40-L75). Encrypted databases and other migration sets are unsupported.
-
-Read `--inventory` locations together with the entry's `enabled` field. For example, `global=off stored[1]` and `enabled=true` mean the app-wide switch was off and the server itself was marked enabled. A missing global setting is reported as `unknown`. [Session selection and plugin behavior](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/mcp/nativeSessionConfiguration.ts#L21-L62) can affect actual use.
-
-| Location | Included settings |
-| --- | --- |
-| `stored` | External `stdio`, `http` and `sse` declarations, including disabled entries and edited presets. The database does not always identify who added a server. |
-| `plugins` | External configurations with an owner plugin ID or plugin source. |
-| `examples` | Enabled entries matching a [bundled remote preset](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/mcp/settings.ts#L254-L444). The endpoint is checked. Unchanged sample headers are omitted. |
-
-The reader skips in-process tools and disabled remote examples that still match the shipped connection settings. Changing a preset's URL or credentials brings the entry into scope. It never resolves environment bindings, looks up OAuth credentials or reads agent assignments.
-
-### ChatWise snapshots
-
-Use `--chatwise-snapshot FILE` with a snapshot prepared from a consistent [ChatWise backup](https://docs.chatwise.app/backup-and-export). The reader targets the **26.9.1 Linux x64** schema. It checks the results and checksums of 36 SQLx migrations through `20260226090029`. A changed migration set requires a new review.
-
-The reader selects only `config`, `enabled` and `autoRun` from the `tool` table. Disabled entries are checked too. A missing enablement value is reported as unknown. The [Run tools automatically setting](https://docs.chatwise.app/tools) maps to a wildcard approval and triggers `AUTO_APPROVE`. The scanner does not enumerate tools, apply tool exclusions or inspect saved OAuth tokens. It cannot establish which tools a particular chat can call.
-
-- For `stdio`, the stored command is one line. The scanner splits literal words at spaces and tabs, preserves quoted spaces and accepts up to 4,096 words including the executable. It does not expand variables or emulate a shell. Unbalanced quotes and unquoted shell operators such as `|` and `;` produce `INVALID_ENTRY`.
-- For HTTP and SSE, the reader checks the stored URL and header values. ChatWise stores headers and command environment variables as separate lines of the form `KEY="value"`. Keys can contain letters, digits, dots, underscores and hyphens. Invalid pairs and repeated keys are rejected. Header names are compared without regard to case.
-
-Use `--client chatwise --path FILE` for a smaller `mcpServers` JSON import. A file prepared for import may omit later changes to the saved settings.
-
-### Snapshot limits and errors
-
-The SQLite virtual filesystem reads only the supplied file descriptor. It reads pages on demand and checks the schema, migration history and registry. SQLite pages can contain other data. The worker has a five-second deadline, an 8 MiB page-read budget and a 16 MiB SQLite heap limit. The registry is limited to 256 rows including internal tools, 512 KiB per SQLite value or record and 2 MiB of projected text. A large unrelated table need not fit in memory.
-
-| Result | Next step |
-| --- | --- |
-| `SNAPSHOT_REQUIRED` or `SNAPSHOT_CHANGED` | Use a completed, unlinked snapshot with a new filename. The reader rejects `cherrystudio.sqlite`, `agent.db`, `app.db`, WAL-format files, journal companions and detected changes. It cannot detect every external lock. |
-| `SNAPSHOT_SCHEMA` | Check the schema version or use a JSON export. The scanner performs no migrations. |
-| `SNAPSHOT_UNREADABLE` or `SNAPSHOT_LIMIT` | Check backup integrity and limits. Encrypted input is unsupported. No keys are requested. |
-| `INVALID_ENTRY` | Review unsupported transports and malformed fields. Other valid servers can still produce findings with `PARTIAL` coverage. |
-
-Input errors return exit 2. A successful scan covers the supplied snapshot at its creation time only.
+For all three clients, a private copy under `~/.mcp-security-audit/clients/<id>.json` is found by default discovery. Refresh it yourself when the original settings change. JSON input can contain credentials and unrelated fields. The scanner reports only recognized MCP settings and redacts secret values, but keep source files private.
 
 ## Server inventory
 
@@ -190,7 +134,7 @@ node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
 
 ### Flowise and Langflow
 
-Use a private file with just the settings you want to review. Flow exports can include plaintext tokens and unrelated workspace data. Neither profile opens a database, signs in or contacts a server.
+Use a private file with just the settings you want to review. Flow exports can include plaintext tokens and unrelated workspace data. Neither profile discovers or queries a database, signs in or contacts a server.
 
 ```sh
 node scanner/check-mcp-posture.mjs --client flowise --path ./flow.json --inventory
@@ -210,7 +154,7 @@ Langflow can [mask values](https://github.com/langflow-ai/langflow/blob/0557add2
 
 ### RAGFlow and WeKnora
 
-Keep the selected JSON private. These profiles inspect declarations in a file. They do not open the application's SQLite database or determine which services a workspace member can use.
+Keep the selected JSON private. These profiles inspect declarations in a file. They do not discover or query the application's SQLite database or determine which services a workspace member can use.
 
 ```sh
 node scanner/check-mcp-posture.mjs --client ragflow --path ./export.json --inventory
@@ -266,7 +210,7 @@ The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if 
 
 ## Scanning dotfiles
 
-Use regular files on local storage. The scanner rejects UNC paths. Text inputs have an 8 MiB file limit. [SQLite snapshots](#sqlite-snapshots) have a separate page-read budget. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.
+Use regular files on local storage. The scanner rejects UNC paths. Text inputs have an 8 MiB file limit. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.
 
 <details>
 <summary>Using a dotfile manager or seeing a SYMLINK error?</summary>

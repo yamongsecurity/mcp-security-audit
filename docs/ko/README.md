@@ -55,6 +55,10 @@ node scanner/check-mcp-posture.mjs --inventory
 
 현재 소스는 [MCP 설정 프로필 111개](../clients.md)를 지원합니다. `--list-clients`에서 탐색 방식을 확인할 수 있습니다. 이 기능은 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다.
 
+`--client-info ID`를 단독으로 실행하면 입력 형식, 준비 방법, 예시 명령과 검사 한계를 영어로 보여 줍니다. 이때 설정 파일이나 환경 변수 값은 읽지 않습니다.
+
+사용자가 입력을 선택하는 15개 프로필 중 2개는 기존 클라이언트 파일을, 13개는 MCP 설정 JSON이나 내보내기 파일을 사용합니다. Cherry Studio, DeepChat, ChatWise는 선택한 JSON에 포함된 설정만 검사합니다. 앱 데이터베이스와 브라우저 저장소는 검사 대상에서 제외하며 계정 정보를 요청하지 않습니다. 자세한 내용은 [클라이언트 목록](../clients.md#prepared-exports)을 확인하세요.
+
 | 탐색 방식 | 프로필 수 | 검사 대상 |
 | --- | ---: | --- |
 | `auto` | 90 | 제품별로 알려진 위치 89개와 환경 변수로 배포 설정 파일을 찾는 llama.cpp 1개 |
@@ -63,6 +67,7 @@ node scanner/check-mcp-posture.mjs --inventory
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
+node scanner/check-mcp-posture.mjs --client-info cherry-studio
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
 
@@ -78,13 +83,12 @@ Chatbox Desktop의 사용자 지정 서버와 QwenPaw 기본 워크스페이스�
 
 예를 들어 Msty Studio의 도구 한 개를 담은 JSON 객체를 `~/.mcp-security-audit/clients/msty.json`에 저장하면 이후 `--inventory` 실행 시 자동으로 찾습니다. 프로젝트 전용 사본은 `./.mcp-security-audit/clients/<id>.json`에 둡니다. [프로필별 입력 형식](../clients.md#prepared-exports)을 확인하세요. 내보낸 파일에 인증 정보가 남을 수 있으니 버전 관리에서 제외하고 접근을 제한하세요.
 
-앱에서 분리한 [SQLite 스냅샷](../scanning.md#sqlite-snapshots)은 Cherry Studio v2.2.8에서 `--cherry-snapshot FILE`, DeepChat v1.1.5에서 `--deepchat-snapshot FILE`, ChatWise 26.9.1에서 `--chatwise-snapshot FILE`로 지정합니다. `--inventory`를 붙이면 비활성 서버를 포함해 검사한 목록을 확인할 수 있습니다. `VACUUM INTO`로 만든 별도 사본만 사용하세요. 대화와 인증 정보가 포함될 수 있으니 비공개로 보관하세요. 기본 검사는 앱 DB를 열지 않습니다.
 
 다른 위치의 텍스트 설정 파일 하나를 검사하려면 `--client`와 `--path`를 함께 사용합니다. 이 방식은 앱의 데이터베이스, 브라우저 저장소, 클라우드 계정에 접근하지 않습니다. 검사 결과만으로 앱이 실제로 불러온 설정이나 실행 중인 서버를 알 수 없습니다.
 
 `--path`나 `--workspace`를 지정하면 기본 자동 탐색을 생략합니다. `--workspace`는 각 루트에서 최대 5단계, 2,000개 디렉터리까지 [목록](../clients.md#automatic-discovery)의 프로젝트 설정을 찾습니다. 링크와 일반적인 의존성·빌드 디렉터리는 건너뜁니다.
 
-로컬의 일반 파일만 사용하세요. 텍스트 파일은 최대 8 MiB이고, SQLite 스냅샷은 검사 중 읽는 페이지의 총량을 8 MiB로 제한합니다. YAML은 최대 512 KiB이며 앵커, 별칭, 태그가 없는 단일 문서만 지원합니다. `SYMLINK` 오류가 나오면 링크 대상을 먼저 검토하고 실제 파일 경로를 `--path`로 지정하세요. [클라이언트별 설정 위치와 입력 제한](../scanning.md#auto-discovered-client-locations)에서 세부 조건을 확인할 수 있습니다.
+로컬의 일반 파일만 사용하세요. 텍스트 파일은 최대 8 MiB이고, YAML은 최대 512 KiB이며 앵커, 별칭, 태그가 없는 단일 문서만 지원합니다. `SYMLINK` 오류가 나오면 링크 대상을 먼저 검토하고 실제 파일 경로를 `--path`로 지정하세요. [클라이언트별 설정 위치와 입력 제한](../scanning.md#auto-discovered-client-locations)에서 세부 조건을 확인할 수 있습니다.
 
 ## 결과 읽기
 

@@ -3,8 +3,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { readSnapshot, snapshotClients, snapshotWorker, type SnapshotClient } from './snapshot'
 import { Capture, newBaseline, parseBaseline, serialize } from './baseline'
 import { compare, incomplete, parsePolicy, type Policy } from './comparison'
 import {
@@ -14,6 +12,7 @@ import {
 } from './inputs'
 import { inspect } from './inspect'
 import { importLayout } from './profiles'
+import { clientInfo } from './client-info'
 import { clients, discoveryMode, type Client } from './clients'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
@@ -25,7 +24,7 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--list-clients] [--cherry-snapshot FILE | --deepchat-snapshot FILE | --chatwise-snapshot FILE | --client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--list-clients | --client-info ID] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
 const help = [
   usage,
   '',
@@ -34,11 +33,9 @@ const help = [
   'This includes local JSON files named by LLAMA_ARG_MCP_SERVERS_CONFIG and LLAMA_ARG_UI_CONFIG_FILE.',
   'Prepared exports in ~/.mcp-security-audit/clients/ or ./.mcp-security-audit/clients/ use ID.json.',
   '  --list-clients    Show client IDs and modes (auto, shared project file, export).',
+  '  --client-info ID  Show input instructions and limits for one profile without scanning.',
+  '                    Use alone. Try --client-info cherry-studio.',
   '  --client ID       Use the selected configuration layout for one --path file.',
-  '  --cherry-snapshot FILE  Inspect one detached Cherry Studio SQLite snapshot (VACUUM INTO).',
-  '  --deepchat-snapshot FILE  Inspect one detached DeepChat SQLite snapshot (VACUUM INTO).',
-  '  --chatwise-snapshot FILE  Inspect one detached ChatWise SQLite snapshot (VACUUM INTO).',
-  '                         Use alone or with reporting, --require-proxy or --supply-chain.',
   '  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.',
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
@@ -61,13 +58,18 @@ function usageError(json: boolean) {
   process.exitCode = 2
 }
 
-async function main(argv: string[]) {
+function main(argv: string[]) {
   if (argv.length === 1 && argv[0] === '--list-clients') {
     for (const c of clients) console.log([c.id, c.name, discoveryMode(c)].join('\t'))
     return
   }
+  if (argv.includes('--client-info')) {
+    const profile = argv[0] === '--client-info' && argv.length === 2 && clients.find(c => c.id === argv[1])
+    if (!profile) return usageError(argv.includes('--json'))
+    console.log(clientInfo(profile, process.platform))
+    return
+  }
   let client: Client | undefined
-  let snapshot: SnapshotClient | undefined
   const json = argv.includes('--json')
   const requireProxy = argv.includes('--require-proxy')
   const inventory = argv.includes('--inventory')
@@ -109,17 +111,6 @@ async function main(argv: string[]) {
       if (!client) return usageError(json)
       continue
     }
-    const snapshotId = snapshotClients.get(argv[i])
-    if (snapshotId && !snapshot && argv[i + 1] && !argv[i + 1].startsWith('--')) {
-      snapshot = snapshotId
-      const profile = clients.find(c => c.id === snapshotId)!
-      custom.push({
-        source: profile.name + ' snapshot', file: argv[++i],
-        origin: { client: profile.name, scope: 'unknown' },
-        layout: snapshotId === 'deepchat' ? 'deepchat-snapshot' : profile.layout,
-      })
-      continue
-    }
     if (argv[i] === '--path' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       custom.push(explicitInput('Custom #' + (custom.length + 1), argv[++i]))
       continue
@@ -131,8 +122,6 @@ async function main(argv: string[]) {
     return usageError(json)
   }
 
-  if (snapshot && (client || custom.length !== 1 || workspaces.length || root || emit || baseline || lockfile))
-    return usageError(json)
   if (client) {
     if (custom.length !== 1 || workspaces.length) return usageError(json)
     custom[0].origin.client = client.name
@@ -222,7 +211,7 @@ async function main(argv: string[]) {
     try {
       full = resolveLocalPath(file)
       if (seen.has(full)) continue
-      const doc = snapshot ? await readSnapshot(full, snapshot) : configuredJson ? readLocalJson(full) : readLocal(full, lines)
+      const doc = configuredJson ? readLocalJson(full) : readLocal(full, lines)
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
@@ -312,20 +301,11 @@ function isEntryPoint() {
   }
 }
 
-async function run() {
-  if (!isMainThread && workerData?.kind === snapshotWorker) {
-    try {
-      const { extractSnapshot } = await import('./sqlite')
-      parentPort!.postMessage({ doc: await extractSnapshot(workerData.fd, workerData.size, workerData.client) })
-    } catch (error) {
-      parentPort!.postMessage({ error: errorCode(error) })
-    }
-  } else if (isEntryPoint()) {
-    await main(process.argv.slice(2))
+if (isEntryPoint()) {
+  try {
+    main(process.argv.slice(2))
+  } catch {
+    console.error('Unable to inspect local configuration.')
+    process.exitCode = 2
   }
 }
-
-run().catch(() => {
-  console.error('Unable to inspect local configuration.')
-  process.exitCode = 2
-})

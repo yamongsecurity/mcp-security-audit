@@ -15,6 +15,7 @@ Choose a language for the first scan, interpreting a report and reviewing a rule
 | Question | Where to look |
 | --- | --- |
 | Which clients and configuration formats can I inspect? | [Client IDs, file paths and sources](clients.md) |
+| What does a client profile need? | Run `node scanner/check-mcp-posture.mjs --client-info ID` for its input type, discovery paths or file shape, example command and known limits. |
 | Which files did the scanner read? | [Client paths](scanning.md#auto-discovered-client-locations), [inventory fields](scanning.md#server-inventory) and [troubleshooting](scanning.md#troubleshooting) |
 | Did a server gain access? | [Save a baseline](policy.md#create-and-compare-a-baseline), [match changes](policy.md#how-changes-are-matched) and [review exceptions](policy.md#policy-format) |
 | Which packages and versions are covered? | [Advisory list](supply-chain.md#included-advisories), [npm lockfile evidence](supply-chain.md#two-sources-of-evidence) and [expiration](supply-chain.md#freshness-and-updates) |

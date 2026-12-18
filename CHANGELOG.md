@@ -2,16 +2,16 @@
 
 ## Unreleased
 
+- Retire `--cherry-snapshot`, `--deepchat-snapshot` and `--chatwise-snapshot` on `main`. These options were added after v1.0.0-rc.1 and will not be in the next release. The three client profiles continue to inspect selected MCP JSON. DeepChat JSON also checks `customHeaders`.
+- Add `--client-info ID` to print static input guidance for one profile without scanning. `--list-clients` keeps its existing three-column output and client counts.
+
 - Inspect [Flowise flow exports and Langflow JSON imports](docs/scanning.md#flowise-and-langflow). Flowise variable references no longer count as literal credentials. Langflow checks split `mcp-proxy` header arguments. Registered Flowise server IDs and masked Langflow values report incomplete coverage and exit 2.
 
 - Detect literal tokens and credentials referenced by headers in [RAGFlow JSON exports](docs/scanning.md#ragflow-and-weknora). The WeKnora profile also accepts a single remote `url` entry. Both profiles continue to use private JSON files.
 
-- Inspect [DeepChat and ChatWise snapshots](docs/scanning.md#sqlite-snapshots) with `--deepchat-snapshot FILE` or `--chatwise-snapshot FILE`. Automatic discovery stays unchanged. DeepChat JSON imports also check `customHeaders`.
-
 - Discover [editor-managed VS Code profiles, Insiders and Continue MCP directories](docs/scanning.md#vs-code-and-continue). `CONTINUE_GLOBAL_DIR` selects the user directory. Check the expanded workspace inventory before comparing with older baselines.
 - Check Continue YAML keys and request headers, Hugging Face Chat UI custom headers and Sim URL entries. Recognize [client-specific secret references](docs/rules.md#credentials) without resolving them.
 - Discover [llama.cpp deployment files](docs/scanning.md#llamacpp-deployments-and-web-ui) when their paths are set in the scanner’s environment. Inspect llama.cpp Web UI exports and [Browser Use WebUI saves](docs/scanning.md#browser-use-webui-and-mcpo) directly with `--client`. Repository SARIF points to the field containing embedded JSON.
-- Inspect a [detached Cherry Studio SQLite snapshot](docs/scanning.md#cherry-studio-snapshots) with `--cherry-snapshot FILE`. The bundled SQLite reader loads only on request. Discovery, JSON imports and the GitHub Action retain their existing input scope.
 
 - Expand to [111 client profiles](docs/clients.md). `--list-clients` distinguishes 90 profiles with product-specific paths (`auto`, including one conditional on the environment), 6 that use common project files (`shared`) and 15 that need a selected input (`export`). Use `--client ID --path FILE` or the GitHub Action's optional `client` input for one file. The inventory now attributes the Copilot CLI user file to GitHub Copilot CLI.
 - Scan custom servers from Chatbox Desktop settings and MCP driver files from QwenPaw’s default workspace. Both profiles still accept their previous JSON inputs. An existing copy and a native file count separately.

@@ -37,7 +37,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 [エクスポートした設定](../clients.md#prepared-exports)を `~/.mcp-security-audit/clients/<id>.json` に保存すると、次回から自動で検出されます。プロジェクト用の保存先は `./.mcp-security-audit/clients/` です。アプリの設定を変更したら、保存したファイルも更新してください。
 
-[SQLite スナップショット](../scanning.md#sqlite-snapshots)は Cherry Studio v2.2.8 なら `--cherry-snapshot FILE`、DeepChat v1.1.5 なら `--deepchat-snapshot FILE`、ChatWise 26.9.1 なら `--chatwise-snapshot FILE` で指定します。`--inventory` を付けると検査したサーバーの一覧を確認できます。`VACUUM INTO` で作成した独立したコピーだけを使用してください。会話や認証情報が含まれる場合があるため、非公開で保管してください。通常のスキャンではアプリのデータベースを開きません。
+`--client-info cherry-studio` のように単独で実行すると、入力形式、準備方法、実行例、既知の制限を英語で表示します。設定ファイルや環境変数の値は読み取りません。
+
+利用者が入力を選ぶ 15 件のうち、2 件は既存のクライアント設定ファイル、13 件は MCP 設定の JSON またはエクスポートを使います。Cherry Studio、DeepChat、ChatWise では選択した JSON に含まれる MCP 設定だけを検査します。アプリのデータベースやブラウザーの保存領域は検査対象外です。アカウント情報も要求しません。詳しくは[クライアント一覧](../clients.md#prepared-exports)を参照してください。
 
 `--list-clients` で ID と検出方法を確認できます。`--client opencode --path ./opencode.jsonc --inventory` のように、プロファイルを指定するときはファイルを 1 つだけ選びます。エクスポートに認証情報が含まれる場合があるため、公開しないでください。YAML は 512 KiB 以下の単一文書に限定し、アンカー、エイリアス、タグには対応していません。
 

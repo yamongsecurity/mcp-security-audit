@@ -10,7 +10,7 @@
 
 MCP Security Audit reads Model Context Protocol (MCP) settings before you start a server. Use it to find passwords in launch arguments, spot overly broad file access and review new permissions in a pull request.
 
-- **Offline and read-only.** The scanner never starts configured commands, contacts servers or modifies files.
+- **Offline and read-only.** The scanner never starts configured commands, contacts servers, discovers or queries application databases, or modifies files. Application databases are not supported scan inputs.
 - **Private by default.** Reports mask secret values and omit server aliases, configured URLs and private paths. You choose whether to include repository locations or upload a report.
 - **Explainable findings.** Each finding points to a setting and a [rule](docs/rules.md) with a suggested fix and a way to check it.
 
@@ -20,7 +20,7 @@ MCP Security Audit reads Model Context Protocol (MCP) settings before you start 
 
 ### Quickstart
 
-Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required.
+Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required. The scan reads local configuration files only.
 
 **[Try v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** on a test project. Download `check-mcp-posture.mjs` and `LICENSE`, [verify the download](docs/reporting.md#verify-a-github-release) and run `node check-mcp-posture.mjs --help`. This is a pre-release. The npm registry is not used.
 
@@ -54,6 +54,7 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 | Task | Arguments to add to `node scanner/check-mcp-posture.mjs` |
 | --- | --- |
 | [Find a client ID and discovery mode](docs/clients.md) | `--list-clients` |
+| [See how to check Cherry Studio without starting a scan](docs/scanning.md#client-input-details) | `--client-info cherry-studio` |
 | Inspect an OpenCode file with a custom name | `--client opencode --path settings.jsonc --inventory` |
 | [List servers](docs/scanning.md#server-inventory), including those without findings | `--path .mcp.json --inventory` |
 | [Search a project](docs/scanning.md#auto-discovered-client-locations) and export JSON | `--workspace . --json` |
@@ -65,13 +66,17 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 `--inventory` lists every inspected declaration, even if it has no findings. It shows the launch method, recognized packages, declared versions and explicit enablement when available. Disabled servers are still inspected. See [inventory fields](docs/scanning.md#server-inventory).
 
-### Auto-discovered client locations
+### Client discovery and selected inputs
 
-Run `--list-clients` to see [111 MCP configuration profiles](docs/clients.md). The scanner checks **89 profiles at known locations**, **6 through shared project files** and **one through [llama.cpp environment variables](docs/scanning.md#llamacpp-deployments-and-web-ui)** when set. Each shared file is inspected once. For the **15 other profiles**, select a file directly or save a [prepared export](docs/clients.md#prepared-exports) such as `~/.mcp-security-audit/clients/msty.json`. Refresh saved copies when settings change.
+The current source includes [111 MCP configuration profiles](docs/clients.md). The catalog and `--client-info` are available on `main` and were added after v1.0.0-rc.1. Run `--list-clients` to see their IDs and discovery modes.
+
+The scanner checks **89 profiles at known locations**, **6 through shared project files**, and one through [llama.cpp environment variables](docs/scanning.md#llamacpp-deployments-and-web-ui) when set. For the other **15 profiles**, two use an existing client file and 13 need a selected MCP configuration file.
+
+Run `--client-info ID` for the required input, an example command and known coverage limits. Save prepared JSON such as `~/.mcp-security-audit/clients/msty.json` to include it in later default scans. Refresh saved copies when settings change.
 
 The default scan includes [VS Code profiles and Continue blocks](docs/scanning.md#vs-code-and-continue). Use `--client ID --path FILE` for one-off reviews, including [Chat UI and Sim settings](docs/scanning.md#chat-ui-and-sim).
 
-JSON, JSONC, TOML and a restricted subset of YAML are supported. You can also select a [detached SQLite snapshot](docs/scanning.md#sqlite-snapshots) from Cherry Studio, DeepChat or ChatWise. The scanner never searches for app databases. Check the [paths and limits](docs/scanning.md) before scanning. These additions are newer than the v1.0.0-rc.1 download.
+JSON, JSONC, TOML and a restricted subset of YAML are supported. Cherry Studio, DeepChat and ChatWise use selected MCP JSON files. The scanner does not discover or query application databases, support them as scan inputs, read browser storage or request sign-in credentials. It reports recognized MCP fields from selected configuration files. See the [input details and limits](docs/clients.md#prepared-exports).
 
 ## Scanner rules
 
