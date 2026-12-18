@@ -91,8 +91,7 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
   if (!isMap(raw)) return () => server
   const locate = entryLocator(lines, raw, server, codex, layout)
   return (field, member) => {
-    if (field === '.oauth.client_secret') return lines.get(raw.oauth, 'client_secret') ?? server
-    if (field === '.oauth.clientSecret') return lines.get(raw.oauth, 'clientSecret') ?? server
+    if (field.startsWith('.oauth.')) return lines.get(raw.oauth, field.slice('.oauth.'.length)) ?? server
     if (field === '.apiKey.key') return lines.get(raw.apiKey, 'key') ?? server
     if (codex && field.startsWith('.tools[') && typeof member === 'string' && isMap(raw.tools))
       return lines.get(raw.tools[member], 'approval_mode') ?? server

@@ -7709,8 +7709,7 @@ function serverLocator(lines, list, key, raw, codex, layout) {
   if (!isMap2(raw)) return () => server;
   const locate = entryLocator(lines, raw, server, codex, layout);
   return (field, member) => {
-    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
-    if (field === ".oauth.clientSecret") return lines.get(raw.oauth, "clientSecret") ?? server;
+    if (field.startsWith(".oauth.")) return lines.get(raw.oauth, field.slice(".oauth.".length)) ?? server;
     if (field === ".apiKey.key") return lines.get(raw.apiKey, "key") ?? server;
     if (codex && field.startsWith(".tools[") && typeof member === "string" && isMap2(raw.tools))
       return lines.get(raw.tools[member], "approval_mode") ?? server;
@@ -9035,13 +9034,16 @@ function literalUserInfo(value) {
     return true;
   }
 }
-function inspectRemoteUrl(rawUrl, field, add) {
-  let parsed;
+function parseUrl(rawUrl) {
   try {
-    parsed = new URL(rawUrl);
+    return new URL(rawUrl);
   } catch {
-    return;
+    return void 0;
   }
+}
+function inspectRemoteUrl(rawUrl, field, add) {
+  const parsed = parseUrl(rawUrl);
+  if (!parsed) return;
   const proto = parsed.protocol.toLowerCase();
   if ((proto === "http:" || proto === "ws:") && !isLoopbackHost(parsed.hostname)) {
     add(
@@ -9116,6 +9118,17 @@ function checkEndpoints(server, options, add, auth) {
     if (typeof server[urlField] === "string" && server[urlField].trim()) {
       inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add);
     }
+  }
+  if (auth?.tokenEndpoint) {
+    const { key: key2, value } = auth.tokenEndpoint;
+    const token = parseUrl(value.trim());
+    if (token?.protocol === "http:" && !isLoopbackHost(token.hostname) && !reference.test(token.hostname))
+      add(
+        "HIGH",
+        "INSECURE_REMOTE_URL",
+        ".oauth." + key2,
+        "The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL."
+      );
   }
   const secret = auth?.clientSecret?.trim();
   if (secret && !reference.test(secret) && !(auth?.client === "LibreChat" && libreChatReference(secret))) {
@@ -10099,6 +10112,12 @@ function remoteAuth(raw, client2) {
     const secret = client2 === "Gemini CLI" ? raw.oauth.clientSecret : raw.oauth.client_secret;
     if (typeof secret === "string") auth.clientSecret = secret;
     else if (secret !== void 0) auth.invalid = true;
+    if (client2 !== "Codex") {
+      const key = client2 === "Gemini CLI" ? "tokenUrl" : "token_url";
+      const value = raw.oauth[key];
+      if (typeof value === "string") auth.tokenEndpoint = { key, value };
+      else if (value !== void 0) auth.invalid = true;
+    }
   } else if (raw.oauth !== void 0) auth.invalid = true;
   if (client2 !== "LibreChat") return auth;
   if (isMap2(raw.apiKey)) {

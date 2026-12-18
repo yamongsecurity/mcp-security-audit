@@ -42,7 +42,7 @@
 
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
-| `INSECURE_REMOTE_URL` | HIGH | 루프백 외부 주소에 `http://` 또는 `ws://`를 사용합니다. 인증서를 검증하는 HTTPS 또는 WSS 연결을 사용하세요. |
+| `INSECURE_REMOTE_URL` | HIGH | MCP 주소에 HTTP·WS를 사용하거나 [OAuth 토큰 주소](../scanning.md#oauth-token-endpoints)에 HTTP를 사용하면 경고합니다. 루프백 주소와 로그인 콜백은 제외합니다. Gemini CLI의 `oauth.tokenUrl`과 LibreChat의 `oauth.token_url`에는 HTTPS를, MCP 연결에는 HTTPS 또는 WSS를 사용하세요. 인증서 검증은 켜 두세요. |
 | `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0` 또는 `--insecure`처럼 인증서 검증을 끄는 설정입니다. 해당 옵션을 제거하고 신뢰할 인증서를 구성하세요. |
 | `PROXY_REVIEW` | WARN | `NO_PROXY=*`, 실행 도구의 프록시 적용 옵션 누락 등을 검토하세요. 서버가 실제로 상속하는 환경과 통신 경로는 별도 확인이 필요합니다. |
 | `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한 또는 민감한 호스트 경로를 요청합니다. 불필요한 권한을 제거하고 필요한 폴더만 읽기 전용으로 연결하세요. |

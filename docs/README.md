@@ -12,6 +12,8 @@ Choose a language for the first scan, interpreting a report and reviewing a rule
 
 ## Technical reference
 
+Detailed client profiles, scan behavior, reporting, baseline policies and supply-chain checks are documented in English. Each language guide above covers the main workflows and links to these references.
+
 | Question | Where to look |
 | --- | --- |
 | Which clients and configuration formats can I inspect? | [Client IDs, file paths and sources](clients.md) |

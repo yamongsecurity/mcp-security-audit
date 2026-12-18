@@ -43,7 +43,7 @@
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `UNPINNED` | WARN | 包版本或容器目标未固定。使用精确版本，优先核验镜像摘要。固定版本仍需定期更新。 |
-| `INSECURE_REMOTE_URL` | HIGH | 非回环远程地址使用 HTTP 或未加密 WebSocket。改用 HTTPS 或 WSS 并保留证书验证。 |
+| `INSECURE_REMOTE_URL` | HIGH | 非回环 MCP 地址使用 HTTP 或 WS，或非回环 [OAuth 令牌端点](../scanning.md#oauth-token-endpoints)使用 HTTP。请为 Gemini CLI 的 `oauth.tokenUrl` 和 LibreChat 的 `oauth.token_url` 使用 HTTPS，为 MCP 连接使用 HTTPS 或 WSS，并保留证书验证。令牌端点检查不包括登录回调地址。 |
 | `TLS_DISABLED` | HIGH | 环境变量或参数关闭 TLS 验证。移除该设置并配置可信证书。 |
 | `PROXY_REVIEW` | WARN | 代理设置或启动器支持需要复核。检查服务器进程实际继承的环境。配置变量本身不能证明通信经过代理。 |
 

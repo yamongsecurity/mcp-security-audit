@@ -128,6 +128,17 @@ In ordinary LibreChat headers, `X-Auth-Token: '{{NAME}}'` and `Authorization: 'B
 
 These fields follow the [Gemini CLI MCP configuration](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md) and [LibreChat MCP server configuration](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx).
 
+### OAuth token endpoints
+
+A remote server can use HTTPS for MCP and still declare HTTP for OAuth token exchange. The scanner checks Gemini CLI `oauth.tokenUrl` and LibreChat `oauth.token_url` separately from the server URL. A non-loopback HTTP token URL triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers) and exit code 1 on a complete scan. Use the provider's HTTPS token endpoint. [OAuth 2.0 requires TLS for token requests](https://www.rfc-editor.org/rfc/rfc6749#section-3.2).
+
+The scanner checks the declaration even if automatic authentication is disabled. It skips loopback hosts and browser callbacks such as `redirect_uri: http://localhost:3080/callback`. It does not follow redirects, discover endpoints or resolve environment variables. It cannot confirm whether the client accepts the configuration or sends a token.
+
+An unparseable URL or a variable standing in for the entire URL or host, such as `${TOKEN_URL}` or `http://${HOST}/token`, yields no transport finding. A non-string token URL produces `INVALID_ENTRY` and exit code 2. Findings from readable fields remain visible.
+
+- Gemini CLI [checks the configured token URL](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-provider.ts#L466-L511) and [rejects non-loopback HTTP](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-utils.ts#L187-L217) during authentication.
+- LibreChat [resolves YAML environment references before checking the URL](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/data-provider/src/mcp.ts#L41-L53). Its [OAuth address checks](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/api/src/mcp/oauth/handler.ts#L1601-L1630) can also reject blocked destinations.
+
 ### VS Code and Continue
 
 **VS Code.** The scanner checks `User/mcp.json` and `User/profiles/<id>/mcp.json` under both `Code` and `Code - Insiders` in the [platform application directory](clients.md#automatic-discovery). It recognizes [generated profile IDs](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L365-L404) with up to eight lowercase hexadecimal digits and an optional minus sign. Reports use ordinals. A [profile sharing the default file](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L196-L204) needs no second copy.

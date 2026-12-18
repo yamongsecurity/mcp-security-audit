@@ -112,13 +112,17 @@ function literalUserInfo(value: string) {
   }
 }
 
-function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
-  let parsed
+function parseUrl(rawUrl: string) {
   try {
-    parsed = new URL(rawUrl)
+    return new URL(rawUrl)
   } catch {
-    return
+    return undefined
   }
+}
+
+function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
+  const parsed = parseUrl(rawUrl)
+  if (!parsed) return
   const proto = parsed.protocol.toLowerCase()
   if ((proto === 'http:' || proto === 'ws:') && !isLoopbackHost(parsed.hostname)) {
     add(
@@ -179,6 +183,16 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
     if (typeof server[urlField] === 'string' && server[urlField].trim()) {
       inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), '.' + urlField, add)
     }
+  }
+
+  // A configured token endpoint is independent of the MCP transport and
+  // the browser callback. Clients may reject the URL before authentication.
+  if (auth?.tokenEndpoint) {
+    const { key, value } = auth.tokenEndpoint
+    const token = parseUrl(value.trim())
+    if (token?.protocol === 'http:' && !isLoopbackHost(token.hostname) && !reference.test(token.hostname))
+      add('HIGH', 'INSECURE_REMOTE_URL', '.oauth.' + key,
+        'The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL.')
   }
 
   const secret = auth?.clientSecret?.trim()
