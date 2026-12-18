@@ -89,6 +89,16 @@ export function indexJson(text: string, doc: unknown, mark: Mark) {
 export function serverLocator(lines: SourceLines, list: object, key: string, raw: unknown, codex: boolean, layout?: Layout): Locate {
   const server = lines.get(list, key)
   if (!isMap(raw)) return () => server
+  const locate = entryLocator(lines, raw, server, codex, layout)
+  return (field, member) => {
+    if (field === '.oauth.client_secret') return lines.get(raw.oauth, 'client_secret') ?? server
+    if (field === '.oauth.clientSecret') return lines.get(raw.oauth, 'clientSecret') ?? server
+    if (field === '.apiKey.key') return lines.get(raw.apiKey, 'key') ?? server
+    return locate(field, member)
+  }
+}
+
+function entryLocator(lines: SourceLines, raw: Record<string, unknown>, server: Point | undefined, codex: boolean, layout?: Layout): Locate {
   if (layout) {
     const fields = profileFields(raw, layout)
     if (!fields) return () => server
@@ -125,7 +135,6 @@ export function serverLocator(lines: SourceLines, list: object, key: string, raw
   const zed = !codex && isMap(raw.command) && typeof raw.command.path === 'string' ? raw.command : undefined
   const transport = !codex && !zed && isMap(raw.transport) ? raw.transport : undefined
   return (field, member) => {
-    if (field === '.oauth.client_secret') return lines.get(raw.oauth, 'client_secret') ?? server
     const arg = /^\.args\[(\d+)\]$/.exec(field)
     const name = arg ? 'args' : field.slice(1)
     const nested = zed && ['command', 'args', 'env'].includes(name) ? zed :

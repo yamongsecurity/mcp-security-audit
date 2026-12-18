@@ -8,7 +8,7 @@ export const isMap = (value: unknown): value is Record<string, unknown> =>
 
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
-export type Origin = { client: string | null, scope: Scope }
+export type Origin = { client: string | null, scope: Scope, clientHint?: 'Gemini CLI' | 'LibreChat' }
 export interface Options {
   requireProxy?: boolean
   inventory?: boolean
@@ -19,6 +19,15 @@ export interface Options {
   observe?: Observer
 }
 
+export interface RemoteAuth {
+  client: 'Gemini CLI' | 'LibreChat' | 'Codex'
+  invalid?: boolean
+  clientSecret?: string
+  adminKey?: string
+  oauthHeaders?: Record<string, string>
+  customUserVars?: unknown
+}
+
 export interface Server {
   command?: string
   args?: string[]
@@ -26,7 +35,6 @@ export interface Server {
   headers?: Record<string, string>
   ragflowVariables?: Readonly<Record<string, unknown>>
   apiKey?: string
-  oauthClientSecret?: unknown
   url?: string
   serverUrl?: string
   httpUrl?: string

@@ -26,7 +26,7 @@
 |---|---|---|
 | `DB_PASSWORD` | HIGH | 引数中の PostgreSQL などの接続 URI にパスワードが含まれています。引数から除き、利用可能なら認証情報プロバイダーを使用します。 |
 | `ARG_SECRET` | HIGH | `--token` や [Langflow の `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) に渡す秘密値はプロセス一覧に表示される恐れがあります。プロセス一覧に露出しない認証方法を使用します。秘密フラグに環境変数参照を渡す場合も展開後の引数に残る可能性があります。 |
-| `REMOTE_SECRET` | HIGH | URL の資格情報、認証クエリ、リテラルの認証ヘッダー、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダーが参照する変数](../scanning.md#ragflow-and-weknora)、Codex OAuth クライアントシークレットなどを検出します。実値を削除し、[Flowise の `{{$vars.token}}`](../scanning.md#flowise-and-langflow) など、対応する変数参照を使います。 |
+| `REMOTE_SECRET` | HIGH | URL やヘッダーの資格情報、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダー参照変数](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、LibreChat の `oauth.client_secret`・`oauth_headers`・管理者指定 `apiKey.key` の平文を検出します。実値を削除してください。LibreChat で宣言した `customUserVars` は通常のヘッダー内の `{{TOKEN}}` などの参照として認識します。不明な参照を安全とはみなしません。値の解決は行いません。 |
 | `ENV_CREDENTIALS` | INFO | `API_KEY=demo` など、認証情報らしい環境変数名と値を検出します。値は評価しません。クライアントが対応する秘密参照を使い、レポートに残るキー名を確認します。 |
 
 ## アクセス範囲と承認

@@ -113,6 +113,21 @@ The [Copilot CLI project formats](https://github.com/github/docs/blob/509d1d74e9
 
 Default discovery checks the current project directory. Use `--workspace .` at the repository root to include nested projects. The scanner checks each file once and keeps the shared label for `.mcp.json`. It does not walk up to parent directories, evaluate Copilot's folder trust or decide which definition takes precedence.
 
+### Gemini CLI and LibreChat credentials
+
+Default discovery checks Gemini CLI's `~/.gemini/settings.json` and `./.gemini/settings.json`, and a project `./librechat.yaml`. Use `--workspace .` to include supported nested project settings. Passing these conventional paths with `--path` also applies the credential checks to remote entries under `mcpServers`. The inventory client label stays `null` unless you select a profile. For a renamed or copied file, specify the profile explicitly.
+
+```sh
+node scanner/check-mcp-posture.mjs --client gemini-cli --path ./settings.json --inventory
+node scanner/check-mcp-posture.mjs --client librechat --path ./librechat.yaml --inventory
+```
+
+The scanner reports literal Gemini CLI `oauth.clientSecret` values and LibreChat `oauth.client_secret`, credential-bearing `oauth_headers` and `apiKey.key` when `apiKey.source` is `admin`. A malformed credential field produces `INVALID_ENTRY` and exit code 2. The report keeps findings from readable fields.
+
+In ordinary LibreChat headers, `X-Auth-Token: '{{NAME}}'` and `Authorization: 'Bearer {{NAME}}'` count as references when the same server declares `NAME` in `customUserVars` with a title and description. An undeclared name or extra literal text still triggers the warning. OAuth fields accept documented `{{LIBRECHAT_USER_*}}` placeholders. The scanner never looks up credential values, accesses an account or contacts a server.
+
+These fields follow the [Gemini CLI MCP configuration](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md) and [LibreChat MCP server configuration](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx).
+
 ### VS Code and Continue
 
 **VS Code.** The scanner checks `User/mcp.json` and `User/profiles/<id>/mcp.json` under both `Code` and `Code - Insiders` in the [platform application directory](clients.md#automatic-discovery). It recognizes [generated profile IDs](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L365-L404) with up to eight lowercase hexadecimal digits and an optional minus sign. Reports use ordinals. A [profile sharing the default file](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L196-L204) needs no second copy.
