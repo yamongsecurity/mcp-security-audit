@@ -7712,6 +7712,8 @@ function serverLocator(lines, list, key, raw, codex, layout) {
     if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
     if (field === ".oauth.clientSecret") return lines.get(raw.oauth, "clientSecret") ?? server;
     if (field === ".apiKey.key") return lines.get(raw.apiKey, "key") ?? server;
+    if (codex && field.startsWith(".tools[") && typeof member === "string" && isMap2(raw.tools))
+      return lines.get(raw.tools[member], "approval_mode") ?? server;
     return locate(field, member);
   };
 }
@@ -8842,6 +8844,108 @@ function inventoryEntry(server, launch2, location, origin, findingCount) {
 // scanner/src/rules.ts
 import path4 from "node:path";
 
+// scanner/src/approvals.ts
+var modes = /* @__PURE__ */ new Set(["approve", "prompt", "auto", "writes"]);
+var invalidMode = (value) => value !== void 0 && (typeof value !== "string" || !modes.has(value));
+function toolPolicy(raw, client2) {
+  if (!isMap2(raw)) return;
+  const gemini = client2 === "Gemini CLI" && raw.trust === true;
+  if (!gemini && client2 !== "Codex") return;
+  const policy = { invalid: false, approved: /* @__PURE__ */ new Map() };
+  function names2(values, signatures = false) {
+    const result = /* @__PURE__ */ new Map();
+    if (!Array.isArray(values)) {
+      if (values !== void 0) policy.invalid = true;
+      return result;
+    }
+    values.forEach((value, index) => {
+      if (typeof value !== "string" || !value.trim()) {
+        policy.invalid = true;
+        return;
+      }
+      const name = signatures ? value.split("(", 1)[0] : value;
+      if (!result.has(name)) result.set(name, index);
+    });
+    return result;
+  }
+  const enabled = gemini ? raw.includeTools : raw.enabled_tools;
+  const denied = names2(gemini ? raw.excludeTools : raw.disabled_tools);
+  const allowed = enabled === void 0 ? void 0 : names2(enabled, gemini);
+  if (allowed) for (const name of denied.keys()) allowed.delete(name);
+  const field = gemini ? ".trust" : ".default_tools_approval_mode";
+  const defaultApprove = gemini || raw.default_tools_approval_mode === "approve";
+  if (!gemini) {
+    policy.codex = { restricted: allowed !== void 0, names: allowed ?? denied };
+    if (invalidMode(raw.default_tools_approval_mode)) policy.invalid = true;
+  }
+  if (defaultApprove) {
+    if (allowed) {
+      for (const name of allowed.keys()) policy.approved.set(name, { field });
+    } else {
+      policy.broad = { field, except: new Set(denied.keys()) };
+    }
+  }
+  if (gemini || raw.tools === void 0) return policy;
+  if (!isMap2(raw.tools)) return { ...policy, invalid: true };
+  let ordinal = 0;
+  for (const [name, spec] of Object.entries(raw.tools)) {
+    ordinal++;
+    if (!name.trim() || !isMap2(spec) || invalidMode(spec.approval_mode)) {
+      policy.invalid = true;
+      continue;
+    }
+    if (spec.approval_mode === void 0 || denied.has(name) || allowed && !allowed.has(name)) continue;
+    if (spec.approval_mode !== "approve") {
+      policy.broad?.except.add(name);
+      policy.approved.delete(name);
+    } else if (!policy.broad) {
+      policy.approved.set(name, { field: ".tools[" + ordinal + "].approval_mode", member: name });
+    }
+  }
+  return policy;
+}
+var destructiveToolName = /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i;
+function risky(name) {
+  const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  return words === "*" || destructiveToolName.test(words);
+}
+function checkApprovals(server, policy, add) {
+  if (policy?.broad) {
+    const { field } = policy.broad;
+    add("HIGH", "AUTO_APPROVE", field, field === ".trust" ? "Gemini CLI can skip confirmation for this server in a trusted folder. Remove trust or set it to false." : "Codex can skip confirmation by default for this server. Set the default approval mode to prompt.");
+    return;
+  }
+  if (policy?.approved.size) {
+    const entries = [...policy.approved];
+    const dangerous = entries.find(([name]) => risky(name));
+    const [, source] = dangerous ?? entries[0];
+    add(
+      dangerous ? "HIGH" : "WARN",
+      "AUTO_APPROVE",
+      source.field,
+      source.field === ".trust" ? "Gemini CLI can skip confirmation for selected tools in a trusted folder. Set trust to false." : "Codex can skip confirmation for selected tools. Set their approval mode to prompt.",
+      void 0,
+      source.member
+    );
+    return;
+  }
+  for (const field of ["autoApprove", "alwaysAllow"]) {
+    const list = server[field];
+    if (!Array.isArray(list)) continue;
+    const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
+    if (!names2.length) continue;
+    const dangerous = names2.find(risky);
+    add(
+      dangerous ? "HIGH" : "WARN",
+      "AUTO_APPROVE",
+      "." + field,
+      dangerous ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.",
+      void 0,
+      list.indexOf(dangerous ?? names2[0])
+    );
+  }
+}
+
 // scanner/src/credentials.ts
 var MASK = "<redacted>";
 var sensitive = /token$|password$|passwd$|secret$|auth(?:orization|_header)?$|credentials?$|private[_-]?key$|api[_-]?key$|access[_-]?key$|(^|_)key$|^DATABASE_URL$|_DSN$|^COOKIE$|^(?:TOKEN|SECRET|PASSWORD|API_KEY)_/i;
@@ -9171,7 +9275,6 @@ function splitScopePaths(value) {
   paths.push(value.slice(start).trim());
   return paths.filter(Boolean);
 }
-var destructiveToolName = /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i;
 function containerAccess(key, value) {
   if (key === "--privileged" && /^(?:true|1|t)?$/i.test(value)) return "privileged";
   if (key === "--pid" && value.toLowerCase() === "host") return "host-pid";
@@ -9278,7 +9381,7 @@ function mountSource(key, spec) {
   const separator = spec.indexOf(":", prefix.length);
   return separator < 0 ? "" : spec.slice(0, separator);
 }
-function checkServer(server, location, inherited, home, findings, options, locate, auth) {
+function checkServer(server, location, inherited, home, findings, options, { auth, policy }, locate) {
   const configured = server.env || {};
   const args = server.args || [];
   const command2 = server.command || "";
@@ -9405,24 +9508,7 @@ function checkServer(server, location, inherited, home, findings, options, locat
       unrestricted !== -1 ? "Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access." : "Broad network or write capability. Restrict access to the required destinations or directories."
     );
   }
-  for (const field of ["autoApprove", "alwaysAllow"]) {
-    const list = server[field];
-    if (!Array.isArray(list)) continue;
-    const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
-    if (!names2.length) continue;
-    const risky = names2.find((name2) => {
-      const words = name2.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
-      return words === "*" || destructiveToolName.test(words);
-    });
-    add(
-      risky ? "HIGH" : "WARN",
-      "AUTO_APPROVE",
-      "." + field,
-      risky ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.",
-      void 0,
-      list.indexOf(risky ?? names2[0])
-    );
-  }
+  checkApprovals(server, policy, add);
   const proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
   const proxy = proxyKeys.find((k) => (env[k] ?? host[k])?.trim());
   const wildcardNoProxy = ["NO_PROXY", "no_proxy"].find((k) => (env[k] ?? host[k])?.trim() === "*");
@@ -9470,6 +9556,7 @@ function checkServer(server, location, inherited, home, findings, options, locat
 // scanner/src/baseline.ts
 var maxServers = 1e4;
 var maxGrants = 3e4;
+var allExcept = { allExcept: true };
 var sorted = (items) => [...new Set(items)].sort();
 var digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 var isDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -9584,12 +9671,28 @@ var Capture = class {
     const endpointField = server.command ? ".command" : server.url ? ".url" : server.httpUrl ? ".httpUrl" : ".serverUrl";
     mark("server", locate?.(endpointField));
     mark("ENABLEMENT", locate?.(server.disabled === void 0 ? ".enabled" : ".disabled"));
-    const approvals = ["autoApprove", "alwaysAllow"].flatMap((field) => names(server[field]).map((name, i) => grant("AUTO_APPROVE", name, locate?.("." + field, i))));
+    const { policy } = entry;
+    const approvals = [];
+    const toolName = (name) => name === "*" ? [name] : name;
+    if (policy?.broad) {
+      const { field, except } = policy.broad;
+      const point = locate?.(field);
+      approvals.push(grant("AUTO_APPROVE", except.size ? allExcept : "*", point));
+      for (const name of except) approvals.push(grant("AUTO_APPROVE", toolName(name), point));
+    } else if (policy?.approved.size) {
+      for (const [name, source] of policy.approved)
+        approvals.push(grant("AUTO_APPROVE", toolName(name), locate?.(source.field, source.member)));
+    } else {
+      for (const field of ["autoApprove", "alwaysAllow"])
+        names(server[field]).forEach((name, i) => approvals.push(grant("AUTO_APPROVE", name, locate?.("." + field, i))));
+    }
     const codex = origin.client === "Codex";
-    const restricted = codex && raw.enabled_tools !== void 0;
-    const tools = (field) => names(raw[field]).map((v, i) => grant("CODEX_TOOLS", v, locate?.("." + field, i)));
-    const denied = new Set(codex ? tools("disabled_tools") : []);
-    const allowed = restricted ? tools("enabled_tools").filter((id) => !denied.has(id)) : [];
+    const restricted = policy?.codex?.restricted ?? false;
+    const tools = [];
+    if (policy?.codex) {
+      const field = restricted ? ".enabled_tools" : ".disabled_tools";
+      for (const [name, i] of policy.codex.names) tools.push(grant("CODEX_TOOLS", name, locate?.(field, i)));
+    }
     mark("CODEX_TOOLS", locate?.(".disabled_tools"));
     const forwarded = [];
     if (codex && Array.isArray(raw.env_vars)) {
@@ -9650,7 +9753,7 @@ var Capture = class {
       enabled: enabled !== false,
       approvals: sorted(approvals),
       restricted,
-      tools: restricted ? sorted(allowed) : sorted([...denied]),
+      tools: sorted(tools),
       forwarded: sorted(forwarded),
       roots: sorted(roots),
       capabilities: sorted(capabilities)
@@ -9696,6 +9799,15 @@ function incomplete() {
     exceptions: []
   };
 }
+function wider(before, openBefore, after, openAfter, fallback) {
+  if (openAfter) {
+    if (!openBefore) return fallback;
+    const excluded = new Set(after);
+    return before.some((k) => !excluded.has(k)) ? fallback : void 0;
+  }
+  const old = new Set(before);
+  return after.find((k) => openBefore ? old.has(k) : !old.has(k));
+}
 function expansions(previous, { state, ancestors }, salt) {
   const changes = /* @__PURE__ */ new Map();
   if (!previous.enabled && state.enabled) changes.set("ENABLEMENT", "ENABLEMENT");
@@ -9704,21 +9816,24 @@ function expansions(previous, { state, ancestors }, salt) {
     const item = after.find((k) => !old.has(k) && !ancestors.get(k)?.some((p) => old.has(p)));
     if (item) changes.set(kind, item);
   }
-  if (!previous.approvals.includes(digest(salt, "AUTO_APPROVE", "*")))
-    added("AUTO_APPROVE", previous.approvals, state.approvals);
+  const wildcard = digest(salt, "AUTO_APPROVE", "*");
+  const except = digest(salt, "AUTO_APPROVE", allExcept);
+  if (!previous.approvals.includes(wildcard)) {
+    const scope = (values) => values.filter((v) => v !== except);
+    const approval = state.approvals.includes(wildcard) ? wildcard : wider(
+      scope(previous.approvals),
+      previous.approvals.includes(except),
+      scope(state.approvals),
+      state.approvals.includes(except),
+      except
+    );
+    if (approval) changes.set("AUTO_APPROVE", approval);
+  }
   added("FORWARDED_ENV", previous.forwarded, state.forwarded);
   added("DIRECTORY", previous.roots, state.roots);
   added("CAPABILITY", previous.capabilities, state.capabilities);
-  if (previous.restricted && state.restricted) added("CODEX_TOOLS", previous.tools, state.tools);
-  else if (previous.restricted) changes.set("CODEX_TOOLS", "CODEX_TOOLS");
-  else if (!state.restricted) {
-    const denied = new Set(state.tools);
-    if (previous.tools.some((k) => !denied.has(k))) changes.set("CODEX_TOOLS", "CODEX_TOOLS");
-  } else {
-    const denied = new Set(previous.tools);
-    const allowed = state.tools.find((k) => denied.has(k));
-    if (allowed) changes.set("CODEX_TOOLS", allowed);
-  }
+  const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, "CODEX_TOOLS");
+  if (tool) changes.set("CODEX_TOOLS", tool);
   return changes;
 }
 function compare(scan, baseline, current, policy) {
@@ -10042,23 +10157,27 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         invalid2++;
         return;
       }
-      const auth = codex || prefix === "mcpServers" ? remoteAuth(entry, client2 ?? origin.clientHint) : void 0;
+      const profile = codex || prefix === "mcpServers" ? client2 ?? origin.clientHint : void 0;
+      const auth = remoteAuth(entry, profile);
       if (auth?.invalid) {
         invalid2++;
         if (codex) return;
       }
+      const policy = toolPolicy(entry, profile);
+      if (policy?.invalid) invalid2++;
       const location = source + " " + prefix + "[" + (index + 1) + "]";
       if (hasMaskedCredentials(server, layout)) incomplete2 = "REDACTED_VALUE";
       servers++;
       const before = findings.length;
       const lines = options.lines;
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
-      const evidence = checkServer(server, location, host, home, findings, checks, locate, auth);
+      const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate);
       const { launch: launch2 } = evidence;
       if (options.observe && isMap2(entry)) {
         options.observe({
           server,
           ...evidence,
+          policy,
           raw: entry,
           location,
           locate,

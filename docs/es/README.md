@@ -40,7 +40,9 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-El código actual ofrece [111 perfiles de cliente](../clients.md). El modo `auto` cubre 89 perfiles con rutas conocidas y uno que usa las [variables de entorno de llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui). Otros 6 usan archivos de proyecto compartidos (`shared`) que se examinan una sola vez. En los 15 restantes, el usuario elige el archivo (`export`). También se pueden analizar los ajustes exportados de la interfaz web de llama.cpp y los archivos guardados por [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo). Esta función se añadió después de v1.0.0-rc.1.
+El código actual ofrece [111 perfiles de cliente](../clients.md#what-to-prepare). El análisis predeterminado cubre 95 sin preparación adicional si existen los archivos esperados. De ellos, 89 usan rutas conocidas y 6 comparten archivos de proyecto. Cada archivo compartido se lee una sola vez. Su presencia no identifica qué aplicación lo usa.
+
+Los 90 perfiles de `auto` incluyen [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui). El escáner detecta la ruta si recibe `LLAMA_ARG_MCP_SERVERS_CONFIG` o `LLAMA_ARG_UI_CONFIG_FILE` en su entorno. Si hace falta, seleccione el archivo con `--client llama-cpp --path FILE`. El catálogo se añadió después de v1.0.0-rc.1.
 
 El análisis predeterminado busca [archivos `mcp.json` de los perfiles de VS Code e Insiders y configuraciones de Continue](../scanning.md#vs-code-and-continue). Continue usa `CONTINUE_GLOBAL_DIR` o `~/.continue` para los ajustes del usuario. Con `--workspace` también se revisa `.continue/mcpServers/` en el proyecto. Para [Chat UI y Sim](../scanning.md#chat-ui-and-sim), seleccione un archivo JSON con la configuración de MCP.
 
@@ -48,7 +50,7 @@ Guarde la [configuración exportada](../clients.md#prepared-exports) en `~/.mcp-
 
 Ejecute `--client-info cherry-studio` sin otras opciones para ver en inglés el formato de entrada, la preparación, un ejemplo y los límites del análisis. El comando no lee archivos de configuración ni valores de variables de entorno.
 
-De los 15 perfiles que requieren elegir una entrada, dos usan archivos existentes del cliente y 13 requieren una configuración MCP en JSON o una exportación. Para Cherry Studio, DeepChat y ChatWise solo se examinan los ajustes de MCP del JSON seleccionado. Las bases de datos de aplicaciones y el almacenamiento del navegador quedan fuera del análisis. El escáner no solicita credenciales de cuenta. Consulte el [catálogo de clientes](../clients.md#prepared-exports).
+Entre los 15 perfiles de `export`, mcpo y [Browser Use WebUI](../scanning.md#browser-use-webui-and-mcpo) usan archivos existentes. Para los otros 13, seleccione o prepare una configuración MCP en JSON o una exportación. Para Cherry Studio, DeepChat y ChatWise solo se examinan los ajustes de MCP del JSON seleccionado. Las bases de datos de aplicaciones y el almacenamiento del navegador quedan fuera del análisis. El escáner no solicita credenciales de cuenta. Consulte el [catálogo de clientes](../clients.md#prepared-exports).
 
 Consulte los identificadores con `--list-clients`. Para seleccionar un perfil, indique un solo archivo, por ejemplo `--client opencode --path ./opencode.jsonc --inventory`. Los archivos exportados pueden incluir credenciales. Manténgalos en privado. Se admite un solo documento YAML de hasta 512 KiB sin anclas, alias ni etiquetas.
 

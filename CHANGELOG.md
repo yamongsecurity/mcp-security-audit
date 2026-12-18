@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check [Gemini CLI trust and Codex tool approvals](docs/scanning.md#tool-approval-settings) in scans and v1 baseline comparisons. Existing baselines can surface previously unrecorded approvals on the first comparison.
+- Explain [which client settings need preparation](docs/clients.md#what-to-prepare) and how to scan a deployment file or private export.
+
 - Recognize GitHub Copilot CLI bare project maps as well as `mcpServers` in project `.mcp.json` and `.github/mcp.json` files, selected client files and prepared inputs. Keep the existing `mcpServers` form for the user configuration.
 - Document how to select one MCP tool's JSON settings from Msty Studio 3.x, including HTTP settings that need manual preparation.
 

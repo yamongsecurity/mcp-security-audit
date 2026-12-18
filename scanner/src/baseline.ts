@@ -6,9 +6,11 @@ import type { Context, Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import { containerAccess, mountSource, normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
+import type { ToolPolicy } from './approvals'
 
 interface Observation {
   server: Server
+  policy?: ToolPolicy
   raw: Record<string, unknown>
   launch: Launch
   context: Context
@@ -50,6 +52,9 @@ export interface Current {
 
 const maxServers = 10_000
 const maxGrants = 30_000
+// Existing v1 approval names are strings. A structured marker unambiguously
+// identifies a list of exclusions, even if a tool shares the marker's name.
+export const allExcept = { allExcept: true } as const
 const sorted = (items: string[]) => [...new Set(items)].sort()
 export const digest = (...parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 export const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
@@ -172,13 +177,30 @@ export class Capture {
     mark('server', locate?.(endpointField))
     mark('ENABLEMENT', locate?.(server.disabled === undefined ? '.enabled' : '.disabled'))
 
-    const approvals = (['autoApprove', 'alwaysAllow'] as const).flatMap(field =>
-      names(server[field]).map((name, i) => grant('AUTO_APPROVE', name, locate?.('.' + field, i))))
+    const { policy } = entry
+    const approvals: string[] = []
+    // Keep the original '*' digest for unrestricted approval. In a client
+    // tool map a literal '*' key still denotes a single exact name.
+    const toolName = (name: string) => name === '*' ? [name] : name
+    if (policy?.broad) {
+      const { field, except } = policy.broad
+      const point = locate?.(field)
+      approvals.push(grant('AUTO_APPROVE', except.size ? allExcept : '*', point))
+      for (const name of except) approvals.push(grant('AUTO_APPROVE', toolName(name), point))
+    } else if (policy?.approved.size) {
+      for (const [name, source] of policy.approved)
+        approvals.push(grant('AUTO_APPROVE', toolName(name), locate?.(source.field, source.member)))
+    } else {
+      for (const field of ['autoApprove', 'alwaysAllow'] as const)
+        names(server[field]).forEach((name, i) => approvals.push(grant('AUTO_APPROVE', name, locate?.('.' + field, i))))
+    }
     const codex = origin.client === 'Codex'
-    const restricted = codex && raw.enabled_tools !== undefined
-    const tools = (field: string) => names(raw[field]).map((v, i) => grant('CODEX_TOOLS', v, locate?.('.' + field, i)))
-    const denied = new Set(codex ? tools('disabled_tools') : [])
-    const allowed = restricted ? tools('enabled_tools').filter(id => !denied.has(id)) : []
+    const restricted = policy?.codex?.restricted ?? false
+    const tools: string[] = []
+    if (policy?.codex) {
+      const field = restricted ? '.enabled_tools' : '.disabled_tools'
+      for (const [name, i] of policy.codex.names) tools.push(grant('CODEX_TOOLS', name, locate?.(field, i)))
+    }
     mark('CODEX_TOOLS', locate?.('.disabled_tools'))
     const forwarded: string[] = []
     if (codex && Array.isArray(raw.env_vars)) {
@@ -242,7 +264,7 @@ export class Capture {
     const state: State = {
       target: target && digest(salt, 'target', relative, origin.client, origin.scope, entry.container, entry.project, target),
       enabled: enabled !== false, approvals: sorted(approvals), restricted,
-      tools: restricted ? sorted(allowed) : sorted([...denied]), forwarded: sorted(forwarded),
+      tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
     this.current.push({ state, location, ancestors, points })

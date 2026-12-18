@@ -93,7 +93,7 @@ export function explicitInput(source: string, file: string): Input {
   const name = path.basename(normalized)
   const parent = path.basename(path.dirname(normalized))
   const project = name === '.mcp.json' || (name === 'mcp.json' && parent === '.github')
-  // Apply credential syntax at conventional paths without changing the
+  // Apply client rules at conventional paths without changing the
   // inventory label or the identity used by existing file baselines.
   const clientHint = name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
     name === 'librechat.yaml' ? 'LibreChat' : undefined

@@ -229,6 +229,23 @@ Keep saved settings private. A malformed embedded value reports `INVALID_ENTRY` 
 
 The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if that directory might be empty. This tells you where discovery stopped. The scanner cannot tell whether the skipped directory contains MCP settings.
 
+## Tool approval settings
+
+The [`AUTO_APPROVE` rule](rules.md#access-and-approvals) checks declarations even on disabled servers. A tool allowlist alone never triggers it. A default that covers an open set of tools is HIGH. For a finite set the scanner reports HIGH for names such as `writeFile` or `executeSQL` and WARN for ordinary names such as `readFile`. One finding summarizes the client setting for each server, prioritizing a risky tool. Tool names stay out of the report.
+
+**Gemini CLI** checks apply to `mcpServers` in `.gemini/settings.json` and files selected with `--client gemini-cli`. Boolean [`trust: true`](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md#L175-L184) can skip confirmation for local or remote servers in a [trusted folder](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/tools/mcp-tool.ts#L346-L355). The scanner applies [`includeTools` and `excludeTools`](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/tools/mcp-client.ts#L2815-L2840) with exclusions taking precedence. A quoted `"true"` is not a boolean. Remove `trust` or set it to `false` to restore the normal confirmation policy.
+
+**Codex** can [skip confirmation](https://github.com/openai/codex/blob/d9658ce5b515569638b8188af654f99de1939d6a/codex-rs/codex-mcp/src/mcp/mod.rs#L98-L116) when `default_tools_approval_mode` or `tools.<name>.approval_mode` is `"approve"`. An explicit [tool mode overrides the server default](https://github.com/openai/codex/blob/d9658ce5b515569638b8188af654f99de1939d6a/codex-rs/codex-mcp/src/server.rs#L592-L618). The scanner considers only tools in `enabled_tools` when present, then removes `disabled_tools`. It does not count `auto`, `writes` or `prompt` as explicit automatic approval.
+
+```toml
+[mcp_servers.example]
+url = "https://example.invalid/mcp"
+default_tools_approval_mode = "prompt"
+tools.writeFile.approval_mode = "approve"
+```
+
+This example produces HIGH on the last line. Change `"approve"` to `"prompt"` to require confirmation. The scanner cannot establish folder trust, active tools or the combined policy across files. See [how approval changes affect baselines](policy.md#how-changes-are-matched).
+
 ## Scanning dotfiles
 
 Use regular files on local storage. The scanner rejects UNC paths. Text inputs have an 8 MiB file limit. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.

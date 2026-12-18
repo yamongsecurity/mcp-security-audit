@@ -22,7 +22,7 @@
 | `ARG_SECRET` | HIGH | 命令参数中的令牌、密钥或授权头可能出现在进程列表中，包括 [Langflow 的 `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) 后面的密钥。不要通过命令参数传递秘密。 |
 | `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`，或 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。LibreChat 已声明的 `customUserVars`（例如普通请求头中的 `{{TOKEN}}`）会被识别为引用；未知引用不会被默认视为安全。扫描器不会解析引用值。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove` 或 `alwaysAllow` 批准 `*`、写入工具等高风险操作时为 HIGH，其他自动批准为 WARN。ChatWise 快照中启用 `autoRun` 也会触发 HIGH。删除无需自动批准的项。 |
+| `AUTO_APPROVE` | HIGH / WARN | 检查 `autoApprove`、`alwaysAllow`、Gemini CLI 的 `trust: true` 和 Codex 的 `approve`。全局批准或批准 `writeFile` 等高风险操作时为 HIGH，仅批准普通工具时为 WARN。请检查[排除列表和单个工具的设置](../scanning.md#tool-approval-settings)，取消不必要的自动批准。 |
 | `FILESYSTEM_SCOPE` | HIGH | 路径覆盖根目录、整个用户目录、SSH 密钥等广泛范围。只授予必要的项目子目录。 |
 | `GIT_SCOPE` | HIGH | Git 服务器未指定仓库范围。显式设置受限的仓库路径。 |
 | `MEMORY_PATH` | HIGH | Memory 服务器没有非空 `MEMORY_FILE_PATH`。配置受保护的专用存储位置。 |

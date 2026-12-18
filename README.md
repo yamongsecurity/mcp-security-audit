@@ -68,15 +68,11 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 ### Client discovery and selected inputs
 
-The current source includes [111 MCP configuration profiles](docs/clients.md). The catalog and `--client-info` are available on `main` and were added after v1.0.0-rc.1. Run `--list-clients` to see their IDs and discovery modes.
+**95 of the [111 client profiles](docs/clients.md) need no extra setup** when their files are in the expected locations. Run the default scan from your project. It checks 89 profiles at known paths and 6 that use shared project files. Each shared file is scanned once, regardless of how many apps use it.
 
-The scanner checks **89 profiles at known locations**, **6 through shared project files**, and one through [llama.cpp environment variables](docs/scanning.md#llamacpp-deployments-and-web-ui) when set. For the other **15 profiles**, two use an existing client file and 13 need a selected MCP configuration file.
+[**See what to prepare for your client**](docs/clients.md#what-to-prepare) for the remaining 16 profiles. The scanner looks for llama.cpp paths in its environment. For mcpo and Browser Use WebUI, select an existing configuration file. The other 13 profiles use MCP JSON or an export. Run `--client-info ID` for an example and known limits.
 
-Run `--client-info ID` for the required input, an example command and known coverage limits. Save prepared JSON such as `~/.mcp-security-audit/clients/msty.json` to include it in later default scans. Refresh saved copies when settings change.
-
-The default scan includes [VS Code profiles and Continue blocks](docs/scanning.md#vs-code-and-continue). Use `--client ID --path FILE` for one-off reviews, including [Chat UI and Sim settings](docs/scanning.md#chat-ui-and-sim).
-
-JSON, JSONC, TOML and a restricted subset of YAML are supported. Cherry Studio, DeepChat and ChatWise use selected MCP JSON files. The scanner does not discover or query application databases, support them as scan inputs, read browser storage or request sign-in credentials. It reports recognized MCP fields from selected configuration files. See the [input details and limits](docs/clients.md#prepared-exports).
+The catalog and input guidance are available on `main` and were added after v1.0.0-rc.1. The scanner reads [local configuration files](docs/scanning.md#scanning-dotfiles). It never requests sign-in credentials or inspects application databases or browser storage.
 
 ## Scanner rules
 

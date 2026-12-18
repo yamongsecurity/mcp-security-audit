@@ -3,6 +3,7 @@ import { inventoryEntry, type InventoryEntry } from './inventory'
 import { isMap, type Environment, type Finding, type Options, type Origin, type RemoteAuth, type Server } from './model'
 import { llamaServer } from './clients'
 import { hasMaskedCredentials } from './credentials'
+import { toolPolicy } from './approvals'
 import { entryLayout, isProjectServer, profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
@@ -149,13 +150,16 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         invalid++
         return
       }
-      const auth = codex || prefix === 'mcpServers' ? remoteAuth(entry, client ?? origin.clientHint) : undefined
+      const profile = codex || prefix === 'mcpServers' ? client ?? origin.clientHint : undefined
+      const auth = remoteAuth(entry, profile)
       if (auth?.invalid) {
         invalid++
         // Preserve Codex's strict entry validation. Newly inspected optional
         // fields must not hide existing findings on the same server.
         if (codex) return
       }
+      const policy = toolPolicy(entry, profile)
+      if (policy?.invalid) invalid++
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
       if (hasMaskedCredentials(server, layout)) incomplete = 'REDACTED_VALUE'
       servers++
@@ -164,11 +168,11 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const lines = options.lines
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key)
         : serverLocator(lines, list, key, entry, codex, layout))
-      const evidence = checkServer(server, location, host, home, findings, checks, locate, auth)
+      const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate)
       const { launch } = evidence
       if (options.observe && isMap(entry)) {
         options.observe({
-          server, ...evidence, raw: entry, location, locate, project, origin: { client, scope },
+          server, ...evidence, policy, raw: entry, location, locate, project, origin: { client, scope },
           container: project === undefined ? container : 'projects.mcpServers',
         })
       }

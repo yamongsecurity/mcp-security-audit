@@ -1,6 +1,6 @@
 # MCP client configuration profiles
 
-[Scanning guide](scanning.md) · [Automatic discovery](#automatic-discovery) · [Shared project files](#shared-project-files) · [Prepared exports](#prepared-exports) · [GitHub Actions](reporting.md#github-actions)
+[Scanning guide](scanning.md) · [What to prepare](#what-to-prepare) · [Automatic discovery](#automatic-discovery) · [Shared project files](#shared-project-files) · [Prepared exports](#prepared-exports) · [GitHub Actions](reporting.md#github-actions)
 
 Use the scanner from this checkout. The **111 profiles** cover MCP clients in editors, coding agents, chat apps and tools that connect to upstream MCP servers. The GitHub release **v1.0.0-rc.1** predates this catalog.
 
@@ -11,15 +11,30 @@ node scanner/check-mcp-posture.mjs --inventory
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
 
-The list prints each profile’s ID, product and discovery mode. Run `--inventory` from a project to check all three modes.
+## What to prepare
 
-| Mode | Profiles | What the scanner looks for |
-| --- | ---: | --- |
-| [`auto`](#automatic-discovery) | 90 | 89 profiles with known locations and one with [environment-selected deployment paths](scanning.md#llamacpp-deployments-and-web-ui). |
-| [`shared`](#shared-project-files) | 6 | Common project files that several tools can read. |
-| [`export`](#prepared-exports) | 15 | Two existing client files or one of 13 user-selected MCP configuration files. |
+**Start with the default scan from your project.** It checks the current project, user and managed paths. For 95 profiles, an existing file in a supported location is all you need. The scanner checks each shared file once. Finding a file cannot establish which app is installed, running or using it.
 
-Any profile accepts `--client ID` with exactly one `--path FILE` for relocated files and one-off reviews. Run `--client-info ID` first to see the input type, preparation steps, command and limits without scanning anything. `--list-clients` output stays suitable for scripts. The scanner cannot authenticate the originating app. Check the server count and `coverage.status` before relying on the results.
+| What you need | Profiles | Mode in `--list-clients` | How to scan |
+| --- | ---: | --- | --- |
+| Settings in a [known location](#automatic-discovery) | 89 | `auto` | Run `--inventory` without specifying paths. |
+| An existing [shared project file](#shared-project-files) | 6 | `shared` | Run the same command from the directory containing `.mcp.json`, `mcp.json` or `mcp_servers.json`. |
+| A [llama.cpp deployment path](scanning.md#llamacpp-deployments-and-web-ui) | 1 | `auto` | Run `--inventory` in the environment that provides the file path, or select the file directly. |
+| An [existing client file](scanning.md#browser-use-webui-and-mcpo) | 2 | `export` | Select the config passed to mcpo or the MCP upload or saved settings from Browser Use WebUI. |
+| [MCP JSON or an export](#prepared-exports) | 13 | `export` | Find the expected format in the table below, then select the file or save a private copy for repeat scans. |
+
+**llama.cpp** uses `LLAMA_ARG_MCP_SERVERS_CONFIG` for server commands and `LLAMA_ARG_UI_CONFIG_FILE` for Web UI defaults. If the scanner inherits either path, no extra step is needed. If only the service or container has the variable, select a local file the scanner can read. The CLI groups this conditional profile with the other 89 under `auto`.
+
+**To select one file**, use `--client ID` with exactly one `--path FILE`. Replace the sample path with your own. This works for all 111 profiles, including settings saved outside their default locations.
+
+```sh
+node scanner/check-mcp-posture.mjs --client llama-cpp --path ./server-config.json --inventory
+node scanner/check-mcp-posture.mjs --client mcpo --path ./mcpo-config.json --inventory
+node scanner/check-mcp-posture.mjs --client browser-use --path ./ui-settings.json --inventory
+node scanner/check-mcp-posture.mjs --client cherry-studio --path ./mcp-servers.json --inventory
+```
+
+Use `--client-info ID` alone to see preparation steps and limits without scanning. Check the server count and [coverage status](reporting.md#coverage). With `--path` or `--workspace`, the scanner checks only the inputs you selected.
 
 ## What the profiles cover
 
@@ -157,7 +172,9 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 15 profiles need an input choice. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), select the existing file used by the client or a saved UI configuration. The other 13 need a JSON configuration or export that the user selects or prepares. Some products require signing in to create an export. Do that in the product itself. The scanner never requests account credentials, session cookies or API keys, discovers or queries application databases, supports them as scan inputs, inspects browser storage or contacts the service. Use `--client-info ID` to see specific instructions.
+For the **15 profiles marked `export`**, choose the file in the table below. Two use [existing client files](scanning.md#browser-use-webui-and-mcpo). The other 13 use MCP JSON, which can be an export, an import or a specific part of the configuration. If you need to sign in to export settings, do so in the original product. The scanner never requests account credentials, reads application databases or browser storage, or contacts the service.
+
+For a one-time scan, [select the file directly](#what-to-prepare). To include a copy in later scans, follow these steps.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
