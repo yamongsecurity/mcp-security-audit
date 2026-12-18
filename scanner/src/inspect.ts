@@ -1,6 +1,6 @@
 import { inputError } from './inputs'
 import { inventoryEntry, type InventoryEntry } from './inventory'
-import { isMap, type Environment, type Finding, type Options, type Origin, type Server } from './model'
+import { isMap, type Environment, type Finding, type Options, type Origin, type RemoteAuth, type Server } from './model'
 import { llamaServer } from './clients'
 import { hasMaskedCredentials } from './credentials'
 import { entryLayout, isProjectServer, profileServer, selectServers, type EncodedField } from './profiles'
@@ -53,18 +53,45 @@ function normalizeCodex(raw: unknown) {
     (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null
   if (raw.env_http_headers !== undefined && !isStringMap(raw.env_http_headers)) return null
   if (raw.bearer_token_env_var !== undefined && typeof raw.bearer_token_env_var !== 'string') return null
-  if (raw.oauth !== undefined && !isMap(raw.oauth)) return null
-  const oauthClientSecret = raw.oauth?.client_secret
-  if (oauthClientSecret !== undefined && typeof oauthClientSecret !== 'string') return null
   return {
     command: raw.command,
     args: raw.args,
     env: raw.env,
     url: raw.url,
     headers: raw.http_headers,
-    oauthClientSecret,
     enabled: raw.enabled,
   }
+}
+
+// Read only fields owned by this client. Never trust normalized field names
+// supplied by the configuration or infer the client from a shared container.
+function remoteAuth(raw: unknown, client?: string): RemoteAuth | undefined {
+  if (!isMap(raw) || (client !== 'Codex' && client !== 'Gemini CLI' && client !== 'LibreChat')) return
+  if (client !== 'Codex' && !(typeof raw.url === 'string' && raw.url.trim()) &&
+    !(client === 'Gemini CLI' && typeof raw.httpUrl === 'string' && raw.httpUrl.trim())) return
+  const auth: RemoteAuth = { client }
+  if (isMap(raw.oauth)) {
+    const secret = client === 'Gemini CLI' ? raw.oauth.clientSecret : raw.oauth.client_secret
+    if (typeof secret === 'string') auth.clientSecret = secret
+    else if (secret !== undefined) auth.invalid = true
+  } else if (raw.oauth !== undefined) auth.invalid = true
+  if (client !== 'LibreChat') return auth
+  if (isMap(raw.apiKey)) {
+    if (raw.apiKey.source === 'admin') {
+      if (typeof raw.apiKey.key === 'string') auth.adminKey = raw.apiKey.key
+      else if (raw.apiKey.key !== undefined) auth.invalid = true
+    }
+  } else if (raw.apiKey !== undefined) auth.invalid = true
+  if (isMap(raw.oauth_headers)) {
+    const headers: Record<string, string> = Object.create(null)
+    for (const [key, value] of Object.entries(raw.oauth_headers)) {
+      if (typeof value === 'string') headers[key] = value
+      else auth.invalid = true
+    }
+    auth.oauthHeaders = headers
+  } else if (raw.oauth_headers !== undefined) auth.invalid = true
+  auth.customUserVars = raw.customUserVars
+  return auth
 }
 
 function isServer(value: unknown): value is Server {
@@ -122,6 +149,13 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         invalid++
         return
       }
+      const auth = codex || prefix === 'mcpServers' ? remoteAuth(entry, client ?? origin.clientHint) : undefined
+      if (auth?.invalid) {
+        invalid++
+        // Preserve Codex's strict entry validation. Newly inspected optional
+        // fields must not hide existing findings on the same server.
+        if (codex) return
+      }
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
       if (hasMaskedCredentials(server, layout)) incomplete = 'REDACTED_VALUE'
       servers++
@@ -130,7 +164,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const lines = options.lines
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key)
         : serverLocator(lines, list, key, entry, codex, layout))
-      const evidence = checkServer(server, location, host, home, findings, checks, locate)
+      const evidence = checkServer(server, location, host, home, findings, checks, locate, auth)
       const { launch } = evidence
       if (options.observe && isMap(entry)) {
         options.observe({

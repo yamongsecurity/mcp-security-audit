@@ -677,6 +677,91 @@ test('Langflow accepts the JSON dialog formats and detects split mcp-proxy crede
     [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
 })
 
+test('Gemini CLI and LibreChat remote credentials respect the selected client and server', t => {
+  const dir = temp(t)
+  const url = 'https://host.invalid/mcp', secret = 'DEMO_SECRET_PRIVATE'
+  const customUserVars = { DEMO_VAR_PRIVATE: { title: 'Token', description: 'Your token' } }
+  const ref = '{{DEMO_VAR_PRIVATE}}'
+  const headers = { Authorization: 'Bearer ' + ref }
+  const gemini = { httpUrl: url, oauth: { enabled: true, clientId: 'public', clientSecret: secret } }
+  const libre = {
+    url, oauth: { client_secret: secret }, oauth_headers: { Authorization: 'Bearer ' + secret },
+    apiKey: { source: 'admin', authorization_type: 'bearer', key: secret }, customUserVars, headers,
+  }
+  const scan = (client, mcpServers, status = 0) => {
+    fs.writeFileSync(path.join(dir, 'copy.json'), JSON.stringify({ mcpServers }))
+    const p = execute(['--client', client, '--path', 'copy.json', '--json'], dir, { DEMO_VAR_PRIVATE: secret })
+    assert.equal(p.status, status, client)
+    const report = JSON.parse(p.stdout)
+    assert.equal(report.coverage.status, status === 2 ? 'PARTIAL' : 'COMPLETE')
+    if (status === 2) assert.deepEqual(report.errors.map(e => e.code), ['INVALID_ENTRY'])
+    assert.ok(report.findings.every(f => f.rule === 'REMOTE_SECRET' && f.severity === 'HIGH' && f.value === '<redacted>'))
+    return report.findings.map(f => f.location.split('mcpServers')[1])
+  }
+  assert.deepEqual(scan('gemini-cli', { gemini, sse: { url, oauth: gemini.oauth } }, 1),
+    ['[1].oauth.clientSecret', '[2].oauth.clientSecret'])
+  assert.deepEqual(scan('librechat', { DEMO_ALIAS_PRIVATE: libre }, 1),
+    ['[1].oauth.client_secret', '[1].apiKey.key', '[1].oauth_headers'])
+  assert.deepEqual(scan('gemini-cli', {
+    empty: { url, oauth: { clientSecret: ' ' } }, publicId: { url, oauth: { clientId: 'public' } },
+    env: { url, oauth: { clientSecret: '${DEMO_VAR_PRIVATE}' } }, local: { command: 'node', oauth: gemini.oauth },
+  }), [])
+  assert.deepEqual(scan('librechat', {
+    direct: { url, customUserVars, headers: { 'X-Auth-Token': ref } }, bearer: { url, customUserVars, headers },
+    user: { url, apiKey: { source: 'user', authorization_type: 'bearer' } },
+    env: { url, oauth: { client_secret: '${SECRET}' }, oauth_headers: { Authorization: 'Bearer ${KEY}' },
+      apiKey: { source: 'admin', key: '${KEY}' } },
+    builtIn: { url, oauth_headers: { Authorization: 'Bearer {{LIBRECHAT_USER_ID}}' } },
+    empty: { url, oauth: { client_secret: '' }, apiKey: { source: 'admin' } },
+  }), [])
+  assert.deepEqual(scan('librechat', {
+    mixed: { url, customUserVars, headers: { Authorization: 'Bearer ' + ref + '-' + secret } },
+    unbound: { url, headers }, incomplete: { url, headers, customUserVars: { DEMO_VAR_PRIVATE: {} } },
+    other: { url, customUserVars, headers: { ...headers, 'X-API-Key': secret } },
+    oauth: { url, customUserVars, oauth_headers: headers },
+    unknown: { url, headers: { Authorization: 'Bearer {{LIBRECHAT_USER_UNKNOWN}}' } },
+  }, 1), ['[1].headers', '[2].headers', '[3].headers', '[4].headers', '[5].oauth_headers', '[6].headers'])
+  assert.deepEqual(scan('cursor', { gemini, libre }, 1), ['[2].headers'])
+  assert.deepEqual(scan('gemini-cli', { bad: { url, oauth: { clientSecret: [] } }, gemini }, 2),
+    ['[2].oauth.clientSecret'])
+  assert.deepEqual(scan('librechat', {
+    bad: { url, oauth_headers: { Accept: {}, Authorization: secret } },
+    key: { url, apiKey: { source: 'admin', key: 42 }, headers: { Authorization: secret } },
+    good: { url, oauth: libre.oauth },
+  }, 2), ['[1].oauth_headers', '[2].headers', '[3].oauth.client_secret'])
+})
+
+test('Gemini CLI and LibreChat use the same credential rules across discovery and conventional paths', t => {
+  const dir = temp(t), home = temp(t)
+  const gemini = '.gemini/settings.json', libre = 'librechat.yaml'
+  const doc = JSON.stringify({ mcpServers: { demo: {
+    httpUrl: 'https://host.invalid', oauth: { clientSecret: 'DEMO_SECRET_PRIVATE' },
+  } } })
+  for (const root of [dir, home]) {
+    fs.mkdirSync(path.join(root, '.gemini'))
+    fs.writeFileSync(path.join(root, gemini), doc)
+  }
+  fs.writeFileSync(path.join(dir, libre), [
+    'mcpServers:', '  demo:', '    url: https://host.invalid', '    apiKey:', '      source: admin',
+    '      key: DEMO_KEY_PRIVATE', '    customUserVars:', '      TOKEN:', '        title: Token',
+    '        description: Your token', '    headers:', "      Authorization: 'Bearer {{TOKEN}}'",
+  ].join('\n'))
+  const scan = (...args) => {
+    const p = execute(['--json', '--inventory', ...args], dir, { HOME: home, USERPROFILE: home })
+    return JSON.parse(p.stdout)
+  }
+  for (const args of [[], ['--workspace', '.'], ['--path', gemini, '--path', libre]]) {
+    const r = scan(...args)
+    assert.equal(r.coverage.status, 'COMPLETE')
+    const fields = r.findings.map(f => f.location.split(']')[1]).sort()
+    assert.deepEqual(fields, ['.apiKey.key', '.oauth.clientSecret', ...(!args.length ? ['.oauth.clientSecret'] : [])])
+    if (args[0] === '--path') assert.deepEqual(r.inventory.map(i => i.client), [null, null])
+  }
+  assert.deepEqual(scan('--client', 'cursor', '--path', gemini).findings, [])
+  fs.writeFileSync(path.join(dir, 'settings.json'), doc)
+  assert.deepEqual(scan('--path', 'settings.json').findings, [])
+})
+
 test('RAGFlow exports flag stored tokens and local header bindings without exposing names or following references', t => {
   const dir = temp(t)
   const endpoint = { type: 'streamable-http', url: 'https://host.invalid/mcp', headers: {} }
@@ -1443,6 +1528,12 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['gemini-cli', 'json', ['{"mcpServers":{"demo":{"httpUrl":"https://host.invalid","oauth":{',
+      '"clientSecret":"DEMO_SECRET_PRIVATE"}}}}'], [['REMOTE_SECRET', 2]]],
+    ['librechat', 'yaml', ['mcpServers:', '  demo:', '    url: https://host.invalid', '    oauth:',
+      '      client_secret: DEMO_SECRET_PRIVATE', '    apiKey:', '      source: admin', '      key: DEMO_KEY_PRIVATE',
+      '    oauth_headers:', '      Accept: application/json', '      Authorization: Bearer DEMO_TOKEN_PRIVATE'],
+      [['REMOTE_SECRET', 5], ['REMOTE_SECRET', 8], ['REMOTE_SECRET', 11]]],
     ['copilot-cli', 'json', ['{"DEMO_ALIAS_PRIVATE":{"type":"local","command":"node",',
       '"args":["task.js","--token",', '"DEMO_TOKEN_PRIVATE"]}}'], [['ARG_SECRET', 3]]],
     ['flowise', 'json', ['{"nodes":[{"data":{"name":"customMCP","inputs":{',

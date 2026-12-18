@@ -7707,6 +7707,15 @@ function indexJson(text, doc, mark) {
 function serverLocator(lines, list, key, raw, codex, layout) {
   const server = lines.get(list, key);
   if (!isMap2(raw)) return () => server;
+  const locate = entryLocator(lines, raw, server, codex, layout);
+  return (field, member) => {
+    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
+    if (field === ".oauth.clientSecret") return lines.get(raw.oauth, "clientSecret") ?? server;
+    if (field === ".apiKey.key") return lines.get(raw.apiKey, "key") ?? server;
+    return locate(field, member);
+  };
+}
+function entryLocator(lines, raw, server, codex, layout) {
   if (layout) {
     const fields = profileFields(raw, layout);
     if (!fields) return () => server;
@@ -7743,7 +7752,6 @@ function serverLocator(lines, list, key, raw, codex, layout) {
   const zed = !codex && isMap2(raw.command) && typeof raw.command.path === "string" ? raw.command : void 0;
   const transport = !codex && !zed && isMap2(raw.transport) ? raw.transport : void 0;
   return (field, member) => {
-    if (field === ".oauth.client_secret") return lines.get(raw.oauth, "client_secret") ?? server;
     const arg = /^\.args\[(\d+)\]$/.exec(field);
     const name = arg ? "args" : field.slice(1);
     const nested = zed && ["command", "args", "env"].includes(name) ? zed : transport && ["command", "args", "env", "url", "headers"].includes(name) ? transport : void 0;
@@ -7935,8 +7943,10 @@ function explicitInput(source, file) {
   const client2 = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
   const normalized = path2.resolve(file);
   const name = path2.basename(normalized);
-  const project = name === ".mcp.json" || name === "mcp.json" && path2.basename(path2.dirname(normalized)) === ".github";
-  return { source, file, origin: { client: client2, scope: "unknown" }, layout: project ? "shared-mcp" : void 0 };
+  const parent = path2.basename(path2.dirname(normalized));
+  const project = name === ".mcp.json" || name === "mcp.json" && parent === ".github";
+  const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "librechat.yaml" ? "LibreChat" : void 0;
+  return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout: project ? "shared-mcp" : void 0 };
 }
 function candidates(platform, home, cwd, env) {
   const win = platform === "win32";
@@ -8846,8 +8856,9 @@ function credentialValue(value, layout) {
     return value.replace(/\$\{\{\s*(?:secrets|inputs)\.([\w.-]+)\s*\}\}/g, "${$1}");
   return value;
 }
+var authScheme = /^(?:Bearer|Basic|Token)\s+/i;
 function isCredentialReference(value, layout) {
-  const token = value.replace(/^(?:Bearer|Basic|Token)\s+/i, "");
+  const token = value.replace(authScheme, "");
   const braceEnv = layout === "opencode" || layout === "mcp";
   return reference.test(token) || braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token);
 }
@@ -8946,7 +8957,55 @@ function inspectRemoteUrl(rawUrl, field, add) {
     );
   }
 }
-function checkEndpoints(server, options, add) {
+var libreChatUserFields = /* @__PURE__ */ new Set([
+  "ID",
+  "NAME",
+  "USERNAME",
+  "EMAIL",
+  "PROVIDER",
+  "ROLE",
+  "GOOGLEID",
+  "FACEBOOKID",
+  "OPENIDID",
+  "SAMLID",
+  "LDAPID",
+  "GITHUBID",
+  "DISCORDID",
+  "APPLEID",
+  "IDONTHESOURCE",
+  "EMAILVERIFIED",
+  "TWOFACTORENABLED",
+  "TERMSACCEPTED",
+  "TERMSACCEPTEDAT"
+]);
+function libreChatReference(value, variables) {
+  const name = /^\{\{([a-zA-Z_]\w*)\}\}$/.exec(value)?.[1];
+  if (!name) return false;
+  const prefix = "LIBRECHAT_USER_";
+  if (name.startsWith(prefix) && libreChatUserFields.has(name.slice(prefix.length))) return true;
+  if (!isMap2(variables) || !Object.hasOwn(variables, name)) return false;
+  const spec = variables[name];
+  return isMap2(spec) && typeof spec.title === "string" && Boolean(spec.title.trim()) && typeof spec.description === "string" && Boolean(spec.description.trim()) && (spec.sensitive === void 0 || typeof spec.sensitive === "boolean");
+}
+function checkHeaders(headers, field, add, layout, auth) {
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    if (!literalHeader(key, value, layout)) continue;
+    if (auth?.client === "LibreChat" && libreChatReference(
+      value.trim().replace(authScheme, ""),
+      field === ".headers" ? auth.customUserVars : void 0
+    )) continue;
+    add(
+      "HIGH",
+      "REMOTE_SECRET",
+      field,
+      "Literal credential in remote headers. Reference an environment or input variable instead.",
+      { value: MASK },
+      key
+    );
+    break;
+  }
+}
+function checkEndpoints(server, options, add, auth) {
   const codex = options.origin?.client === "Codex";
   const { layout } = options;
   for (const urlField of ["url", "serverUrl", "httpUrl"]) {
@@ -8954,32 +9013,25 @@ function checkEndpoints(server, options, add) {
       inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add);
     }
   }
-  if (codex && typeof server.oauthClientSecret === "string" && server.oauthClientSecret.trim() && !reference.test(server.oauthClientSecret.trim())) {
+  const secret = auth?.clientSecret?.trim();
+  if (secret && !reference.test(secret) && !(auth?.client === "LibreChat" && libreChatReference(secret))) {
     add(
       "HIGH",
       "REMOTE_SECRET",
-      ".oauth.client_secret",
+      auth?.client === "Gemini CLI" ? ".oauth.clientSecret" : ".oauth.client_secret",
       "OAuth client secret stored in configuration. Keep this file private and out of version control.",
       { value: MASK }
     );
   }
+  const key = auth?.adminKey?.trim();
+  if (key && !reference.test(key))
+    add("HIGH", "REMOTE_SECRET", ".apiKey.key", "Literal admin API key. Use an environment variable reference.", { value: MASK });
+  if (auth?.oauthHeaders) checkHeaders(auth.oauthHeaders, ".oauth_headers", add, layout, auth);
   if (layout === "continue" && server.url && server.apiKey && literalHeader("Authorization", server.apiKey, layout))
     add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
   if (layout === "ragflow" && server.ragflowVariables)
     checkRagflowBindings(server.ragflowVariables, server.headers, add);
-  for (const [hk, hv] of Object.entries(server.headers ?? {})) {
-    if (literalHeader(hk, hv, layout)) {
-      add(
-        "HIGH",
-        "REMOTE_SECRET",
-        codex ? ".http_headers" : ".headers",
-        "Literal credential in remote headers. Reference an environment or input variable instead.",
-        { value: MASK },
-        hk
-      );
-      break;
-    }
-  }
+  checkHeaders(server.headers, codex ? ".http_headers" : ".headers", add, layout, auth);
 }
 function argumentHeader(arg) {
   const header = arg.replace(/^(?:--header=|-H=?)/, "");
@@ -9226,7 +9278,7 @@ function mountSource(key, spec) {
   const separator = spec.indexOf(":", prefix.length);
   return separator < 0 ? "" : spec.slice(0, separator);
 }
-function checkServer(server, location, inherited, home, findings, options, locate) {
+function checkServer(server, location, inherited, home, findings, options, locate, auth) {
   const configured = server.env || {};
   const args = server.args || [];
   const command2 = server.command || "";
@@ -9266,7 +9318,7 @@ function checkServer(server, location, inherited, home, findings, options, locat
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
   if (name === "@notionhq/notion-mcp-server")
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
-  checkEndpoints(server, options, add);
+  checkEndpoints(server, options, add, auth);
   if (command2) {
     inspectShellAndContainer(command2, args, launchInfo, context, home, add);
   }
@@ -9915,18 +9967,41 @@ function normalizeCodex(raw) {
   if (raw.env_vars !== void 0 && (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null;
   if (raw.env_http_headers !== void 0 && !isStringMap(raw.env_http_headers)) return null;
   if (raw.bearer_token_env_var !== void 0 && typeof raw.bearer_token_env_var !== "string") return null;
-  if (raw.oauth !== void 0 && !isMap2(raw.oauth)) return null;
-  const oauthClientSecret = raw.oauth?.client_secret;
-  if (oauthClientSecret !== void 0 && typeof oauthClientSecret !== "string") return null;
   return {
     command: raw.command,
     args: raw.args,
     env: raw.env,
     url: raw.url,
     headers: raw.http_headers,
-    oauthClientSecret,
     enabled: raw.enabled
   };
+}
+function remoteAuth(raw, client2) {
+  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "LibreChat") return;
+  if (client2 !== "Codex" && !(typeof raw.url === "string" && raw.url.trim()) && !(client2 === "Gemini CLI" && typeof raw.httpUrl === "string" && raw.httpUrl.trim())) return;
+  const auth = { client: client2 };
+  if (isMap2(raw.oauth)) {
+    const secret = client2 === "Gemini CLI" ? raw.oauth.clientSecret : raw.oauth.client_secret;
+    if (typeof secret === "string") auth.clientSecret = secret;
+    else if (secret !== void 0) auth.invalid = true;
+  } else if (raw.oauth !== void 0) auth.invalid = true;
+  if (client2 !== "LibreChat") return auth;
+  if (isMap2(raw.apiKey)) {
+    if (raw.apiKey.source === "admin") {
+      if (typeof raw.apiKey.key === "string") auth.adminKey = raw.apiKey.key;
+      else if (raw.apiKey.key !== void 0) auth.invalid = true;
+    }
+  } else if (raw.apiKey !== void 0) auth.invalid = true;
+  if (isMap2(raw.oauth_headers)) {
+    const headers = /* @__PURE__ */ Object.create(null);
+    for (const [key, value] of Object.entries(raw.oauth_headers)) {
+      if (typeof value === "string") headers[key] = value;
+      else auth.invalid = true;
+    }
+    auth.oauthHeaders = headers;
+  } else if (raw.oauth_headers !== void 0) auth.invalid = true;
+  auth.customUserVars = raw.customUserVars;
+  return auth;
 }
 function isServer(value) {
   if (!isMap2(value)) return false;
@@ -9967,13 +10042,18 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         invalid2++;
         return;
       }
+      const auth = codex || prefix === "mcpServers" ? remoteAuth(entry, client2 ?? origin.clientHint) : void 0;
+      if (auth?.invalid) {
+        invalid2++;
+        if (codex) return;
+      }
       const location = source + " " + prefix + "[" + (index + 1) + "]";
       if (hasMaskedCredentials(server, layout)) incomplete2 = "REDACTED_VALUE";
       servers++;
       const before = findings.length;
       const lines = options.lines;
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
-      const evidence = checkServer(server, location, host, home, findings, checks, locate);
+      const evidence = checkServer(server, location, host, home, findings, checks, locate, auth);
       const { launch: launch2 } = evidence;
       if (options.observe && isMap2(entry)) {
         options.observe({

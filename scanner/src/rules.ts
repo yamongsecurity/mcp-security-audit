@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { launch, unwrapEnv, type Context, type Launch } from './launch'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
-import type { AddFinding as Add, Environment, Finding, Options, Server } from './model'
+import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
 import { direct, known, retired } from './packages'
 
@@ -215,6 +215,7 @@ export function checkServer(
   findings: Finding[],
   options: Options,
   locate?: Locate,
+  auth?: RemoteAuth,
 ) {
   const configured = server.env || {}
   const args = server.args || []
@@ -259,7 +260,7 @@ export function checkServer(
   if (name === '@notionhq/notion-mcp-server')
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  checkEndpoints(server, options, add)
+  checkEndpoints(server, options, add, auth)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }

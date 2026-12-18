@@ -1,6 +1,6 @@
 import type { Layout } from './clients'
 import type { Launch } from './launch'
-import type { AddFinding as Add, Options, Server } from './model'
+import { isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
 
 const MASK = '<redacted>'
 const sensitive =
@@ -23,8 +23,10 @@ function credentialValue(value: string, layout?: Layout) {
   return value
 }
 
+const authScheme = /^(?:Bearer|Basic|Token)\s+/i
+
 function isCredentialReference(value: string, layout?: Layout) {
-  const token = value.replace(/^(?:Bearer|Basic|Token)\s+/i, '')
+  const token = value.replace(authScheme, '')
   const braceEnv = layout === 'opencode' || layout === 'mcp'
   return reference.test(token) || (braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token))
 }
@@ -137,7 +139,40 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
   }
 }
 
-export function checkEndpoints(server: Server, options: Options, add: Add) {
+// Only documented user fields are built-ins. A similar prefix alone must
+// not suppress an undeclared credential (see the LibreChat configuration guide).
+const libreChatUserFields = new Set([
+  'ID', 'NAME', 'USERNAME', 'EMAIL', 'PROVIDER', 'ROLE', 'GOOGLEID', 'FACEBOOKID', 'OPENIDID',
+  'SAMLID', 'LDAPID', 'GITHUBID', 'DISCORDID', 'APPLEID', 'IDONTHESOURCE', 'EMAILVERIFIED',
+  'TWOFACTORENABLED', 'TERMSACCEPTED', 'TERMSACCEPTEDAT',
+])
+
+function libreChatReference(value: string, variables?: unknown) {
+  const name = /^\{\{([a-zA-Z_]\w*)\}\}$/.exec(value)?.[1]
+  if (!name) return false
+  const prefix = 'LIBRECHAT_USER_'
+  if (name.startsWith(prefix) && libreChatUserFields.has(name.slice(prefix.length))) return true
+  if (!isMap(variables) || !Object.hasOwn(variables, name)) return false
+  const spec = variables[name]
+  return isMap(spec) && typeof spec.title === 'string' && Boolean(spec.title.trim()) &&
+    typeof spec.description === 'string' && Boolean(spec.description.trim()) &&
+    (spec.sensitive === undefined || typeof spec.sensitive === 'boolean')
+}
+
+function checkHeaders(headers: Server['headers'], field: string, add: Add, layout?: Layout, auth?: RemoteAuth) {
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    if (!literalHeader(key, value, layout)) continue
+    // LibreChat accepts custom user variables in regular headers only.
+    if (auth?.client === 'LibreChat' && libreChatReference(value.trim().replace(authScheme, ''),
+      field === '.headers' ? auth.customUserVars : undefined)) continue
+    add('HIGH', 'REMOTE_SECRET', field,
+      'Literal credential in remote headers. Reference an environment or input variable instead.',
+      { value: MASK }, key)
+    break
+  }
+}
+
+export function checkEndpoints(server: Server, options: Options, add: Add, auth?: RemoteAuth) {
   const codex = options.origin?.client === 'Codex'
   const { layout } = options
   for (const urlField of ['url', 'serverUrl', 'httpUrl'] as const) {
@@ -146,16 +181,21 @@ export function checkEndpoints(server: Server, options: Options, add: Add) {
     }
   }
 
-  if (codex && typeof server.oauthClientSecret === 'string' && server.oauthClientSecret.trim() &&
-    !reference.test(server.oauthClientSecret.trim())) {
+  const secret = auth?.clientSecret?.trim()
+  if (secret && !reference.test(secret) && !(auth?.client === 'LibreChat' && libreChatReference(secret))) {
     add(
       'HIGH',
       'REMOTE_SECRET',
-      '.oauth.client_secret',
+      auth?.client === 'Gemini CLI' ? '.oauth.clientSecret' : '.oauth.client_secret',
       'OAuth client secret stored in configuration. Keep this file private and out of version control.',
       { value: MASK },
     )
   }
+
+  const key = auth?.adminKey?.trim()
+  if (key && !reference.test(key))
+    add('HIGH', 'REMOTE_SECRET', '.apiKey.key', 'Literal admin API key. Use an environment variable reference.', { value: MASK })
+  if (auth?.oauthHeaders) checkHeaders(auth.oauthHeaders, '.oauth_headers', add, layout, auth)
 
   if (layout === 'continue' && server.url && server.apiKey && literalHeader('Authorization', server.apiKey, layout))
     add('HIGH', 'REMOTE_SECRET', '.apiKey', 'Literal API key for a remote MCP server. Use a secret reference.', { value: MASK })
@@ -163,18 +203,7 @@ export function checkEndpoints(server: Server, options: Options, add: Add) {
   if (layout === 'ragflow' && server.ragflowVariables)
     checkRagflowBindings(server.ragflowVariables, server.headers, add)
 
-  for (const [hk, hv] of Object.entries(server.headers ?? {})) {
-    if (literalHeader(hk, hv, layout)) {
-      add(
-        'HIGH',
-        'REMOTE_SECRET',
-        codex ? '.http_headers' : '.headers',
-        'Literal credential in remote headers. Reference an environment or input variable instead.',
-        { value: MASK }, hk,
-      )
-      break
-    }
-  }
+  checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
 }
 
 function argumentHeader(arg: string) {

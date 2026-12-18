@@ -91,8 +91,13 @@ export function explicitInput(source: string, file: string): Input {
   const client = file.toLowerCase().endsWith('.toml') ? 'Codex' : null
   const normalized = path.resolve(file)
   const name = path.basename(normalized)
-  const project = name === '.mcp.json' || (name === 'mcp.json' && path.basename(path.dirname(normalized)) === '.github')
-  return { source, file, origin: { client, scope: 'unknown' }, layout: project ? 'shared-mcp' : undefined }
+  const parent = path.basename(path.dirname(normalized))
+  const project = name === '.mcp.json' || (name === 'mcp.json' && parent === '.github')
+  // Apply credential syntax at conventional paths without changing the
+  // inventory label or the identity used by existing file baselines.
+  const clientHint = name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
+    name === 'librechat.yaml' ? 'LibreChat' : undefined
+  return { source, file, origin: { client, scope: 'unknown', clientHint }, layout: project ? 'shared-mcp' : undefined }
 }
 
 function candidates(platform: string, home: string, cwd: string, env: Environment): Candidate[] {

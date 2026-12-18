@@ -10,6 +10,8 @@
 
 - Inspect [Flowise flow exports and Langflow JSON imports](docs/scanning.md#flowise-and-langflow). Flowise variable references no longer count as literal credentials. Langflow checks split `mcp-proxy` header arguments. Registered Flowise server IDs and masked Langflow values report incomplete coverage and exit 2.
 
+- Detect credentials in Gemini CLI OAuth settings and LibreChat OAuth/API-key settings, including `oauth_headers`. Recognize declared LibreChat `customUserVars` references in ordinary headers.
+
 - Detect literal tokens and credentials referenced by headers in [RAGFlow JSON exports](docs/scanning.md#ragflow-and-weknora). The WeKnora profile also accepts a single remote `url` entry. Both profiles continue to use private JSON files.
 
 - Discover [editor-managed VS Code profiles, Insiders and Continue MCP directories](docs/scanning.md#vs-code-and-continue). `CONTINUE_GLOBAL_DIR` selects the user directory. Check the expanded workspace inventory before comparing with older baselines.
