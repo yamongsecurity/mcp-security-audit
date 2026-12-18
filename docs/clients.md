@@ -6,6 +6,7 @@ Use the scanner from this checkout. The **111 profiles** cover MCP clients in ed
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients
+node scanner/check-mcp-posture.mjs --client-info cherry-studio
 node scanner/check-mcp-posture.mjs --inventory
 node scanner/check-mcp-posture.mjs --client opencode --path ./opencode.jsonc --inventory
 ```
@@ -16,9 +17,9 @@ The list prints each profile’s ID, product and discovery mode. Run `--inventor
 | --- | ---: | --- |
 | [`auto`](#automatic-discovery) | 90 | 89 profiles with known locations and one with [environment-selected deployment paths](scanning.md#llamacpp-deployments-and-web-ui). |
 | [`shared`](#shared-project-files) | 6 | Common project files that several tools can read. |
-| [`export`](#prepared-exports) | 15 | An explicitly selected original file, a saved copy or a snippet. |
+| [`export`](#prepared-exports) | 15 | Two existing client files or one of 13 user-selected MCP configuration files. |
 
-Any profile accepts `--client ID` with exactly one `--path FILE` for relocated files and one-off reviews. This selects an input layout and sets the inventory label. The scanner cannot authenticate the originating app. Check the server count and `coverage.status` before relying on the results.
+Any profile accepts `--client ID` with exactly one `--path FILE` for relocated files and one-off reviews. Run `--client-info ID` first to see the input type, preparation steps, command and limits without scanning anything. `--list-clients` output stays suitable for scripts. The scanner cannot authenticate the originating app. Check the server count and `coverage.status` before relying on the results.
 
 ## What the profiles cover
 
@@ -143,7 +144,7 @@ Both profiles still accept their earlier JSON forms with `--client ID --path FIL
 
 ## Shared project files
 
-Several tools consume the same named file. The scanner reads each path once, even if multiple tools could load it. `.mcp.json` retains its historical Claude Code / VS Code inventory label. `mcp.json` and `mcp_servers.json` use a shared project label unless a more specific project path already identified the client. The label does not prove which tools are installed.
+Several tools consume the same named file. The scanner reads each path once, even if multiple tools could load it. No preparation is needed when the shared file already exists in the project. `.mcp.json` retains its historical Claude Code / VS Code inventory label. `mcp.json` and `mcp_servers.json` use a shared project label unless a more specific project path already identified the client. The label does not prove which tools are installed.
 
 | Client and source | ID | Configuration | Shared path |
 | --- | --- | --- | --- |
@@ -156,7 +157,7 @@ Several tools consume the same named file. The scanner reads each path once, eve
 
 ## Prepared exports
 
-These 15 profiles need you to choose an input. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), you can point directly to an existing file. They include private stores, browser settings and deployment-specific paths. The scanner never reads a clipboard, searches app databases or signs in to a cloud service. For Cherry Studio, DeepChat and ChatWise you can also select a [detached SQLite snapshot](scanning.md#sqlite-snapshots) with the corresponding CLI flag. Discovery continues to use the JSON layout below.
+These 15 profiles need an input choice. For [mcpo and Browser Use WebUI](scanning.md#browser-use-webui-and-mcpo), select the existing file used by the client or a saved UI configuration. The other 13 need a JSON configuration or export that the user selects or prepares. Some products require signing in to create an export. Do that in the product itself. The scanner never requests account credentials, session cookies or API keys, discovers or queries application databases, supports them as scan inputs, inspects browser storage or contacts the service. Use `--client-info ID` to see specific instructions.
 
 1. Save only the value shown in the table. Use `~/.mcp-security-audit/clients/<id>.json` for private settings or `./.mcp-security-audit/clients/<id>.json` for a project. On Windows, `~` means `%USERPROFILE%`. Create the directory yourself. The scanner writes nothing.
 2. Run `node scanner/check-mcp-posture.mjs --inventory`. A project scan with `--workspace .` finds project copies only. A scan with just `--path` reads only the selected files.
@@ -164,7 +165,7 @@ These 15 profiles need you to choose an input. For [mcpo and Browser Use WebUI](
 
 All 111 IDs work in these directories. Use the exact lowercase ID and one of `.json`, `.jsonc`, `.toml`, `.yaml` or `.yml` with a matching layout. Unknown filenames are ignored. Different paths count as separate inputs, including copies of native files. Delete outdated copies yourself. An export covers only the declarations you saved.
 
-For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/msty.json`.
+For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/msty.json`. `--client-info msty` describes its expected object. Run `--client-info ID` for the required shape, preparation steps and inspection limits for any profile.
 
 ```json
 {
@@ -177,10 +178,10 @@ For example, save a single Msty Studio tool as `~/.mcp-security-audit/clients/ms
 | Client and source | ID | Input | Layout |
 | --- | --- | --- | --- |
 | [Browser Use WebUI](https://github.com/browser-use/web-ui/blob/7eb62d4d5572a71cea200f65e8d1025b39979ff6/src/utils/mcp_client.py#L34-L38) | `browser-use` | MCP upload or [UI save](scanning.md#browser-use-webui-and-mcpo) | `mcpServers`, bare map or two agent settings |
-| [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | JSON import or [ChatWise snapshot](scanning.md#chatwise-snapshots) | `mcpServers` |
-| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) | `cherry-studio` | MCP JSON export or [explicit snapshot](scanning.md#cherry-studio-snapshots) | `mcpServers` |
+| [ChatWise](https://docs.chatwise.app/tools) | `chatwise` | MCP JSON settings | `mcpServers` |
+| [Cherry Studio](https://github.com/CherryHQ/cherry-studio/blob/c7f224673d6e9e1e56344232308daee827d8091b/src/renderer/utils/mcpTransfer.ts) | `cherry-studio` | MCP JSON export | `mcpServers` |
 | [Cloudera AI Agent Studio](https://docs.cloudera.com/machine-learning/cloud/use-ai-studios/topics/ml-register-mcp-server.html) | `cloudera` | Registration JSON. The workflow supplies actual environment values separately. | `mcpServers` |
-| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8C) | `deepchat` | JSON import or [DeepChat snapshot](scanning.md#deepchat-snapshots). The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
+| [DeepChat](https://github.com/ThinkInAIXYZ/deepchat/wiki/MCP-%E4%BD%BF%E7%94%A8%E6%89%8B%E5%86%8A) | `deepchat` | MCP JSON import. The [legacy settings file](https://github.com/ThinkInAIXYZ/deepchat/blob/caa527192234da2574310a0126af3f01832feae5/src/main/config/migration.ts#L68-L115) can be stale after migration. | `mcpServers` |
 | [Flowise](https://github.com/FlowiseAI/Flowise/blob/a65f81bb43ef66d3ce734bf0dff4223ae8041c95/packages/components/nodes/tools/MCP/CustomMCP/CustomMCP.ts#L6-L40) | `flowise` | [Custom MCP JSON or flow export](scanning.md#flowise-and-langflow) | One entry, canvas `nodes` or workspace `flowData` |
 | [Hugging Face Chat UI](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/docs/source/configuration/mcp-tools.md) | `huggingchat-ui` | [`MCP_SERVERS` or custom entries](scanning.md#chat-ui-and-sim) | `bare array` |
 | [Langflow](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/frontend/src/utils/mcpUtils.ts#L25-L94) | `langflow` | [MCP server JSON import](scanning.md#flowise-and-langflow) | `mcpServers`, bare map or one entry |

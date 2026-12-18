@@ -5,21 +5,22 @@ export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
   'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
   'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue' |
-  'deepchat-snapshot' | 'deepchat' | 'ragflow' | 'weknora' | 'flowise' | 'langflow'
+  'deepchat' | 'ragflow' | 'weknora' | 'flowise' | 'langflow'
 
 type Location = `${'~' | '.' | '$config' | '$app' | '$local' | '$data'}/${string}`
 export type Directory = 'studio' | 'archon' | 'openakita' | 'qwenpaw' | 'vscode' | 'continue'
 type ClientPath = Location | { root: Location, directory: Directory }
 export type Convention = '.mcp.json' | 'mcp.json' | 'mcp_servers.json'
-type Paths = ClientPath[] | Convention
+type Paths = [ClientPath, ...ClientPath[]] | Convention
 
 export interface Client {
   id: string
   name: string
   layout: Layout
-  // Omitted paths use the original platform rules. A single filename is
-  // a shared project convention. Empty paths require a prepared export.
+  // A single filename is a shared project convention. Profiles without
+  // paths or selected input instructions use platform rules in inputs.ts.
   paths?: Paths
+  input?: string
   shared?: boolean
 }
 
@@ -27,9 +28,13 @@ function client(id: string, name: string, layout: Layout, paths?: Paths, shared 
   return { id, name, layout, paths, shared }
 }
 
+function selectedFile(id: string, name: string, layout: Layout, input: string): Client {
+  return { id, name, layout, input }
+}
+
 export function discoveryMode(profile: Client) {
   if (typeof profile.paths === 'string') return 'shared'
-  return profile.paths?.length === 0 ? 'export' : 'auto'
+  return profile.input === undefined ? 'auto' : 'export'
 }
 
 export const llamaCpp = client('llama-cpp', 'llama.cpp Web UI', 'llama-cpp')
@@ -109,32 +114,44 @@ export const clients: Client[] = [
   client('archon', 'Archon', 'wrapped-map', [{ root: './.archon/mcp', directory: 'archon' }]),
   client('astrbot', 'AstrBot', 'mcpServers', ['~/.astrbot/data/mcp_server.json', './data/mcp_server.json']),
   client('better-chatbot', 'Better Chatbot', 'map', ['./.mcp-config.json']),
-  client('browser-use', 'Browser Use WebUI', 'browser-use', []),
+  selectedFile('browser-use', 'Browser Use WebUI', 'browser-use',
+    'Choose the MCP upload (mcpServers or a bare server map) or a saved WebUI settings file. Select the save you want to review.'),
   client('chatbox', 'Chatbox', 'settings.mcp.servers[]', ['$app/xyz.chatboxapp.app/config.json'], true),
-  client('chatwise', 'ChatWise', 'mcpServers', []),
-  client('cherry-studio', 'Cherry Studio', 'mcpServers', []),
-  client('cloudera', 'Cloudera AI Agent Studio', 'mcpServers', []),
+  selectedFile('chatwise', 'ChatWise', 'mcpServers',
+    'Use the mcpServers JSON you prepared for import. It cannot confirm saved autoRun settings or later edits.'),
+  selectedFile('cherry-studio', 'Cherry Studio', 'mcpServers',
+    'Export MCP servers as JSON (mcpServers). The export omits activation state and built-in tools.'),
+  selectedFile('cloudera', 'Cloudera AI Agent Studio', 'mcpServers',
+    'Use the registration JSON (mcpServers). Values supplied separately by the workflow are outside this file.'),
   client('copilot-ide', 'GitHub Copilot for JetBrains', 'servers', ['$local/github-copilot/intellij/mcp.json']),
-  client('deepchat', 'DeepChat', 'deepchat', []),
+  selectedFile('deepchat', 'DeepChat', 'deepchat',
+    'Use current MCP JSON (mcpServers), including customHeaders if present. A legacy file can miss edits and the global MCP switch.'),
   client('deerflow', 'DeerFlow', 'mcpServers', ['./extensions_config.json'], true),
   client('dive', 'Dive', 'mcpServers', ['~/.dive/config/mcp_config.json']),
   client('eigent', 'Eigent', 'mcpServers', ['~/.eigent/mcp.json']),
   client('fastmcp', 'FastMCP CLI', 'mcpServers', 'mcp.json'),
-  client('flowise', 'Flowise', 'flowise', []),
+  selectedFile('flowise', 'Flowise', 'flowise',
+    'Prefer one Custom MCP configuration. A canvas or workspace export also works. A registered server ID alone leaves its settings unknown.'),
   client('hive', 'Aden Hive', 'servers[]', 'mcp_servers.json'),
-  client('huggingchat-ui', 'Hugging Face Chat UI', 'huggingchat-ui', []),
+  selectedFile('huggingchat-ui', 'Hugging Face Chat UI', 'huggingchat-ui',
+    'Save only the MCP_SERVERS JSON array or a list of custom URL entries. Browser selections are outside this file.'),
   client('jan', 'Jan', 'mcpServers', ['$data/Jan/data/mcp_config.json']),
   client('jetbrains-ai', 'JetBrains AI Assistant', 'mcpServers', ['./.ai/mcp/mcp.json']),
-  client('langflow', 'Langflow', 'langflow', []),
+  selectedFile('langflow', 'Langflow', 'langflow',
+    'Use the MCP import JSON (mcpServers, a bare map or one command or URL entry). Masked credentials leave the check incomplete.'),
   client('litellm', 'LiteLLM', 'mcp_servers', ['./litellm_config.yaml'], true),
   llamaCpp,
-  client('lobe', 'LobeHub', 'mcpServers', []),
-  client('maxkb', 'MaxKB', 'map', []),
+  selectedFile('lobe', 'LobeHub', 'mcpServers',
+    'Use MCP import JSON (mcpServers) for the intended user, workspace or agent. Other scopes may differ.'),
+  selectedFile('maxkb', 'MaxKB', 'map',
+    'Save the bare remote server map for one app or workflow node. Referenced tools stay unresolved.'),
   client('mcpc', 'Apify mcpc', 'mcpServers', 'mcp.json'),
   client('mcphub', 'MCPHub', 'mcpServers', ['./data/mcp_settings.json']),
-  client('mcpo', 'mcpo', 'mcpServers', []),
+  selectedFile('mcpo', 'mcpo', 'mcpServers',
+    'Choose the JSON file passed to mcpo --config (mcpServers). A command-only launch may have no file.'),
   client('mini-agent', 'MiniMax Mini-Agent', 'mcpServers', ['~/.mini-agent/config/mcp.json', './mini_agent/config/mcp.json']),
-  client('msty', 'Msty Studio', 'single', []),
+  selectedFile('msty', 'Msty Studio', 'single',
+    'Save one MCP tool as a JSON object with a command or URL. Review other tools separately.'),
   client('nextchat', 'NextChat', 'mcpServers', ['./app/mcp/mcp_config.json']),
   client('nomi', 'Nomi', 'nomi', ['$app/Nomi/extensions/mcp.json']),
   client('note-gen', 'NoteGen', 'note-gen', ['$data/com.codexu.NoteGen/store.json'], true),
@@ -147,9 +164,12 @@ export const clients: Client[] = [
   client('openmanus', 'OpenManus', 'mcpServers', ['./config/mcp.json']),
   client('owl', 'OWL', 'mcpServers', ['./mcp_servers_config.json']),
   client('qwenpaw', 'QwenPaw (CoPaw)', 'qwenpaw-card', [{ root: '~/.qwenpaw', directory: 'qwenpaw' }]),
-  client('ragflow', 'RAGFlow', 'ragflow', []),
+  selectedFile('ragflow', 'RAGFlow', 'ragflow',
+    'Choose an MCP JSON import or export (mcpServers). A download can include tokens hidden in the interface.'),
   client('reasonix', 'DeepSeek Reasonix', 'mcpServers', '.mcp.json'),
   client('rowboat', 'Rowboat', 'mcpServers', ['~/.rowboat/config/mcp.json']),
-  client('sim', 'Sim', 'sim', []),
-  client('weknora', 'WeKnora', 'weknora', []),
+  selectedFile('sim', 'Sim', 'sim',
+    'Save the remote URL entry or mcpServers map from Edit JSON. The scanner reviews every declared URL.'),
+  selectedFile('weknora', 'WeKnora', 'weknora',
+    'Save the remote URL entry or mcpServers map used for import. Saved OAuth state and approvals are outside the file.'),
 ]

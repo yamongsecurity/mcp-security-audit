@@ -127,11 +127,6 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
     if (endpoint(doc)) visit([doc], 'server', true)
     return
   }
-  if (layout === 'deepchat-snapshot') {
-    const global = doc.mcpEnabled === true ? 'on' : doc.mcpEnabled === false ? 'off' : 'unknown'
-    for (const group of ['stored', 'plugins', 'examples']) visit(doc[group], 'global=' + global + ' ' + group, true)
-    return
-  }
   if (layout === 'deepchat' || layout === 'ragflow') {
     if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
     return

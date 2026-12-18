@@ -35,7 +35,9 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 将[导出的配置](../clients.md#prepared-exports)保存到 `~/.mcp-security-audit/clients/<id>.json`，下次扫描即可自动找到。项目专用文件放在 `./.mcp-security-audit/clients/`。应用设置变更后，请更新导出的文件。
 
-检查 [SQLite 快照](../scanning.md#sqlite-snapshots)时，Cherry Studio v2.2.8 使用 `--cherry-snapshot FILE`，DeepChat v1.1.5 使用 `--deepchat-snapshot FILE`，ChatWise 26.9.1 使用 `--chatwise-snapshot FILE`。添加 `--inventory` 可查看已检查的服务器列表。请仅使用通过 `VACUUM INTO` 生成的独立副本。快照可能包含对话和凭据，请妥善保管。默认扫描不会打开应用数据库。
+单独运行 `--client-info cherry-studio`，即可查看英文版输入格式、准备步骤、命令示例和已知限制。此命令不会读取配置文件或环境变量值。
+
+需要用户选择输入的 15 个档案中，2 个使用客户端已有文件，13 个使用 MCP 配置 JSON 或导出文件。对于 Cherry Studio、DeepChat 和 ChatWise，扫描器只检查所选 JSON 中的 MCP 设置。应用数据库和浏览器存储不在扫描范围内。扫描器不会索取账户凭据。详见[客户端目录](../clients.md#prepared-exports)。
 
 运行 `--list-clients` 查看 ID 和查找方式。指定客户端时只能选择一个文件，例如 `--client opencode --path ./opencode.jsonc --inventory`。扫描结果无法证明客户端实际加载了哪些配置。导出文件可能包含凭据，请勿公开。YAML 仅支持不超过 512 KiB 的单个文档，不支持锚点、别名和标签。
 
