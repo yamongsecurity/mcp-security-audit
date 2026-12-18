@@ -75,6 +75,7 @@ test('client info explains how to provide an input without inspecting settings o
   const env = { CODEX_HOME: privatePath, LLAMA_ARG_UI_CONFIG_FILE: privatePath, XDG_CONFIG_HOME: privatePath }
   for (const [id, mode, expected] of [
     ['codex', 'auto', ['.codex', 'config.toml', 'mcp_servers', 'CODEX_HOME']],
+    ['copilot-cli', 'auto', ['.mcp.json', '.github', 'mcp-config.json', 'COPILOT_HOME', 'bare']],
     ['android-studio', 'auto', ['AndroidStudio', 'mcp.json']],
     ['llama-cpp', 'auto', ['LLAMA_ARG_MCP_SERVERS_CONFIG', 'LLAMA_ARG_UI_CONFIG_FILE', 'browser']],
     ['hive', 'shared', ['mcp_servers.json', 'servers[]']],
@@ -292,6 +293,61 @@ test('shared project conventions inspect a file once and preserve the selected l
     checked.push(...ids)
   }
   assert.deepEqual(checked.sort(), shared.sort())
+})
+
+test('Copilot CLI project maps are scoped to documented files and selected profiles', t => {
+  const dir = temp(t)
+  const server = { type: 'local', command: 'node', args: ['task.js', '--token', 'DEMO_TOKEN_PRIVATE'] }
+  const bare = { DEMO_ALIAS_PRIVATE: server }
+  const alias = { mcpServers: server }
+  const write = (name, doc) => {
+    const file = path.join(dir, name)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify(doc))
+    return file
+  }
+  const scan = (code, ...args) => {
+    const p = execute([...args, '--json', '--inventory'], dir)
+    assert.equal(p.status, code, args.join(' '))
+    return JSON.parse(p.stdout)
+  }
+  for (const [name, client] of [['.mcp.json', 'Claude Code / VS Code'], ['.github/mcp.json', 'GitHub Copilot CLI']]) {
+    const file = write(name, name === '.mcp.json' ? alias : bare)
+    for (const args of [[], ['--workspace', '.'], ['--path', name]]) {
+      const result = scan(1, ...args)
+      assert.equal(result.coverage.status, 'COMPLETE')
+      assert.equal(result.files, 1)
+      assert.equal(result.servers, 1)
+      assert.equal(result.inventory[0].client, args[0] === '--path' ? null : client)
+      assert.deepEqual(result.findings.map(f => f.rule), ['ARG_SECRET'])
+    }
+    fs.unlinkSync(file)
+  }
+  const selected = ['--client', 'copilot-cli', '--path', 'selected.json']
+  const shared = write('.mcp.json', { servers: server, 'mcp.servers': { url: 'https://host.invalid' } })
+  assert.equal(scan(1).servers, 2)
+  write('.mcp.json', { servers: bare, mcpServers: { other: { url: 'https://host.invalid' } } })
+  assert.equal(scan(1).servers, 2)
+  fs.unlinkSync(shared)
+  write('selected.json', bare)
+  assert.equal(scan(0, '--path', 'selected.json').coverage.status, 'UNSUPPORTED')
+  assert.equal(scan(0, '--client', 'cursor', '--path', 'selected.json').coverage.status, 'UNSUPPORTED')
+  assert.equal(scan(1, ...selected).inventory[0].client, 'GitHub Copilot CLI')
+  write('selected.json', alias)
+  assert.equal(scan(1, ...selected).servers, 1)
+  write('.copilot/mcp-config.json', bare)
+  assert.equal(scan(0).coverage.status, 'UNSUPPORTED')
+  write('.copilot/mcp-config.json', { mcpServers: bare })
+  assert.equal(scan(1).servers, 1)
+  write('.mcp-security-audit/clients/copilot-cli.json', alias)
+  assert.equal(scan(1).servers, 2)
+  for (const doc of [{ ...bare, broken: { command: 1 } }, { mcpServers: { ...bare, command: 'invalid' } }]) {
+    write('selected.json', doc)
+    const partial = scan(2, ...selected)
+    assert.equal(partial.coverage.status, 'PARTIAL')
+    assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY'])
+    assert.deepEqual(partial.findings.map(f => f.rule), ['ARG_SECRET'])
+  }
 })
 
 test('user discovery restricts version directories and exports to safe local candidates', t => {
@@ -1387,6 +1443,8 @@ test('client adapters preserve physical credential, launch and package evidence 
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const sample = [
+    ['copilot-cli', 'json', ['{"DEMO_ALIAS_PRIVATE":{"type":"local","command":"node",',
+      '"args":["task.js","--token",', '"DEMO_TOKEN_PRIVATE"]}}'], [['ARG_SECRET', 3]]],
     ['flowise', 'json', ['{"nodes":[{"data":{"name":"customMCP","inputs":{',
       '"mcpServerConfig":' + JSON.stringify(JSON.stringify(endpoint)), '}}}],"edges":[]}'],
       [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],

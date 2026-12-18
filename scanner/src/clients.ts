@@ -3,7 +3,7 @@
 export type Layout = 'standard' | 'mcpServers' | 'servers' | 'either' | 'mcp' | 'opencode' |
   'amp.mcpServers' | 'tools.mcpServers' | 'tools.mcp.servers' | 'mcp.servers' | 'mcp_servers' |
   'extensions' | 'servers[]' | 'mcp.servers[]' | 'mcp_servers[]' | 'mcpServers[]' | 'single' | 'map' |
-  'wrapped-map' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
+  'wrapped-map' | 'shared-mcp' | 'copilot-project' | 'project-servers' | 'nomi' | 'note-gen' | 'settings.mcp.servers[]' | 'qwenpaw-card' |
   'browser-use' | 'llama-cpp' | 'llama-ui' | 'llama-server' | 'huggingchat-ui' | 'sim' | 'continue' |
   'deepchat' | 'ragflow' | 'weknora' | 'flowise' | 'langflow'
 
@@ -53,7 +53,7 @@ export const clients: Client[] = [
   client('continue', 'Continue', 'continue', [{ root: './.continue/mcpServers', directory: 'continue' }]),
   client('gemini-cli', 'Gemini CLI', 'mcpServers'),
   client('codex', 'Codex', 'standard'),
-  client('copilot-cli', 'GitHub Copilot CLI', 'mcpServers', ['./.github/mcp.json']),
+  client('copilot-cli', 'GitHub Copilot CLI', 'copilot-project', ['./.github/mcp.json']),
 
   // Known local settings.
   client('amazon-q', 'Amazon Q Developer', 'mcpServers', ['~/.aws/amazonq/default.json', './.amazonq/default.json', '~/.aws/amazonq/mcp.json', './.amazonq/mcp.json'], true),
@@ -151,7 +151,7 @@ export const clients: Client[] = [
     'Choose the JSON file passed to mcpo --config (mcpServers). A command-only launch may have no file.'),
   client('mini-agent', 'MiniMax Mini-Agent', 'mcpServers', ['~/.mini-agent/config/mcp.json', './mini_agent/config/mcp.json']),
   selectedFile('msty', 'Msty Studio', 'single',
-    'Save one MCP tool as a JSON object with a command or URL. Review other tools separately.'),
+    'Copy one STDIO / JSON object from Toolbox > Tools. For HTTP, prepare one object with url and optional headers. Review other tools separately.'),
   client('nextchat', 'NextChat', 'mcpServers', ['./app/mcp/mcp_config.json']),
   client('nomi', 'Nomi', 'nomi', ['$app/Nomi/extensions/mcp.json']),
   client('note-gen', 'NoteGen', 'note-gen', ['$data/com.codexu.NoteGen/store.json'], true),

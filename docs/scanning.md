@@ -107,6 +107,12 @@ The scanner uses the platform's application settings directory for paths startin
 
 </details>
 
+### GitHub Copilot CLI
+
+The [Copilot CLI project formats](https://github.com/github/docs/blob/509d1d74e9466df5fa749ef96e0b823a3bbcb05a/content/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers.md#L163-L200) allow `mcpServers` or a bare map of names to servers in `.mcp.json` and `.github/mcp.json`. The user file `~/.copilot/mcp-config.json` uses `mcpServers`. For a project file with a different name, use `--client copilot-cli --path FILE --inventory`. A [prepared copy](clients.md#prepared-exports) named `copilot-cli.json` accepts both project formats.
+
+Default discovery checks the current project directory. Use `--workspace .` at the repository root to include nested projects. The scanner checks each file once and keeps the shared label for `.mcp.json`. It does not walk up to parent directories, evaluate Copilot's folder trust or decide which definition takes precedence.
+
 ### VS Code and Continue
 
 **VS Code.** The scanner checks `User/mcp.json` and `User/profiles/<id>/mcp.json` under both `Code` and `Code - Insiders` in the [platform application directory](clients.md#automatic-discovery). It recognizes [generated profile IDs](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L365-L404) with up to eight lowercase hexadecimal digits and an optional minus sign. Reports use ordinals. A [profile sharing the default file](https://github.com/microsoft/vscode/blob/3891537b021d5c6a59756f56890455883d341398/src/vs/platform/userDataProfile/common/userDataProfile.ts#L196-L204) needs no second copy.

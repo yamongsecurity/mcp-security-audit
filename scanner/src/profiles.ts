@@ -111,6 +111,18 @@ function flowise(doc: Record<string, unknown>, visit: Visit) {
   if (unresolved) return 'unresolved' as const
 }
 
+function isEndpoint(value: unknown): value is Record<string, unknown> {
+  return isMap(value) && (typeof value.command === 'string' || typeof value.url === 'string')
+}
+
+// A Copilot server can be named after a container, including "mcpServers".
+// Keep a wrapper with valid children even when a sibling called "command"
+// or "url" is malformed. Environment variables and headers are string maps.
+export function isProjectServer(value: unknown) {
+  return isEndpoint(value) && !Object.entries(value).some(([key, child]) =>
+    key !== 'env' && key !== 'headers' && isEndpoint(child))
+}
+
 // A direct server object or bare alias map is ambiguous. Only accept one
 // through a profile that documents this shape, never by searching arbitrary JSON.
 export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
@@ -151,8 +163,9 @@ export function selectServers(doc: unknown, layout: Layout, visit: Visit) {
     if (Object.hasOwn(doc, 'mcpServers')) visit(doc.mcpServers, 'mcpServers')
     return
   }
-  if (layout === 'wrapped-map') {
-    if (Object.hasOwn(doc, 'mcpServers')) return visit(doc.mcpServers, 'mcpServers')
+  if (layout === 'wrapped-map' || layout === 'copilot-project') {
+    if (Object.hasOwn(doc, 'mcpServers') && !(layout === 'copilot-project' && isProjectServer(doc.mcpServers)))
+      return visit(doc.mcpServers, 'mcpServers')
     return visit(doc, 'servers')
   }
   if (layout === 'project-servers') {

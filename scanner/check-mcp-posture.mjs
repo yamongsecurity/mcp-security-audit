@@ -37,7 +37,7 @@ var clients = [
   client("continue", "Continue", "continue", [{ root: "./.continue/mcpServers", directory: "continue" }]),
   client("gemini-cli", "Gemini CLI", "mcpServers"),
   client("codex", "Codex", "standard"),
-  client("copilot-cli", "GitHub Copilot CLI", "mcpServers", ["./.github/mcp.json"]),
+  client("copilot-cli", "GitHub Copilot CLI", "copilot-project", ["./.github/mcp.json"]),
   // Known local settings.
   client("amazon-q", "Amazon Q Developer", "mcpServers", ["~/.aws/amazonq/default.json", "./.amazonq/default.json", "~/.aws/amazonq/mcp.json", "./.amazonq/mcp.json"], true),
   client("amp", "Amp", "amp.mcpServers", ["~/.config/amp/settings.json", "./.amp/settings.json"], true),
@@ -180,7 +180,7 @@ var clients = [
     "msty",
     "Msty Studio",
     "single",
-    "Save one MCP tool as a JSON object with a command or URL. Review other tools separately."
+    "Copy one STDIO / JSON object from Toolbox > Tools. For HTTP, prepare one object with url and optional headers. Review other tools separately."
   ),
   client("nextchat", "NextChat", "mcpServers", ["./app/mcp/mcp_config.json"]),
   client("nomi", "Nomi", "nomi", ["$app/Nomi/extensions/mcp.json"]),
@@ -7397,6 +7397,12 @@ function flowise(doc, visit3) {
   }
   if (unresolved) return "unresolved";
 }
+function isEndpoint(value) {
+  return isMap2(value) && (typeof value.command === "string" || typeof value.url === "string");
+}
+function isProjectServer(value) {
+  return isEndpoint(value) && !Object.entries(value).some(([key, child]) => key !== "env" && key !== "headers" && isEndpoint(child));
+}
 function selectServers(doc, layout, visit3) {
   if (layout === "huggingchat-ui" || (layout === "nomi" || layout === "llama-cpp") && Array.isArray(doc))
     return visit3(doc, "servers", true);
@@ -7433,8 +7439,9 @@ function selectServers(doc, layout, visit3) {
     if (Object.hasOwn(doc, "mcpServers")) visit3(doc.mcpServers, "mcpServers");
     return;
   }
-  if (layout === "wrapped-map") {
-    if (Object.hasOwn(doc, "mcpServers")) return visit3(doc.mcpServers, "mcpServers");
+  if (layout === "wrapped-map" || layout === "copilot-project") {
+    if (Object.hasOwn(doc, "mcpServers") && !(layout === "copilot-project" && isProjectServer(doc.mcpServers)))
+      return visit3(doc.mcpServers, "mcpServers");
     return visit3(doc, "servers");
   }
   if (layout === "project-servers") {
@@ -7914,7 +7921,7 @@ function projectInputs(root, join) {
   const project = (source, client2, file, shared = false) => ({ source, file, origin: { client: client2, scope: "project" }, shared });
   const convention = (name, source, client2, layout) => ({ ...project(source, client2, join(root, name)), layout });
   return {
-    root: convention(".mcp.json", "Claude Code project", sharedProjectLabel),
+    root: convention(".mcp.json", "Claude Code project", sharedProjectLabel, "shared-mcp"),
     mcp: convention("mcp.json", "Shared project mcp.json", "Shared MCP project", "either"),
     servers: convention("mcp_servers.json", "Shared project mcp_servers.json", "Shared MCP project", "project-servers"),
     cursor: project("Cursor project", "Cursor", join(root, ".cursor", "mcp.json")),
@@ -7926,7 +7933,10 @@ function projectInputs(root, join) {
 }
 function explicitInput(source, file) {
   const client2 = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
-  return { source, file, origin: { client: client2, scope: "unknown" } };
+  const normalized = path2.resolve(file);
+  const name = path2.basename(normalized);
+  const project = name === ".mcp.json" || name === "mcp.json" && path2.basename(path2.dirname(normalized)) === ".github";
+  return { source, file, origin: { client: client2, scope: "unknown" }, layout: project ? "shared-mcp" : void 0 };
 }
 function candidates(platform, home, cwd, env) {
   const win = platform === "win32";
@@ -8010,7 +8020,7 @@ function defaultLocations(platform, client2) {
     openakita: "<server>/SERVER_METADATA.json",
     qwenpaw: join(...qwenPawCards, "*.{yaml,yml}")
   };
-  const includeShared = client2 === "Claude Code" || client2 === "VS Code";
+  const includeShared = client2 === "Claude Code" || client2 === "VS Code" || client2 === "GitHub Copilot CLI";
   return candidates(platform, "~", ".", {}).flatMap(({ file, directory, origin }) => {
     if (directory === "exports" || origin.client !== client2 && !(includeShared && origin.client === sharedProjectLabel))
       return [];
@@ -9933,7 +9943,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
   const continueImport = options.layout === "continue";
-  const selection = options.layout === "standard" || continueImport ? void 0 : options.layout;
+  const sharedMcp = options.layout === "shared-mcp";
+  const selection = options.layout === "standard" || continueImport || sharedMcp ? void 0 : options.layout;
   const client2 = selection === "llama-server" ? llamaServer : origin.client;
   const codex = client2 === "Codex";
   const scanList = (list, prefix, scope = origin.scope, project, container = prefix, array = false, encoded) => {
@@ -9993,8 +10004,9 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   else if (codex) {
     if (Object.hasOwn(doc, "mcp_servers")) scanList(doc.mcp_servers, "mcp_servers");
   } else {
+    const container = (key) => Object.hasOwn(doc, key) && !(sharedMcp && isProjectServer(doc[key]));
     for (const key of ["mcpServers", "servers", "managedMcpServers", "context_servers"]) {
-      if (Object.hasOwn(doc, key)) {
+      if (container(key)) {
         const array = key === "mcpServers" && origin.client === "Continue" && Array.isArray(doc[key]);
         scanList(doc[key], key, key === "managedMcpServers" ? "managed" : origin.scope, void 0, key, array);
       }
@@ -10002,7 +10014,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
     const mcp = doc.mcp;
     const nested = isMap2(mcp) && Object.hasOwn(mcp, "servers");
     if (nested) scanList(mcp.servers, "mcp.servers");
-    if (Object.hasOwn(doc, "mcp.servers")) {
+    if (container("mcp.servers")) {
       scanList(doc["mcp.servers"], nested ? '["mcp.servers"]' : "mcp.servers", origin.scope, void 0, '["mcp.servers"]');
     }
     if (isMap2(doc.experimental) && Object.hasOwn(doc.experimental, "modelContextProtocolServers")) {
@@ -10013,6 +10025,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         if (isMap2(project) && Object.hasOwn(project, "mcpServers"))
           scanList(project.mcpServers, "projects[" + (i + 1) + "].mcpServers", "project", key);
       });
+    if (sharedMcp && !matchedContainer && Object.values(doc).some(isProjectServer))
+      scanList(doc, "servers");
     if (continueImport && !matchedContainer && (Object.hasOwn(doc, "command") || Object.hasOwn(doc, "url")))
       scanList([doc], "server", origin.scope, void 0, "server", true);
   }
@@ -10042,7 +10056,7 @@ function settings(profile) {
     case "cline":
       return "mcpServers. CLINE_MCP_SETTINGS_PATH can override the CLI file.";
     case "copilot-cli":
-      return "mcpServers. COPILOT_HOME can override the user directory.";
+      return "mcpServers in the user file. COPILOT_HOME can override the user directory.\nProject files accept mcpServers or a bare map of server names to settings. The scanner does not search parent directories.";
     case "continue":
       return "JSON or YAML MCP settings. CONTINUE_GLOBAL_DIR can override the user directory.";
     case "qwenpaw":
