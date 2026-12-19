@@ -17,6 +17,7 @@ import { clients, discoveryMode, type Client } from './clients'
 import { exitCode, finish, render, type Scan } from './report'
 import { sarif } from './sarif'
 import { advisorySnapshot, lockPackages, type SupplyInputs } from './supply-chain'
+import { inspectToolLists, maxLists } from './tool-lists'
 
 export { advisorySnapshot }
 
@@ -24,7 +25,8 @@ export { locations, parseConfig } from './inputs'
 export { inspect } from './inspect'
 
 const usage =
-  'Usage: node scanner/check-mcp-posture.mjs [--list-clients | --client-info ID] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]'
+  'Usage: node scanner/check-mcp-posture.mjs [--list-clients | --client-info ID] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]\n' +
+  '       node scanner/check-mcp-posture.mjs --tools-list FILE [--tools-list FILE ... | --previous-tools-list FILE] [--json | --sarif [--repository-root DIR]]'
 const help = [
   usage,
   '',
@@ -40,6 +42,9 @@ const help = [
   '  --workspace DIR   Search for project configs up to five levels deep.',
   '  --require-proxy   Warn about missing proxy settings on selected launchers.',
   '  --inventory       List all recognized servers, including those without findings.',
+  '  --tools-list FILE  Review a saved tools/list JSON response instead of scanning settings.',
+  '                    Repeat for up to ' + maxLists + ' lists to review name collisions. No servers are contacted.',
+  '  --previous-tools-list FILE  Compare one current list with a trusted copy from the same server and scope.',
   '  --emit-baseline   Print a private baseline for one --path or --workspace to stdout.',
   '  --baseline FILE   Compare one --path or --workspace with a saved baseline.',
   '  --policy FILE     Apply comparison severities and expiring exceptions. Requires --baseline.',
@@ -83,6 +88,8 @@ function main(argv: string[]) {
   if (asSarif && (json || inventory)) return usageError(json)
   const custom: Input[] = []
   const workspaces = []
+  const toolFiles: string[] = []
+  let previousTools: string | undefined
   for (let i = 0; i < argv.length; i++) {
     if (['--json', '--sarif', '--require-proxy', '--inventory', '--supply-chain', '--emit-baseline'].includes(argv[i])) continue
     if (argv[i] === '--baseline' && !baseline && argv[i + 1] && !argv[i + 1].startsWith('--')) {
@@ -115,6 +122,14 @@ function main(argv: string[]) {
       custom.push(explicitInput('Custom #' + (custom.length + 1), argv[++i]))
       continue
     }
+    if (argv[i] === '--tools-list' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      toolFiles.push(argv[++i])
+      continue
+    }
+    if (argv[i] === '--previous-tools-list' && !previousTools && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      previousTools = argv[++i]
+      continue
+    }
     if (argv[i] === '--workspace' && argv[i + 1] && !argv[i + 1].startsWith('--')) {
       workspaces.push(argv[++i])
       continue
@@ -128,7 +143,10 @@ function main(argv: string[]) {
     custom[0].layout = client.layout
     custom[0].allowImport = true
   }
-  const automatic = !custom.length && !workspaces.length
+  if (previousTools && toolFiles.length !== 1) return usageError(json)
+  if (toolFiles.length && (toolFiles.length > maxLists || custom.length || workspaces.length || requireProxy ||
+    inventory || supplyChain || lockfile || baseline || emit || policyFile)) return usageError(json)
+  const automatic = !custom.length && !workspaces.length && !toolFiles.length
   if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json)
   if (emit && (baseline || json || asSarif || inventory || supplyChain || requireProxy)) return usageError(json)
   if (policyFile && !baseline) return usageError(json)
@@ -140,6 +158,7 @@ function main(argv: string[]) {
   }
   if (inventory) scan.inventory = []
   if (baseline) scan.comparison = incomplete()
+  if (toolFiles.length) scan.toolLists = { tools: 0, ...(previousTools && { comparison: { status: 'INCOMPLETE' } }) }
   let lines
   if (root) {
     try {
@@ -148,6 +167,10 @@ function main(argv: string[]) {
       scan.errors.push(reportError('Repository', error))
       return output(scan, json, asSarif)
     }
+  }
+  if (scan.toolLists) {
+    inspectToolLists(scan, scan.toolLists, toolFiles, previousTools, lines)
+    return output(scan, json, asSarif)
   }
   let capture: Capture | undefined
   let policy: Policy = { rules: {}, exceptions: new Map() }

@@ -3,6 +3,7 @@ import type { ScanError, WalkLimit } from './inputs'
 import type { InventoryEntry } from './inventory'
 import type { Finding, Severity } from './model'
 import type { SupplyEntry, SupplyInputs } from './supply-chain'
+import type { ToolLists } from './tool-lists'
 
 const statuses = {
   COMPLETE: 'Inspected all recognized entries in scope.',
@@ -19,6 +20,7 @@ export interface Scan {
   counts: Record<Severity, number>
   findings: Finding[]
   inventory?: InventoryEntry[]
+  toolLists?: ToolLists
   comparison?: Comparison
   supplyChain?: { snapshot: SupplyInputs['snapshot'], entries: SupplyEntry[] }
   errors: ScanError[]
@@ -30,7 +32,9 @@ export interface Scan {
 }
 
 // Coverage and severity are independent. A partial scan may still find HIGH risks.
-function statusOf({ servers, errors, coverage }: Scan): keyof typeof statuses {
+function statusOf({ servers, errors, coverage, toolLists, files }: Scan): keyof typeof statuses {
+  // A complete list may contain no tools and never implies a configured server.
+  if (toolLists) return errors.length ? (files ? 'PARTIAL' : 'ERROR') : 'COMPLETE'
   const inspected = servers > 0 || coverage.empty.length > 0
   if (errors.length) return inspected ? 'PARTIAL' : 'ERROR'
   if (coverage.limits.length) return 'PARTIAL'
@@ -50,21 +54,26 @@ export function exitCode(report: Report) {
 }
 
 export function render(report: Report) {
-  const { files, servers, counts, errors, findings, coverage } = report
+  const { files, servers, counts, errors, findings, coverage, toolLists } = report
+  const entries = toolLists ? toolLists.tools + (toolLists.tools === 1 ? ' tool' : ' tools')
+    : servers + (servers === 1 ? ' server' : ' servers')
+  const status = toolLists && coverage.status === 'ERROR' ? 'No usable current tool list.' : statuses[coverage.status]
   const output = [
-    'MCP posture | offline configuration review',
+    toolLists ? 'MCP posture | offline tool list review' : 'MCP posture | offline configuration review',
     files +
       (files === 1 ? ' file, ' : ' files, ') +
-      servers +
-      (servers === 1 ? ' server' : ' servers') +
+      entries +
       ' | HIGH ' +
       counts.HIGH +
       '  WARN ' +
       counts.WARN +
       '  INFO ' +
       counts.INFO,
-    'Coverage: ' + coverage.status + ' | ' + statuses[coverage.status],
+    'Coverage: ' + coverage.status + ' | ' + status,
   ]
+  const delta = toolLists?.comparison
+  if (delta) output.push('[TOOL COMPARISON] ' + delta.status + (delta.status === 'COMPARED'
+    ? ' | added=' + delta.added + ' changed=' + delta.changed + ' removed=' + delta.removed : ''))
   for (const e of errors) output.push('[ERROR] ' + e.source + ' | ' + e.message)
   for (const source of coverage.unsupported) output.push('[UNSUPPORTED] ' + source + ' | No recognized MCP server list.')
   for (const source of coverage.empty) output.push('[EMPTY] ' + source + ' | Empty server list.')

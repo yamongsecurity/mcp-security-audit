@@ -51,6 +51,31 @@
         }
       }
     },
+    "toolLists": {
+      "description": "Only for explicit tools/list snapshots. Files and tools count usable current inputs. No server declarations are inferred.",
+      "type": "object",
+      "required": ["tools"],
+      "properties": {
+        "tools": { "$ref": "#/definitions/count" },
+        "comparison": {
+          "oneOf": [
+            {
+              "type": "object", "required": ["status"],
+              "properties": { "status": { "const": "INCOMPLETE" } }
+            },
+            {
+              "type": "object", "required": ["status", "added", "changed", "removed"],
+              "properties": {
+                "status": { "const": "COMPARED" },
+                "added": { "$ref": "#/definitions/count" },
+                "changed": { "$ref": "#/definitions/count" },
+                "removed": { "$ref": "#/definitions/count" }
+              }
+            }
+          ]
+        }
+      }
+    },
     "supplyChain": {
       "type": "object",
       "required": ["snapshot", "entries"],

@@ -247,12 +247,19 @@ const inputMessages = {
   YAML_TOO_LARGE: 'YAML exceeds the 512 KiB limit.',
   INVALID_TOML: 'Invalid or unsupported TOML.',
   INVALID_JSON: 'Invalid JSON or JSONC.',
+  DUPLICATE_KEY: 'Tool list contains duplicate JSON object keys. Export an unambiguous response.',
+  UNSAFE_NUMBER: 'Tool list contains a non-finite number or an integer outside the safe range.',
+  INVALID_TOOL_LIST: 'Expected a tools/list result or response with a tools array.',
+  INVALID_TOOL: 'Invalid tool entry. Check the name, schemas, annotations and header mappings.',
+  TOOL_LIST_PAGE: 'More pages may exist. Supply the complete tools/list result without a next cursor.',
+  TOOL_LIST_LIMIT: 'Tool count exceeds the 10,000 entry limit.',
+  AMBIGUOUS_TOOLS: 'Comparison requires unique tool names within each list.',
   INVALID_CONFIG: 'Expected a configuration object.',
   NOT_FOUND: 'Local file or directory not found.',
   PERMISSION_DENIED: 'Permission denied. Check local read access.',
   READ_FAILED: 'Could not read the local input.',
 }
-function inputFailure(code: keyof typeof inputMessages) {
+export function inputFailure(code: keyof typeof inputMessages) {
   return Object.assign(new Error(), { code })
 }
 export function inputError(code: keyof typeof inputMessages): never {
@@ -434,7 +441,7 @@ function openLocal(full: string) {
   )
 }
 
-function readText(full: string, yaml = false) {
+function readText(full: string, yaml = false, strict = false) {
   const fd = openLocal(full)
   try {
     const stat = fs.fstatSync(fd)
@@ -449,19 +456,28 @@ function readText(full: string, yaml = false) {
       bytes += n
     }
     if (bytes !== stat.size) inputError('CHANGED')
+    if (strict) {
+      try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(buf.subarray(0, bytes))
+      } catch {
+        inputError('INVALID_JSON')
+      }
+    }
     return buf.toString('utf8', 0, bytes)
   } finally {
     fs.closeSync(fd)
   }
 }
 
-export function readLocalJson(file: string, lines?: SourceLines, index = false) {
+export function readLocalJson(file: string, lines?: SourceLines, mode?: 'index' | 'tools') {
   const full = resolveLocalPath(file)
-  const mark = index ? lines?.marker(full) : undefined
-  if (!index) lines?.relative(full)
-  const text = readText(full).replace(/^\uFEFF/, '')
+  const mark = mode ? lines?.marker(full) : undefined
+  if (!mode) lines?.relative(full)
+  // Reject ambiguous definitions and bound schema traversal in every output format.
+  const strict = mode === 'tools'
+  const text = readText(full, false, strict).replace(/^\uFEFF/, '')
   const doc: unknown = JSON.parse(text)
-  if (mark) indexJson(text, doc, mark)
+  if (mark || strict) indexJson(text, doc, mark, strict)
   return doc
 }
 

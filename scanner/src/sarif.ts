@@ -50,7 +50,7 @@ function descriptor(finding: Finding) {
 }
 
 export function sarif(report: Report): Log {
-  const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report
+  const { findings, files, servers, counts, coverage, schemaVersion, supplyChain, toolLists } = report
   // Exception selectors and change IDs stay in local reports.
   const { changes, exceptions, ...comparison } = report.comparison ?? {}
   const byId = new Map(findings.map(f => [ruleId(f), f]))
@@ -89,7 +89,7 @@ export function sarif(report: Report): Log {
         toolExecutionNotifications: notifications(report),
       }],
       properties: { schemaVersion, files, servers, counts, coverage, ...(supplyChain && { supplyChain }),
-        ...(report.comparison && { comparison }) },
+        ...(report.comparison && { comparison }), ...(toolLists && { toolLists }) },
     }],
   }
 }

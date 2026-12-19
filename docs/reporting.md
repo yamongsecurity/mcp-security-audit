@@ -16,6 +16,7 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 - Interpret `coverage.status` and `counts` separately. For example, a partial scan can still find a HIGH issue. Review `coverage.empty`, `coverage.unsupported`, `coverage.limits` and `errors` before deciding a configuration passed. If you expect a specific number of servers, check `servers` as well.
 - `--inventory` adds an `inventory` array with one entry per inspected declaration. Locations use file and server ordinals. They can change across scans.
 - [`--supply-chain`](supply-chain.md) adds `supplyChain.snapshot` and `supplyChain.entries`. `coverage.status` describes configuration inspection. Consult the separate snapshot and per-source statuses for package coverage.
+- [`--tools-list`](#tool-list-reports) selects a separate offline review of saved tool definitions. Check `toolLists.tools` for its scope.
 - `findings` can include recognized public package names and credential variable names. Review reports before sharing. Values are masked. The schema describes structure and cannot verify redaction.
 
 | CLI exit | Scan output | CI interpretation |
@@ -63,6 +64,24 @@ The example inspects six servers. Its coverage section looks like this.
 > [!IMPORTANT]
 > **Empty or incomplete scans can exit with code 0.** Unrecognized configurations and workspace limits alone do not change the exit code.
 
+### Tool list reports
+
+```sh
+node scanner/check-mcp-posture.mjs --tools-list tests/fixtures/tools-list.json --json
+```
+
+For [saved tool lists](scanning.md#tool-list-snapshots), `files` counts usable current lists, including empty lists. `servers` is always zero because the scan reads no configuration declarations. `toolLists.tools` counts inspected current definitions, including repeated names. The previous list contributes to none of these counts. In SARIF, the same summary appears under `runs[0].properties`.
+
+| Result | Interpretation |
+| --- | --- |
+| `COMPLETE` | All selected lists were inspected. A complete empty list is valid. Check the tool count before passing a job. |
+| `PARTIAL` | Some current input was usable. A page, invalid entry, unreadable file or ambiguous comparison prevented full inspection. |
+| `ERROR` | No current list was usable. |
+
+The four tool rules use WARN. Input errors exit 2 and preserve warnings from usable current entries. When comparing, `toolLists.comparison.status` is `COMPARED` with `added`, `changed` and `removed` counts, or `INCOMPLETE` with no counts. Duplicate names within either list prevent comparison. The scanner checks definitions as parsed JSON, without fetching references or validating the entire JSON Schema dialect. Duplicate JSON object keys, non-finite numbers and integers outside the JavaScript safe range are input errors.
+
+Locations use one-based file and tool positions, for example `List #2 tools[1].inputSchema`. One representative match per instruction or header rule is reported for each tool. Removed tools point into the previous list. Repository SARIF includes relative filenames and lines for both current and previous inputs. Keep private snapshots outside published repositories and reports.
+
 ## Baseline comparison
 
 Use [`--emit-baseline`](policy.md#create-and-compare-a-baseline) with one explicit input. It prints a private baseline on stdout and exits 0 on success. HIGH findings still produce a baseline, a warning on stderr and exit 1. Input and usage errors exit 2 with empty stdout.
@@ -105,7 +124,7 @@ The [OASIS SARIF 2.1.0 Errata 01 schema](https://docs.oasis-open.org/sarif/sarif
 node scanner/check-mcp-posture.mjs --path tests/fixtures/annotations.jsonc --sarif --repository-root .
 ```
 
-The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-root DIR` requires `--sarif` and an explicit `--path` or `--workspace`. Resolve arguments from the current directory. The root bounds the configuration, workspace, baseline, policy and npm lockfile. Use a project directory on local storage and review filenames before sharing. This mode does not invoke Git or check whether files are tracked.
+The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-root DIR` requires `--sarif` and an explicit `--path`, `--workspace` or `--tools-list`. Resolve arguments from the current directory. The root bounds every selected input, including previous tool lists, baselines, policies and npm lockfiles. Use a project directory on local storage and review filenames before sharing. This mode does not invoke Git or check whether files are tracked.
 
 - `physicalLocation.artifactLocation.uri` is a percent-encoded relative file URI. `physicalLocation.region.startLine` starts at 1. Logical locations remain available. No absolute checkout path is included.
 - The scanner uses the source of the selected setting or argument. A missing safeguard points to its containing declaration. An aggregate finding can point to a representative entry. A lockfile-only match points to the lockfile version. If both sources match, the launch declaration takes priority.

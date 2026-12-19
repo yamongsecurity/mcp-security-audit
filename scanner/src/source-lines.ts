@@ -10,9 +10,10 @@ export interface Point {
 
 export type Mark = (parent: object, key: string, line: number) => void
 export type Locate = (field: string, member?: string | number) => Point | undefined
+const maxEntries = 300_000
 
 // Use parsed object identity, never the display ordinal, an alias search or a
-// substring of a credential. The index is only built for repository SARIF.
+// substring of a credential. Only repository SARIF stores the index.
 export class SourceLines {
   private readonly lines = new WeakMap<object, Map<string, Point>>()
 
@@ -31,7 +32,7 @@ export class SourceLines {
     const uri = this.relative(full)
     let count = 0
     return (parent, key, line) => {
-      if (++count > 300_000) throw Object.assign(new Error(), { code: 'LOCATION_LIMIT' })
+      if (++count > maxEntries) throw Object.assign(new Error(), { code: 'LOCATION_LIMIT' })
       let fields = this.lines.get(parent)
       if (!fields) this.lines.set(parent, fields = new Map())
       // TOML subtables revisit their containing keys. JSON permits duplicate
@@ -48,9 +49,10 @@ export class SourceLines {
 
 // JSON.parse has already validated the input. Walk the same tokens in source
 // order so duplicate keys use the last value and numeric keys keep their lines.
-export function indexJson(text: string, doc: unknown, mark: Mark) {
-  type Frame = { value: unknown, index: number, key?: string }
+export function indexJson(text: string, doc: unknown, mark?: Mark, strict = false) {
+  type Frame = { value: unknown, index: number, key?: string, keys?: Set<string> }
   const stack: Frame[] = []
+  let count = 0
   let line = 1
   for (const [token] of text.matchAll(/\r\n?|\n|"(?:[^"\\]|\\.)*"|[{}\[\]]|[^\s,:"{}\[\]]+/g)) {
     if (token[0] === '\n' || token[0] === '\r') {
@@ -65,7 +67,10 @@ export function indexJson(text: string, doc: unknown, mark: Mark) {
     let value = doc
     if (frame) {
       if (frame.index < 0 && frame.key === undefined) {
-        frame.key = JSON.parse(token)
+        const key: string = JSON.parse(token)
+        if (frame.keys?.has(key)) throw Object.assign(new Error(), { code: 'DUPLICATE_KEY' })
+        frame.keys?.add(key)
+        frame.key = key
         continue
       }
       const key = frame.key ?? String(frame.index++)
@@ -73,13 +78,17 @@ export function indexJson(text: string, doc: unknown, mark: Mark) {
       const parent = frame.value
       value = undefined
       if ((isMap(parent) || Array.isArray(parent)) && Object.hasOwn(parent, key)) {
-        mark(parent, key, line)
+        if (strict && ++count > maxEntries) throw Object.assign(new Error(), { code: 'LOCATION_LIMIT' })
+        mark?.(parent, key, line)
         value = Array.isArray(parent) ? parent[Number(key)] : parent[key]
+        if (strict && typeof value === 'number' &&
+          (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))))
+          throw Object.assign(new Error(), { code: 'UNSAFE_NUMBER' })
       }
     }
     if (token === '{' || token === '[') {
       if (stack.length >= 64) throw Object.assign(new Error(), { code: 'LOCATION_LIMIT' })
-      stack.push({ value, index: token === '[' ? 0 : -1 })
+      stack.push({ value, index: token === '[' ? 0 : -1, keys: strict && token === '{' ? new Set() : undefined })
     }
   }
 }

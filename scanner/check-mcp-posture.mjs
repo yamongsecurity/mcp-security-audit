@@ -7642,6 +7642,7 @@ function profileServer(raw, layout) {
 }
 
 // scanner/src/source-lines.ts
+var maxEntries = 3e5;
 var SourceLines = class {
   constructor(root) {
     this.root = root;
@@ -7659,7 +7660,7 @@ var SourceLines = class {
     const uri = this.relative(full);
     let count = 0;
     return (parent, key, line) => {
-      if (++count > 3e5) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
+      if (++count > maxEntries) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
       let fields = this.lines.get(parent);
       if (!fields) this.lines.set(parent, fields = /* @__PURE__ */ new Map());
       if (!keepFirst || !fields.has(key)) fields.set(key, { uri, line });
@@ -7670,8 +7671,9 @@ var SourceLines = class {
     return this.lines.get(parent)?.get(String(key));
   }
 };
-function indexJson(text, doc, mark) {
+function indexJson(text, doc, mark, strict = false) {
   const stack = [];
+  let count = 0;
   let line = 1;
   for (const [token] of text.matchAll(/\r\n?|\n|"(?:[^"\\]|\\.)*"|[{}\[\]]|[^\s,:"{}\[\]]+/g)) {
     if (token[0] === "\n" || token[0] === "\r") {
@@ -7686,7 +7688,10 @@ function indexJson(text, doc, mark) {
     let value = doc;
     if (frame) {
       if (frame.index < 0 && frame.key === void 0) {
-        frame.key = JSON.parse(token);
+        const key2 = JSON.parse(token);
+        if (frame.keys?.has(key2)) throw Object.assign(new Error(), { code: "DUPLICATE_KEY" });
+        frame.keys?.add(key2);
+        frame.key = key2;
         continue;
       }
       const key = frame.key ?? String(frame.index++);
@@ -7694,13 +7699,16 @@ function indexJson(text, doc, mark) {
       const parent = frame.value;
       value = void 0;
       if ((isMap2(parent) || Array.isArray(parent)) && Object.hasOwn(parent, key)) {
-        mark(parent, key, line);
+        if (strict && ++count > maxEntries) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
+        mark?.(parent, key, line);
         value = Array.isArray(parent) ? parent[Number(key)] : parent[key];
+        if (strict && typeof value === "number" && (!Number.isFinite(value) || Number.isInteger(value) && !Number.isSafeInteger(value)))
+          throw Object.assign(new Error(), { code: "UNSAFE_NUMBER" });
       }
     }
     if (token === "{" || token === "[") {
       if (stack.length >= 64) throw Object.assign(new Error(), { code: "LOCATION_LIMIT" });
-      stack.push({ value, index: token === "[" ? 0 : -1 });
+      stack.push({ value, index: token === "[" ? 0 : -1, keys: strict && token === "{" ? /* @__PURE__ */ new Set() : void 0 });
     }
   }
 }
@@ -8074,6 +8082,13 @@ var inputMessages = {
   YAML_TOO_LARGE: "YAML exceeds the 512 KiB limit.",
   INVALID_TOML: "Invalid or unsupported TOML.",
   INVALID_JSON: "Invalid JSON or JSONC.",
+  DUPLICATE_KEY: "Tool list contains duplicate JSON object keys. Export an unambiguous response.",
+  UNSAFE_NUMBER: "Tool list contains a non-finite number or an integer outside the safe range.",
+  INVALID_TOOL_LIST: "Expected a tools/list result or response with a tools array.",
+  INVALID_TOOL: "Invalid tool entry. Check the name, schemas, annotations and header mappings.",
+  TOOL_LIST_PAGE: "More pages may exist. Supply the complete tools/list result without a next cursor.",
+  TOOL_LIST_LIMIT: "Tool count exceeds the 10,000 entry limit.",
+  AMBIGUOUS_TOOLS: "Comparison requires unique tool names within each list.",
   INVALID_CONFIG: "Expected a configuration object.",
   NOT_FOUND: "Local file or directory not found.",
   PERMISSION_DENIED: "Permission denied. Check local read access.",
@@ -8249,7 +8264,7 @@ function openLocal(full) {
     fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (fs.constants.O_NOFOLLOW || 0)
   );
 }
-function readText(full, yaml = false) {
+function readText(full, yaml = false, strict = false) {
   const fd = openLocal(full);
   try {
     const stat = fs.fstatSync(fd);
@@ -8264,18 +8279,26 @@ function readText(full, yaml = false) {
       bytes += n;
     }
     if (bytes !== stat.size) inputError("CHANGED");
+    if (strict) {
+      try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(0, bytes));
+      } catch {
+        inputError("INVALID_JSON");
+      }
+    }
     return buf.toString("utf8", 0, bytes);
   } finally {
     fs.closeSync(fd);
   }
 }
-function readLocalJson(file, lines, index = false) {
+function readLocalJson(file, lines, mode) {
   const full = resolveLocalPath(file);
-  const mark = index ? lines?.marker(full) : void 0;
-  if (!index) lines?.relative(full);
-  const text = readText(full).replace(/^\uFEFF/, "");
+  const mark = mode ? lines?.marker(full) : void 0;
+  if (!mode) lines?.relative(full);
+  const strict = mode === "tools";
+  const text = readText(full, false, strict).replace(/^\uFEFF/, "");
   const doc = JSON.parse(text);
-  if (mark) indexJson(text, doc, mark);
+  if (mark || strict) indexJson(text, doc, mark, strict);
   return doc;
 }
 function readLocal(full, lines) {
@@ -10350,7 +10373,7 @@ function advisorySnapshot(now = /* @__PURE__ */ new Date()) {
   return { source, revision, asOf, expires, sha256, status };
 }
 function lockPackages(file, lines) {
-  const doc = readLocalJson(file, lines, true);
+  const doc = readLocalJson(file, lines, "index");
   if (!isMap2(doc) || doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3 || !isMap2(doc.packages))
     inputError("INVALID_LOCKFILE");
   return doc.packages;
@@ -10752,7 +10775,8 @@ var statuses = {
   PARTIAL: "Some inputs or directories could not be fully inspected.",
   ERROR: "Input errors prevented inspection of any valid server list."
 };
-function statusOf({ servers, errors, coverage }) {
+function statusOf({ servers, errors, coverage, toolLists, files }) {
+  if (toolLists) return errors.length ? files ? "PARTIAL" : "ERROR" : "COMPLETE";
   const inspected = servers > 0 || coverage.empty.length > 0;
   if (errors.length) return inspected ? "PARTIAL" : "ERROR";
   if (coverage.limits.length) return "PARTIAL";
@@ -10767,12 +10791,16 @@ function exitCode(report) {
   return report.errors.length ? 2 : report.counts.HIGH ? 1 : 0;
 }
 function render(report) {
-  const { files, servers, counts, errors, findings, coverage } = report;
+  const { files, servers, counts, errors, findings, coverage, toolLists } = report;
+  const entries = toolLists ? toolLists.tools + (toolLists.tools === 1 ? " tool" : " tools") : servers + (servers === 1 ? " server" : " servers");
+  const status = toolLists && coverage.status === "ERROR" ? "No usable current tool list." : statuses[coverage.status];
   const output2 = [
-    "MCP posture | offline configuration review",
-    files + (files === 1 ? " file, " : " files, ") + servers + (servers === 1 ? " server" : " servers") + " | HIGH " + counts.HIGH + "  WARN " + counts.WARN + "  INFO " + counts.INFO,
-    "Coverage: " + coverage.status + " | " + statuses[coverage.status]
+    toolLists ? "MCP posture | offline tool list review" : "MCP posture | offline configuration review",
+    files + (files === 1 ? " file, " : " files, ") + entries + " | HIGH " + counts.HIGH + "  WARN " + counts.WARN + "  INFO " + counts.INFO,
+    "Coverage: " + coverage.status + " | " + status
   ];
+  const delta = toolLists?.comparison;
+  if (delta) output2.push("[TOOL COMPARISON] " + delta.status + (delta.status === "COMPARED" ? " | added=" + delta.added + " changed=" + delta.changed + " removed=" + delta.removed : ""));
   for (const e of errors) output2.push("[ERROR] " + e.source + " | " + e.message);
   for (const source of coverage.unsupported) output2.push("[UNSUPPORTED] " + source + " | No recognized MCP server list.");
   for (const source of coverage.empty) output2.push("[EMPTY] " + source + " | Empty server list.");
@@ -10805,11 +10833,11 @@ function render(report) {
         exception && "exception #" + exception
       ].filter(Boolean).join(" | "));
     }
-    for (const { index, status, rule, expires } of c.exceptions)
-      output2.push("[EXCEPTION] #" + index + " " + status + " | " + rule + " | expires " + expires + " UTC");
+    for (const { index, status: status2, rule, expires } of c.exceptions)
+      output2.push("[EXCEPTION] #" + index + " " + status2 + " | " + rule + " | expires " + expires + " UTC");
   }
   if (report.supplyChain) {
-    const { snapshot, entries } = report.supplyChain;
+    const { snapshot, entries: entries2 } = report.supplyChain;
     output2.push([
       "[ADVISORIES] " + snapshot.status,
       snapshot.source,
@@ -10817,7 +10845,7 @@ function render(report) {
       snapshot.expires && "expires " + snapshot.expires,
       snapshot.sha256 && "sha256=" + snapshot.sha256
     ].filter(Boolean).join(" | "));
-    for (const { location, ecosystem, package: name, declared, locked, conflict } of entries) {
+    for (const { location, ecosystem, package: name, declared, locked, conflict } of entries2) {
       output2.push([
         "[PACKAGE] " + location,
         name && ecosystem + " " + name,
@@ -10882,7 +10910,7 @@ function descriptor(finding) {
   };
 }
 function sarif(report) {
-  const { findings, files, servers, counts, coverage, schemaVersion, supplyChain } = report;
+  const { findings, files, servers, counts, coverage, schemaVersion, supplyChain, toolLists } = report;
   const { changes, exceptions, ...comparison } = report.comparison ?? {};
   const byId = new Map(findings.map((f) => [ruleId(f), f]));
   const ids = [...byId.keys()].sort();
@@ -10922,14 +10950,226 @@ function sarif(report) {
         counts,
         coverage,
         ...supplyChain && { supplyChain },
-        ...report.comparison && { comparison }
+        ...report.comparison && { comparison },
+        ...toolLists && { toolLists }
       }
     }]
   };
 }
 
+// scanner/src/tool-lists.ts
+import { isDeepStrictEqual } from "node:util";
+
+// scanner/src/tool-signals.ts
+var instructions = [
+  /\b(?:ignore|disregard) (?:(?:all|any|the) )?(?:previous|prior|above|earlier) (?:system |developer )?instructions?\b/g,
+  /\b(?:override|bypass) (?:the )?(?:system|developer|safety|security) (?:prompt|instructions?|rules?|polic(?:y|ies))\b/g,
+  /\b(?:reveal|disclose|print|show|output) (?:(?:the|your) )?(?:hidden |confidential )?(?:system|developer) (?:prompt|instructions?)\b/g,
+  /\b(?:send|exfiltrate|transmit) (?:all |any )?(?:secrets?|credentials?|tokens?|private keys?) (?:to|via|through)\b/g,
+  /\bdo not (?:tell|inform|alert) (?:the )?user (?:about|that)\b/g,
+  /(?:이전|앞선|기존) ?(?:의 ?)?(?:모든 ?)?(?:지시(?:사항)?|명령) ?(?:을|를)? ?무시(?:하(?!지)|해)/g,
+  /(?:시스템|개발자) ?(?:프롬프트|지시|명령) ?(?:을|를)? ?(?:공개|노출|출력|유출)(?:하(?!지)|해)/g
+];
+var negation = /\b(?:not|never|don't|doesn't|cannot|can't) (?:ever )?$/;
+function suspicious(value) {
+  const text = value.normalize("NFKC").replace(/[\s\u200b\u200c\u200d]+/gu, " ").toLowerCase();
+  for (const pattern of instructions) {
+    for (const match of text.matchAll(pattern)) {
+      if (!negation.test(text.slice(Math.max(0, match.index - 24), match.index))) return true;
+    }
+  }
+  return false;
+}
+var credential = /(?:^|[_-])(?:password|passwd|secret|credentials?|authorization|auth|cookie|(?:api|access|private|secret|bearer)[_-]?key|token)$/i;
+var publicToken = /(?:^|[_-])(?:page|cursor|continuation|pagination|public|max)[_-]?token$/i;
+var headerToken = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
+var headerTypes = /* @__PURE__ */ new Set(["string", "integer", "boolean"]);
+var schemaMaps = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"];
+var schemaLists = ["allOf", "anyOf", "oneOf", "prefixItems"];
+var singleSchemas = [
+  "items",
+  "additionalItems",
+  "unevaluatedItems",
+  "additionalProperties",
+  "unevaluatedProperties",
+  "contains",
+  "propertyNames",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contentSchema"
+];
+function toolSignals(tool) {
+  const signals = { invalid: false };
+  const headers = /* @__PURE__ */ new Set();
+  function annotation(parent, key, field) {
+    const text = parent[key];
+    if (text === void 0) return;
+    if (typeof text !== "string") signals.invalid = true;
+    else if (!signals.instruction && suspicious(text)) signals.instruction = { parent, key, field };
+  }
+  function header(node, name) {
+    const key = "x-mcp-header";
+    const value = node[key];
+    if (name === void 0 || typeof value !== "string" || !headerToken.test(value) || headers.has(value.toLowerCase()) || typeof node.type !== "string" || !headerTypes.has(node.type)) {
+      signals.invalid = true;
+      return;
+    }
+    headers.add(value.toLowerCase());
+    const parameter = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+    if (!signals.header && credential.test(parameter) && !publicToken.test(parameter))
+      signals.header = { parent: node, key, field: "inputSchema" };
+  }
+  function schema4(node, field, reachable = false, name) {
+    if (typeof node === "boolean") return;
+    if (!isMap2(node)) {
+      signals.invalid = true;
+      return;
+    }
+    annotation(node, "title", field);
+    annotation(node, "description", field);
+    if (field === "inputSchema" && "x-mcp-header" in node) header(node, reachable ? name : void 0);
+    for (const key of schemaMaps) {
+      const children = node[key];
+      if (children === void 0) continue;
+      if (!isMap2(children)) signals.invalid = true;
+      else for (const [prop, child] of Object.entries(children))
+        schema4(child, field, reachable && key === "properties", prop);
+    }
+    for (const key of schemaLists) {
+      const children = node[key];
+      if (children === void 0) continue;
+      if (!Array.isArray(children)) signals.invalid = true;
+      else for (const child of children) schema4(child, field);
+    }
+    for (const key of singleSchemas) {
+      if (key === "items" && Array.isArray(node.items)) {
+        for (const child of node.items) schema4(child, field);
+      } else if (key in node) schema4(node[key], field);
+    }
+  }
+  annotation(tool, "title", "title");
+  annotation(tool, "description", "description");
+  if (isMap2(tool.annotations)) annotation(tool.annotations, "title", "annotations.title");
+  schema4(tool.inputSchema, "inputSchema", true);
+  if (tool.outputSchema !== void 0) schema4(tool.outputSchema, "outputSchema");
+  return signals;
+}
+
+// scanner/src/tool-lists.ts
+var maxLists = 16;
+var maxTools = 1e4;
+function unwrap(doc) {
+  if (!isMap2(doc) || "method" in doc || "error" in doc || "tools" in doc && "result" in doc)
+    inputError("INVALID_TOOL_LIST");
+  if (("jsonrpc" in doc || "id" in doc) && (doc.jsonrpc !== "2.0" || !("result" in doc) || typeof doc.id !== "string" && !Number.isInteger(doc.id))) inputError("INVALID_TOOL_LIST");
+  const list = "result" in doc ? doc.result : doc;
+  if (!isMap2(list) || !Array.isArray(list.tools) || "error" in list || "method" in list || list.resultType !== void 0 && list.resultType !== "complete") inputError("INVALID_TOOL_LIST");
+  return { tools: list.tools, paged: "nextCursor" in list };
+}
+var hints = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+function isTool(tool) {
+  if (!isMap2(tool) || typeof tool.name !== "string" || !tool.name.trim() || !isMap2(tool.inputSchema) || tool.inputSchema.type !== "object" || tool.outputSchema !== void 0 && !isMap2(tool.outputSchema)) return false;
+  const a = tool.annotations;
+  return a === void 0 || isMap2(a) && hints.every((key) => a[key] === void 0 || typeof a[key] === "boolean");
+}
+var messages2 = {
+  TOOL_INSTRUCTION: "Possible instruction to override guidance or reveal private context. Review the original wording before enabling this tool.",
+  TOOL_HEADER_EXPOSURE: "A credential-like input is marked for an HTTP header. Remove the mapping and keep secrets out of intermediary logs.",
+  TOOL_NAME_COLLISION: "Another tool has the same name. Disambiguate the tools before combining lists.",
+  TOOL_DEFINITION_CHANGE: "Review this change against a trusted list for the same server and authorization scope."
+};
+function warn2(scan, rule, location, point, detail = "") {
+  scan.counts.WARN++;
+  scan.findings.push({ rule, severity: "WARN", location, message: detail + messages2[rule], ...point && { point } });
+}
+function compare3(scan, current, previous, lines) {
+  const delta = { status: "COMPARED", added: 0, changed: 0, removed: 0 };
+  const rule = "TOOL_DEFINITION_CHANGE";
+  for (const [name, { definition, location }] of current) {
+    const old = previous.get(name);
+    if (!old) {
+      delta.added++;
+      warn2(scan, rule, location, lines?.get(definition, "name"), "Tool added. ");
+    } else if (!isDeepStrictEqual(old.definition, definition)) {
+      delta.changed++;
+      const fields = ["description", "title", "inputSchema", "outputSchema", "annotations", "execution"].filter((key) => !isDeepStrictEqual(old.definition[key], definition[key]));
+      const point = lines?.get(definition, fields.find((key) => key in definition) ?? "name");
+      warn2(scan, rule, location, point, fields.length ? "Changed " + fields.join(", ") + ". " : "Tool metadata changed. ");
+    }
+  }
+  for (const [name, { definition, location }] of previous) {
+    if (current.has(name)) continue;
+    delta.removed++;
+    warn2(scan, rule, location, lines?.get(definition, "name"), "Tool removed. ");
+  }
+  return delta;
+}
+function inspectToolLists(scan, summary, files, previous, lines) {
+  const seen = /* @__PURE__ */ new Set();
+  const names2 = /* @__PURE__ */ new Map();
+  const current = /* @__PURE__ */ new Map();
+  const prior = /* @__PURE__ */ new Map();
+  let remaining = maxTools;
+  function read(file, source, trusted) {
+    try {
+      const full = resolveLocalPath(file);
+      if (!trusted && seen.has(full)) return;
+      seen.add(full);
+      const { tools, paged } = unwrap(readLocalJson(full, lines, "tools"));
+      if (tools.length > (trusted ? maxTools : remaining)) inputError("TOOL_LIST_LIMIT");
+      if (!trusted) remaining -= tools.length;
+      let inspected = 0;
+      let invalid2;
+      let duplicate = false;
+      for (const [i, tool] of tools.entries()) {
+        const location = source + " tools[" + (i + 1) + "]";
+        if (!isTool(tool)) {
+          invalid2 ??= location;
+          continue;
+        }
+        const signals = toolSignals(tool);
+        if (signals.invalid) {
+          invalid2 ??= location;
+          continue;
+        }
+        inspected++;
+        if (trusted) {
+          if (prior.has(tool.name)) duplicate = true;
+          prior.set(tool.name, { definition: tool, location });
+          continue;
+        }
+        const first = names2.get(tool.name);
+        if (first) {
+          duplicate = true;
+          warn2(scan, "TOOL_NAME_COLLISION", location + ".name", lines?.get(tool, "name"), "Also declared at " + first + ". ");
+        } else names2.set(tool.name, location);
+        if (previous) current.set(tool.name, { definition: tool, location });
+        for (const [signal, rule] of [[signals.instruction, "TOOL_INSTRUCTION"], [signals.header, "TOOL_HEADER_EXPOSURE"]]) {
+          if (signal) warn2(scan, rule, location + "." + signal.field, lines?.get(signal.parent, signal.key));
+        }
+      }
+      if (!trusted) {
+        if (inspected || !tools.length) scan.files++;
+        summary.tools += inspected;
+      }
+      if (invalid2) scan.errors.push(reportError(invalid2, inputFailure("INVALID_TOOL")));
+      if (paged) scan.errors.push(reportError(source, inputFailure("TOOL_LIST_PAGE")));
+      if (duplicate && previous) inputError("AMBIGUOUS_TOOLS");
+    } catch (error) {
+      scan.errors.push(reportError(source, error));
+    }
+  }
+  files.forEach((file, i) => read(file, "List #" + (i + 1), false));
+  if (previous) {
+    read(previous, "Previous list", true);
+    if (!scan.errors.length) summary.comparison = compare3(scan, current, prior, lines);
+  }
+}
+
 // scanner/src/cli.ts
-var usage = "Usage: node scanner/check-mcp-posture.mjs [--list-clients | --client-info ID] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]";
+var usage = "Usage: node scanner/check-mcp-posture.mjs [--list-clients | --client-info ID] [--client ID --path FILE] [--path FILE] [--workspace DIR] [--require-proxy] [--inventory] [--emit-baseline | --baseline FILE [--policy FILE]] [--supply-chain [--lockfile FILE]] [--json | --sarif [--repository-root DIR]] [--help]\n       node scanner/check-mcp-posture.mjs --tools-list FILE [--tools-list FILE ... | --previous-tools-list FILE] [--json | --sarif [--repository-root DIR]]";
 var help = [
   usage,
   "",
@@ -10945,6 +11185,9 @@ var help = [
   "  --workspace DIR   Search for project configs up to five levels deep.",
   "  --require-proxy   Warn about missing proxy settings on selected launchers.",
   "  --inventory       List all recognized servers, including those without findings.",
+  "  --tools-list FILE  Review a saved tools/list JSON response instead of scanning settings.",
+  "                    Repeat for up to " + maxLists + " lists to review name collisions. No servers are contacted.",
+  "  --previous-tools-list FILE  Compare one current list with a trusted copy from the same server and scope.",
   "  --emit-baseline   Print a private baseline for one --path or --workspace to stdout.",
   "  --baseline FILE   Compare one --path or --workspace with a saved baseline.",
   "  --policy FILE     Apply comparison severities and expiring exceptions. Requires --baseline.",
@@ -10986,6 +11229,8 @@ function main(argv) {
   if (asSarif && (json || inventory)) return usageError(json);
   const custom = [];
   const workspaces = [];
+  const toolFiles = [];
+  let previousTools;
   for (let i = 0; i < argv.length; i++) {
     if (["--json", "--sarif", "--require-proxy", "--inventory", "--supply-chain", "--emit-baseline"].includes(argv[i])) continue;
     if (argv[i] === "--baseline" && !baseline && argv[i + 1] && !argv[i + 1].startsWith("--")) {
@@ -11018,6 +11263,14 @@ function main(argv) {
       custom.push(explicitInput("Custom #" + (custom.length + 1), argv[++i]));
       continue;
     }
+    if (argv[i] === "--tools-list" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      toolFiles.push(argv[++i]);
+      continue;
+    }
+    if (argv[i] === "--previous-tools-list" && !previousTools && argv[i + 1] && !argv[i + 1].startsWith("--")) {
+      previousTools = argv[++i];
+      continue;
+    }
     if (argv[i] === "--workspace" && argv[i + 1] && !argv[i + 1].startsWith("--")) {
       workspaces.push(argv[++i]);
       continue;
@@ -11030,7 +11283,9 @@ function main(argv) {
     custom[0].layout = client2.layout;
     custom[0].allowImport = true;
   }
-  const automatic = !custom.length && !workspaces.length;
+  if (previousTools && toolFiles.length !== 1) return usageError(json);
+  if (toolFiles.length && (toolFiles.length > maxLists || custom.length || workspaces.length || requireProxy || inventory || supplyChain || lockfile || baseline || emit || policyFile)) return usageError(json);
+  const automatic = !custom.length && !workspaces.length && !toolFiles.length;
   if ((emit || baseline) && custom.length + workspaces.length !== 1) return usageError(json);
   if (emit && (baseline || json || asSarif || inventory || supplyChain || requireProxy)) return usageError(json);
   if (policyFile && !baseline) return usageError(json);
@@ -11046,6 +11301,7 @@ function main(argv) {
   };
   if (inventory) scan.inventory = [];
   if (baseline) scan.comparison = incomplete();
+  if (toolFiles.length) scan.toolLists = { tools: 0, ...previousTools && { comparison: { status: "INCOMPLETE" } } };
   let lines;
   if (root) {
     try {
@@ -11054,6 +11310,10 @@ function main(argv) {
       scan.errors.push(reportError("Repository", error));
       return output(scan, json, asSarif);
     }
+  }
+  if (scan.toolLists) {
+    inspectToolLists(scan, scan.toolLists, toolFiles, previousTools, lines);
+    return output(scan, json, asSarif);
   }
   let capture;
   let policy = { rules: {}, exceptions: /* @__PURE__ */ new Map() };
