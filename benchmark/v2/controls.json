@@ -1,0 +1,54 @@
+[
+  {
+    "id": "controls-project-metadata",
+    "why": "Unrelated project metadata is unsupported, even if it mentions a tool.",
+    "config": { "name": "BENCH_PROJECT_PRIVATE", "metadata": { "tool": "dev" } },
+    "servers": 0, "status": "UNSUPPORTED", "errors": [], "expected": []
+  },
+  {
+    "id": "controls-empty-toml",
+    "why": "An empty Codex table contains no server declarations.",
+    "format": "toml", "config": "[mcp_servers]\n",
+    "servers": 0, "status": "NO_SERVERS", "errors": [], "expected": []
+  },
+  {
+    "id": "controls-mixed-jsonc",
+    "why": "A malformed sibling must not hide the valid automatic approval.",
+    "format": "jsonc", "config": "{// local overrides\n\"mcpServers\":{\"bad\":false,\"BENCH_APP_PRIVATE\":{\"command\":\"demo\",\"autoApprove\":[\"read\"]}}}",
+    "servers": 1, "status": "PARTIAL", "errors": ["INVALID_ENTRY"], "expected": ["AUTO_APPROVE:WARN"]
+  },
+  {
+    "id": "controls-mixed-toml",
+    "why": "An invalid Codex entry must not suppress a non-loopback HTTP alert.",
+    "format": "toml", "config": "[mcp_servers.bad]\ncommand = 99\n[mcp_servers.good]\nurl = \"http://BENCH_HOST_PRIVATE.invalid/service\"\n",
+    "servers": 1, "status": "PARTIAL", "errors": ["INVALID_ENTRY"], "expected": ["INSECURE_REMOTE_URL:HIGH"]
+  },
+  {
+    "id": "controls-tool-envelope",
+    "why": "A request envelope is not a saved tool list response.",
+    "lists": [{ "jsonrpc": "2.0", "id": 5, "method": "tools/list" }],
+    "tools": 0, "files": 0, "status": "ERROR", "errors": ["INVALID_TOOL_LIST"], "expected": []
+  },
+  {
+    "id": "controls-tool-page",
+    "why": "A cursor leaves the snapshot incomplete even when the page has zero tools.",
+    "lists": [{ "tools": [], "nextCursor": "BENCH_CURSOR_PRIVATE" }],
+    "tools": 0, "files": 1, "status": "PARTIAL", "errors": ["TOOL_LIST_PAGE"], "expected": []
+  },
+  {
+    "id": "controls-tool-sibling",
+    "why": "Preserve the name collision in a usable list when another list is malformed.",
+    "lists": [
+      { "tools": [{ "name": "BENCH_DUP_PRIVATE", "inputSchema": { "type": "object" } }, { "name": "BENCH_DUP_PRIVATE", "inputSchema": { "type": "object" } }] },
+      { "tools": "absent" }
+    ],
+    "tools": 2, "files": 1, "status": "PARTIAL", "errors": ["INVALID_TOOL_LIST"], "expected": ["TOOL_NAME_COLLISION:WARN"]
+  },
+  {
+    "id": "controls-tool-comparison",
+    "why": "An invalid previous entry prevents comparison and must not turn all current tools into additions.",
+    "lists": [{ "tools": [{ "name": "today", "inputSchema": { "type": "object" } }] }],
+    "previous": { "tools": [{ "name": "BENCH_PAST_PRIVATE" }] },
+    "tools": 1, "files": 1, "status": "PARTIAL", "errors": ["INVALID_TOOL"], "expected": []
+  }
+]

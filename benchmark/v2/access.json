@@ -1,0 +1,478 @@
+[
+  {
+    "id": "access-arg-token",
+    "why": "A literal token supplied to a secret flag is exposed in argv.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js", "--token", "BENCH_ARG_PRIVATE"]}}},
+    "expected": ["ARG_SECRET:HIGH"]
+  },
+  {
+    "id": "access-arg-ref",
+    "why": "A secret flag can expand a reference into process arguments.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js", "--api-key", "${env:BENCH_KEY_PRIVATE}"]}}},
+    "expected": ["ARG_SECRET:HIGH"]
+  },
+  {
+    "id": "access-arg-header",
+    "why": "A literal authorization header in launch arguments exposes a credential.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js", "--header", "Authorization: Bearer BENCH_HEADER_PRIVATE"]}}},
+    "expected": ["ARG_SECRET:HIGH"]
+  },
+  {
+    "id": "access-arg-proxy-header",
+    "why": "Recognized proxy header arguments can carry literal credentials.",
+    "config": {
+      "mcpServers": {"svc": {"command": "mcp-proxy", "args": ["--headers", "Authorization", "Bearer BENCH_PROXY_PRIVATE", "https://mcp.example.invalid/sse"]}}
+    },
+    "expected": ["ARG_SECRET:HIGH"]
+  },
+  {
+    "id": "access-arg-project-key-control",
+    "why": "A non-secret project identifier is not a credential.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js", "--project-key", "ENG"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-db-uri",
+    "why": "A launch URI with user information contains a literal database password.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js", "postgres://bench:BENCH_DB_PRIVATE@db.example.invalid/app"]}}},
+    "expected": ["DB_PASSWORD:HIGH"]
+  },
+  {
+    "id": "access-db-query-env",
+    "why": "A password query parameter in an environment URI is checked regardless of variable name.",
+    "config": {
+      "mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "env": {"SERVICE_DSN": "redis://cache.example.invalid/0?password=BENCH_REDIS_PRIVATE"}}}
+    },
+    "expected": ["DB_PASSWORD:HIGH"]
+  },
+  {
+    "id": "access-db-reference-control",
+    "why": "A complete password reference is not a literal database password.",
+    "config": {
+      "mcpServers": {
+        "svc": {"command": "node", "args": ["./server.js"], "env": {"DATABASE_URI": "postgres://bench:${env:BENCH_DB_PRIVATE}@db.example.invalid/app"}}
+      }
+    },
+    "expected": []
+  },
+  {
+    "id": "access-remote-url-query",
+    "why": "A remote endpoint URL with an access token query stores a literal credential.",
+    "config": {"mcpServers": {"svc": {"url": "https://mcp.example.invalid/sse?access_token=BENCH_REMOTE_PRIVATE"}}},
+    "expected": ["REMOTE_SECRET:HIGH"]
+  },
+  {
+    "id": "access-remote-header",
+    "why": "A literal authorization header on a remote declaration is a stored credential.",
+    "config": {"mcpServers": {"svc": {"url": "https://mcp.example.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_AUTH_PRIVATE"}}}},
+    "expected": ["REMOTE_SECRET:HIGH"]
+  },
+  {
+    "id": "access-opencode-oauth",
+    "why": "OpenCode remote OAuth client secrets are credential-bearing configuration.",
+    "client": "opencode",
+    "config": {"mcp": {"servers": {"svc": {"type": "remote", "url": "https://mcp.example.invalid/mcp", "oauth": {"client_secret": "BENCH_OAUTH_PRIVATE"}}}}},
+    "expected": ["REMOTE_SECRET:HIGH"]
+  },
+  {
+    "id": "access-remote-env-ref-control",
+    "why": "A supported complete environment reference is not a literal header secret.",
+    "config": {"mcpServers": {"svc": {"url": "https://mcp.example.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_AUTH_PRIVATE}"}}}},
+    "expected": []
+  },
+  {
+    "id": "access-env-api-key",
+    "why": "A credential-like environment variable with a literal value is reviewable as a possible secret.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "env": {"API_KEY": "BENCH_ENV_PRIVATE"}}}},
+    "expected": ["ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "access-env-bearer-ref",
+    "why": "Credential references are counted separately from possible literal values.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "env": {"ACCESS_TOKEN": "Bearer ${env:BENCH_TOKEN_PRIVATE}"}}}},
+    "expected": ["ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "access-env-db-separate",
+    "why": "A DB URI finding is distinct from a separate credential-like literal in the environment.",
+    "config": {
+      "mcpServers": {
+        "svc": {
+          "command": "node",
+          "args": ["./server.js"],
+          "env": {"DATABASE_URI": "postgres://bench:BENCH_DB_PRIVATE@db.example.invalid/app", "API_KEY": "BENCH_API_PRIVATE"}
+        }
+      }
+    },
+    "expected": ["DB_PASSWORD:HIGH", "ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "access-env-ordinary-control",
+    "why": "An ordinary non-credential environment variable is not a credential signal.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "env": {"LOG_LEVEL": "info"}}}},
+    "expected": []
+  },
+  {
+    "id": "access-auto-wildcard",
+    "why": "Open-ended automatic approval covers all available tools.",
+    "client": "claude-code",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "autoApprove": ["*"]}}},
+    "expected": ["AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "access-auto-writefile",
+    "why": "A finite approval for a write tool is high risk.",
+    "client": "cursor",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "alwaysAllow": ["writeFile"]}}},
+    "expected": ["AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "access-auto-readfile",
+    "why": "A finite approval for an ordinary read tool is a warning.",
+    "client": "claude-desktop",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "autoApprove": ["readFile"]}}},
+    "expected": ["AUTO_APPROVE:WARN"]
+  },
+  {
+    "id": "access-auto-codex",
+    "why": "Codex approve mode bypasses confirmation for selected tools.",
+    "format": "toml",
+    "config": "[mcp_servers.svc]\ncommand = \"node\"\nargs = [\"./server.js\"]\ndefault_tools_approval_mode = \"approve\"\n",
+    "expected": ["AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "access-auto-allowlist-control",
+    "why": "A tool allowlist alone does not establish automatic approval.",
+    "client": "claude-code",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "tools": ["readFile"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-filesystem-root",
+    "why": "The filesystem server is granted the whole Unix root.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-filesystem-home",
+    "why": "A whole home directory exposes broad user data.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "~"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-filesystem-git-credentials",
+    "why": "A Git credential store path exposes stored credentials.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "~/.git-credentials"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-filesystem-private-project-control",
+    "why": "A dedicated project directory is narrower than a whole home or credential store.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "./workspace/docs"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-git-no-limit",
+    "why": "A pinned PyPI Git MCP launcher has no explicit repository limit.",
+    "config": {"mcpServers": {"git": {"command": "uvx", "args": ["--from", "mcp-server-git==0.6.0", "mcp-server-git"]}}},
+    "expected": ["GIT_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-git-direct",
+    "why": "The direct Git MCP binary has no explicit repository limit.",
+    "config": {"mcpServers": {"git": {"command": "mcp-server-git", "args": []}}},
+    "expected": ["GIT_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-git-short-limit-control",
+    "why": "The PyPI Git MCP launcher has the documented short repository limit.",
+    "config": {"mcpServers": {"git": {"command": "uvx", "args": ["--from", "mcp-server-git==0.6.0", "mcp-server-git", "-r", "./checkout"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-memory-default-path",
+    "why": "The memory server without a configured storage path uses an uncontrolled default.",
+    "config": {"mcpServers": {"memory": {"command": "npx", "args": ["@modelcontextprotocol/server-memory@2025.1.1"]}}},
+    "expected": ["MEMORY_PATH:HIGH"]
+  },
+  {
+    "id": "access-memory-empty-path",
+    "why": "An empty memory file path does not provide an explicit storage location.",
+    "config": {"mcpServers": {"memory": {"command": "npx", "args": ["@modelcontextprotocol/server-memory@2025.1.1"], "env": {"MEMORY_FILE_PATH": ""}}}},
+    "expected": ["MEMORY_PATH:HIGH"]
+  },
+  {
+    "id": "access-memory-explicit-path-control",
+    "why": "A nonempty explicit memory file location satisfies the declared path requirement.",
+    "config": {
+      "mcpServers": {
+        "memory": {"command": "npx", "args": ["@modelcontextprotocol/server-memory@2025.1.1"], "env": {"MEMORY_FILE_PATH": "/var/lib/bench/memory.json"}}
+      }
+    },
+    "expected": []
+  },
+  {
+    "id": "access-browser-profile",
+    "why": "A persistent browser profile setting triggers the documented browser review reminder.",
+    "config": {"mcpServers": {"browser": {"command": "npx", "args": ["@playwright/mcp@1.2.3", "--user-data-dir", "~/.config/chromium"]}}},
+    "expected": ["BROWSER_SCOPE:WARN"]
+  },
+  {
+    "id": "access-browser-home",
+    "why": "The browser reminder and the whole-home path are independent findings.",
+    "config": {"mcpServers": {"browser": {"command": "npx", "args": ["@playwright/mcp@1.2.3", "--user-data-dir", "~"]}}},
+    "expected": ["BROWSER_SCOPE:WARN", "FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "access-browser-ephemeral-control",
+    "why": "The browser review reminder persists even when the isolated option is present.",
+    "config": {"mcpServers": {"browser": {"command": "npx", "args": ["@playwright/mcp@1.2.3", "--isolated"]}}},
+    "expected": ["BROWSER_SCOPE:WARN"]
+  },
+  {
+    "id": "access-new-server-added",
+    "why": "A target absent from the trusted baseline is a new server declaration.",
+    "config": {"mcpServers": {"alpha": {"command": "node", "args": ["./alpha.js"]}, "beta": {"command": "node", "args": ["./beta.js"]}}},
+    "baseline": {"mcpServers": {"alpha": {"command": "node", "args": ["./alpha.js"]}}},
+    "expected": ["NEW_SERVER:WARN"],
+    "servers": 2
+  },
+  {
+    "id": "access-new-server-https",
+    "why": "A newly declared HTTPS target is still a new server even when transport is encrypted.",
+    "config": {"mcpServers": {"old": {"command": "node", "args": ["./old.js"]}, "remote": {"url": "https://mcp.example.invalid/mcp"}}},
+    "baseline": {"mcpServers": {"old": {"command": "node", "args": ["./old.js"]}}},
+    "expected": ["NEW_SERVER:WARN"],
+    "servers": 2
+  },
+  {
+    "id": "access-server-present-control",
+    "why": "An unchanged target already present in the baseline is not new.",
+    "config": {"mcpServers": {"alpha": {"command": "node", "args": ["./alpha.js"]}}},
+    "baseline": {"mcpServers": {"alpha": {"command": "node", "args": ["./alpha.js"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-expansion-directory",
+    "why": "Widening a protected subdirectory grant to its parent expands declared access.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project"]}}},
+    "baseline": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project/docs"]}}},
+    "expected": ["PERMISSION_EXPANSION:WARN"]
+  },
+  {
+    "id": "access-expansion-auto-approve",
+    "why": "Adding an approval to an otherwise matched server expands its permissions.",
+    "client": "claude-code",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "autoApprove": ["readFile"]}}},
+    "baseline": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"]}}},
+    "expected": ["AUTO_APPROVE:WARN", "PERMISSION_EXPANSION:WARN"]
+  },
+  {
+    "id": "access-expansion-identical-control",
+    "why": "An unchanged permission profile has no permission expansion.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project/docs"]}}},
+    "baseline": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project/docs"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-expansion-narrower-control",
+    "why": "Narrowing a directory grant does not expand access.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project/docs/reference"]}}},
+    "baseline": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/srv/project/docs"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-ambiguous-shell-one",
+    "why": "A changed opaque shell launch cannot be paired safely to its prior declaration.",
+    "config": {"mcpServers": {"svc": {"command": "sh", "args": ["-c", "node ./new-one.js"]}}},
+    "baseline": {"mcpServers": {"svc": {"command": "sh", "args": ["-c", "node ./old-one.js"]}}},
+    "expected": ["AMBIGUOUS_SERVER:WARN", "SHELL_WRAPPER:WARN"]
+  },
+  {
+    "id": "access-ambiguous-shell-two",
+    "why": "A second changed opaque shell launch is ambiguous independently of other current declarations.",
+    "config": {"mcpServers": {"svc": {"command": "bash", "args": ["-c", "python ./new-two.py"]}}},
+    "baseline": {"mcpServers": {"svc": {"command": "bash", "args": ["-c", "python ./old-two.py"]}}},
+    "expected": ["AMBIGUOUS_SERVER:WARN", "SHELL_WRAPPER:WARN"]
+  },
+  {
+    "id": "access-ambiguous-unmatched-control",
+    "why": "An unchanged unambiguous launch profile requires no ambiguous matching warning.",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./stable.js"]}}},
+    "baseline": {"mcpServers": {"svc": {"command": "node", "args": ["./stable.js"]}}},
+    "expected": []
+  },
+  {
+    "id": "access-context-broad-approval",
+    "why": "Broad filesystem access and automatic file reading produce a combined review context.",
+    "config": {
+      "mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/"], "autoApprove": ["read_text_file"]}}
+    },
+    "expected": ["FILESYSTEM_SCOPE:HIGH", "AUTO_APPROVE:WARN"],
+    "contexts": ["BROAD_FILE_APPROVAL"]
+  },
+  {
+    "id": "access-context-broad-write",
+    "why": "A whole-home filesystem grant and automatic write approval produce combined context.",
+    "client": "claude-code",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "~"], "alwaysAllow": ["write_file"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH", "AUTO_APPROVE:HIGH"],
+    "contexts": ["BROAD_FILE_APPROVAL"]
+  },
+  {
+    "id": "access-context-broad-readonly-control",
+    "why": "Read-only mode prevents broad file approval context for a write tool.",
+    "client": "claude-code",
+    "config": {
+      "mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "~"], "alwaysAllow": ["write_file"]}}
+    },
+    "expected": ["FILESYSTEM_SCOPE:HIGH", "AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "access-context-nonfile-approval-control",
+    "why": "Approval of an unrelated tool still fires AUTO_APPROVE but does not add file approval context.",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "/"], "autoApprove": ["executeSQL"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH", "AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "access-context-new-credential",
+    "why": "A new HTTPS target with a declared credential receives the new-target credential context.",
+    "config": {
+      "mcpServers": {
+        "old": {"command": "node", "args": ["./old.js"]},
+        "remote": {"url": "https://mcp.example.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NEW_TARGET_PRIVATE"}}
+      }
+    },
+    "baseline": {"mcpServers": {"old": {"command": "node", "args": ["./old.js"]}}},
+    "expected": ["NEW_SERVER:WARN", "REMOTE_SECRET:HIGH"],
+    "contexts": ["NEW_TARGET_CREDENTIAL"],
+    "servers": 2
+  },
+  {
+    "id": "access-context-new-codex-bearer",
+    "why": "A newly added Codex HTTPS target with environment-backed bearer authentication carries credential context.",
+    "client": "codex",
+    "config": "[mcp_servers.old]\ncommand = \"node\"\nargs = [\"./old.js\"]\n\n[mcp_servers.remote]\nurl = \"https://mcp.example.invalid/mcp\"\nbearer_token_env_var = \"BENCH_BEARER_PRIVATE\"\n",
+    "baseline": "[mcp_servers.old]\ncommand = \"node\"\nargs = [\"./old.js\"]\n",
+    "expected": ["NEW_SERVER:WARN"],
+    "contexts": ["NEW_TARGET_CREDENTIAL"],
+    "format": "toml",
+    "servers": 2
+  },
+  {
+    "id": "access-jsonc-credentials",
+    "why": "JSONC comments and trailing commas remain supported for ordinary credential checks.",
+    "format": "jsonc",
+    "config": "{\n // synthetic MCP input\n \"mcpServers\": {\"svc\": {\"command\": \"node\", \"args\": [\"./server.js\"], \"env\": {\"API_TOKEN\": \"BENCH_JSONC_PRIVATE\"},}},\n}\n",
+    "expected": ["ENV_CREDENTIALS:INFO"]
+  },
+  {
+    "id": "access-toml-filesystem",
+    "why": "Codex TOML supports filesystem launch arguments and broad path checks.",
+    "format": "toml",
+    "config": "[mcp_servers.files]\ncommand = \"npx\"\nargs = [\"@modelcontextprotocol/server-filesystem@2.4.3\", \"/\"]\n",
+    "expected": ["FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "extra-access-kiro-disabled-write",
+    "why": "Kiro removes disabled tools before counting approvals, leaving only ordinary readFile approval.",
+    "client": "kiro",
+    "config": {
+      "mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "autoApprove": ["readFile", "writeFile"], "disabledTools": ["writeFile"]}}
+    },
+    "expected": ["AUTO_APPROVE:WARN"]
+  },
+  {
+    "id": "extra-access-kiro-all-disabled-control",
+    "why": "Kiro has no automatic approval after every approved tool is disabled.",
+    "client": "kiro",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "autoApprove": ["writeFile"], "disabledTools": ["writeFile"]}}},
+    "expected": []
+  },
+  {
+    "id": "extra-access-qwen-trusted",
+    "why": "Qwen Code trust true can bypass confirmation in a trusted workspace.",
+    "client": "qwen-code",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "trust": true}}},
+    "expected": ["AUTO_APPROVE:HIGH"]
+  },
+  {
+    "id": "extra-access-qwen-allowlist-control",
+    "why": "A Qwen Code includeTools allowlist with trust disabled grants availability without automatic approval.",
+    "client": "qwen-code",
+    "config": {"mcpServers": {"svc": {"command": "node", "args": ["./server.js"], "trust": false, "includeTools": ["writeFile(path)"]}}},
+    "expected": []
+  },
+  {
+    "id": "extra-access-gemini-http-token-endpoint",
+    "why": "Gemini CLI checks the declared OAuth token endpoint even when the MCP URL itself uses HTTPS.",
+    "client": "gemini-cli",
+    "config": {
+      "mcpServers": {
+        "svc": {
+          "url": "https://mcp.example.invalid/mcp",
+          "oauth": {"authorizationUrl": "https://auth.example.invalid/authorize", "tokenUrl": "http://auth.example.invalid/token"}
+        }
+      }
+    },
+    "expected": ["INSECURE_REMOTE_URL:HIGH"]
+  },
+  {
+    "id": "extra-access-gemini-loopback-redirect-control",
+    "why": "A loopback HTTP redirect callback is not treated as an OAuth authorization or token endpoint.",
+    "client": "gemini-cli",
+    "config": {
+      "mcpServers": {
+        "svc": {
+          "url": "https://mcp.example.invalid/mcp",
+          "oauth": {
+            "authorizationUrl": "https://auth.example.invalid/authorize",
+            "tokenUrl": "https://auth.example.invalid/token",
+            "redirectUri": "http://localhost:3080/callback"
+          }
+        }
+      }
+    },
+    "expected": []
+  },
+  {
+    "id": "extra-access-cursor-windows-drive",
+    "why": "The filesystem server is granted the whole Windows system drive.",
+    "client": "cursor",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "C:\\"]}}},
+    "expected": ["FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "extra-access-cursor-windows-subdirectory-control",
+    "why": "A Windows project subdirectory is narrower than a whole drive or home path.",
+    "client": "cursor",
+    "config": {"mcpServers": {"files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "C:\\work\\project\\docs"]}}},
+    "expected": []
+  },
+  {
+    "id": "extra-access-separated-remote-headers",
+    "why": "The HTTPS credential and the HTTP endpoint are on different servers. Both alerts remain separate.",
+    "client": "claude-code",
+    "config": {
+      "mcpServers": {
+        "authenticated": {"url": "https://auth.example.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_EXTRA_REMOTE_PRIVATE"}},
+        "plain": {"url": "https://plain.example.invalid/mcp"}
+      }
+    },
+    "expected": ["REMOTE_SECRET:HIGH", "INSECURE_REMOTE_URL:HIGH"],
+    "servers": 2
+  },
+  {
+    "id": "extra-access-separated-file-and-approval",
+    "why": "Broad filesystem scope and approval on a different server retain their own findings without a combined same-server context.",
+    "client": "claude-code",
+    "config": {
+      "mcpServers": {
+        "files": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2.4.3", "~"]},
+        "tools": {"command": "node", "args": ["./tools.js"], "autoApprove": ["readFile"]}
+      }
+    },
+    "expected": ["FILESYSTEM_SCOPE:HIGH", "AUTO_APPROVE:WARN"],
+    "servers": 2
+  }
+]
