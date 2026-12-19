@@ -105,9 +105,9 @@ The [GitHub Action](docs/reporting.md#github-actions) requires a zero exit code 
 
 ## Public benchmark
 
-[Benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) covers all 38 rules and four combined risk explanations. The scanner matched the frozen rule labels in 157 of 164 synthetic cases. [Review the seven differences](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2#what-the-seven-differences-mean) before interpreting the score. Five reflect labeling errors. The sample cannot estimate production detection rates.
+[Benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) covers 38 rules and four combined risk explanations. The scanner matched 158 of 164 synthetic cases. The [six remaining differences](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2#what-the-seven-differences-mean) reflect five labeling errors and one proxy scope mismatch. A separate [targeted supplement](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) matched 63 of 63 cases. Neither score estimates production detection rates.
 
-Run `npm run benchmark -- --v2 --check` offline from a source checkout. The [original 68-case evaluation](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) remains available with `npm run benchmark`.
+Run `npm run benchmark -- --v2 --check` and `npm run benchmark -- --supplement --check` separately from a source checkout. The [original 68-case evaluation](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) remains available with `npm run benchmark`.
 
 ## Container measurements
 

@@ -1,6 +1,6 @@
 {
   "benchmarkVersion": 2,
-  "scannerSha256": "d14cd19b0cb067c6c6f5e87facb5fabdf1d4232bc7a5fbff3d178cdc33812221",
+  "scannerSha256": "cd3b50702598d1a21aeadfeaf7befdeb10ccdce13bed6c6048e6b641d52fb6cb",
   "snapshot": {
     "source": "github/advisory-database",
     "revision": "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
@@ -20,28 +20,28 @@
     },
     "evaluation": {
       "cases": 164,
-      "exact": 157,
+      "exact": 158,
       "clean": 46,
       "falseAlarms": 1,
       "falseAlarmRate": 0.021739,
-      "tp": 138,
-      "fp": 5,
-      "fn": 3,
-      "precision": 0.965035,
-      "recall": 0.978723,
+      "tp": 139,
+      "fp": 4,
+      "fn": 2,
+      "precision": 0.972028,
+      "recall": 0.985816,
       "bySeverity": {
         "HIGH": {
-          "tp": 57,
+          "tp": 58,
           "fp": 0,
-          "fn": 2,
+          "fn": 1,
           "precision": 1,
-          "recall": 0.966102
+          "recall": 0.983051
         },
         "WARN": {
           "tp": 75,
-          "fp": 5,
+          "fp": 4,
           "fn": 1,
-          "precision": 0.9375,
+          "precision": 0.949367,
           "recall": 0.986842
         },
         "INFO": {
@@ -238,11 +238,11 @@
           "positiveCases": 2
         },
         "REMOTE_CODE_PIPE": {
-          "tp": 1,
+          "tp": 2,
           "fp": 0,
-          "fn": 1,
+          "fn": 0,
           "precision": 1,
-          "recall": 0.5,
+          "recall": 1,
           "positiveCases": 2
         },
         "REMOTE_SECRET": {
@@ -271,9 +271,9 @@
         },
         "SHELL_WRAPPER": {
           "tp": 5,
-          "fp": 1,
+          "fp": 0,
           "fn": 0,
-          "precision": 0.833333,
+          "precision": 1,
           "recall": 1,
           "positiveCases": 5
         },
@@ -367,15 +367,6 @@
           ]
         },
         {
-          "id": "remote-pipe-wget",
-          "extra": [
-            "SHELL_WRAPPER:WARN"
-          ],
-          "missing": [
-            "REMOTE_CODE_PIPE:HIGH"
-          ]
-        },
-        {
           "id": "proxy-required-python",
           "extra": [],
           "missing": [
@@ -441,11 +432,11 @@
           "recall": 1
         },
         "runtime": {
-          "tp": 29,
-          "fp": 1,
-          "fn": 1,
-          "precision": 0.966667,
-          "recall": 0.966667
+          "tp": 30,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
         },
         "network": {
           "tp": 10,
@@ -578,14 +569,14 @@
         "warmups": 2,
         "samples": 20,
         "wallMs": {
-          "p50": 32.21,
-          "p95": 35.97,
-          "max": 36.06
+          "p50": 31.3,
+          "p95": 36.06,
+          "max": 36.18
         },
         "peakChildRssKiB": {
-          "p50": 54828,
-          "p95": 54848,
-          "max": 54872
+          "p50": 54636,
+          "p95": 54852,
+          "max": 54924
         }
       },
       {
@@ -595,14 +586,14 @@
         "warmups": 2,
         "samples": 20,
         "wallMs": {
-          "p50": 44.59,
-          "p95": 48.13,
-          "max": 48.27
+          "p50": 45.71,
+          "p95": 48.55,
+          "max": 49.67
         },
         "peakChildRssKiB": {
-          "p50": 67476,
-          "p95": 67800,
-          "max": 68292
+          "p50": 67604,
+          "p95": 67864,
+          "max": 68012
         }
       }
     ]

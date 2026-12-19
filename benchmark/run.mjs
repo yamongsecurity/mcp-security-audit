@@ -8,13 +8,14 @@ import { masking, score } from './score.mjs'
 import { corpusV2 } from './v2/corpus.mjs'
 import { checkControl, evaluate } from './v2/score.mjs'
 
-function benchmark(version) {
+function benchmark(version, supplement) {
   const probes = []
   const results = {}
   let snapshot
-  const v2 = version === 2 ? corpusV2() : null
-  const sets = v2 ? { evaluation: { cases: v2.cases }, coverage: { cases: v2.controls } }
+  const v2 = version === 2 ? corpusV2(supplement) : null
+  const sets = v2 ? { evaluation: { cases: v2.cases } }
     : { regression: corpus('regression'), evaluation: corpus('evaluation'), coverage: corpus('coverage') }
+  if (v2?.controls.length) sets.coverage = { cases: v2.controls }
   if (v2) results.digests = v2.digests
   for (const [split, { cases, digest }] of Object.entries(sets)) {
     const rows = []
@@ -49,13 +50,15 @@ function benchmark(version) {
   }
   results.masking = masking(probes)
   return {
-    benchmarkVersion: version, scannerSha256: sha256(fs.readFileSync(scanner)), snapshot, results,
+    benchmarkVersion: version, ...(supplement && { dataset: 'supplement' }),
+    scannerSha256: sha256(fs.readFileSync(scanner)), snapshot, results,
   }
 }
 
 const percent = n => n == null ? 'n/a' : (100 * n).toFixed(2) + '%'
 
-function print({ results, snapshot, resources }) {
+function print({ results, snapshot, resources, dataset }) {
+  if (dataset) console.log('Dataset | ' + dataset)
   for (const name of ['regression', 'evaluation']) {
     const split = results[name]
     if (!split) continue
@@ -74,11 +77,11 @@ function print({ results, snapshot, resources }) {
     console.log('Combined risks | TP ' + contexts.tp + '  FP ' + contexts.fp + '  FN ' + contexts.fn)
     for (const { id, extra, missing } of contexts.differences)
       console.log('  ' + id + ' | extra ' + (extra.join(', ') || '—') + ' | missing ' + (missing.join(', ') || '—'))
-    console.log('Inventory package matches ' + packages.matched + '/' + packages.cases)
+    if (packages.cases) console.log('Inventory package matches ' + packages.matched + '/' + packages.cases)
     for (const id of packages.differences) console.log('  ' + id)
   }
   const { masking, coverage } = results
-  console.log('Coverage controls passed ' + coverage.cases + ' | advisory snapshot ' + snapshot.status)
+  if (coverage) console.log('Coverage controls passed ' + coverage.cases + ' | advisory snapshot ' + snapshot.status)
   console.log('Masking failures ' + masking.failures.length + '/' + masking.checked + ' (' + percent(masking.failureRate) + ')')
   for (const { id, format } of masking.failures) console.log('  ' + id + ' | ' + format)
   if (resources) {
@@ -91,18 +94,21 @@ function print({ results, snapshot, resources }) {
 }
 
 function main(flags) {
-  if (flags.some(flag => !['--json', '--performance', '--check', '--v2'].includes(flag)))
-    throw new Error('Usage: node benchmark/run.mjs [--v2] [--json] [--performance] [--check]')
-  const report = benchmark(flags.includes('--v2') ? 2 : 1)
+  const supplement = flags.includes('--supplement')
+  const v2 = flags.includes('--v2')
+  if ((v2 && supplement) || flags.some(flag => !['--json', '--performance', '--check', '--v2', '--supplement'].includes(flag)))
+    throw new Error('Usage: node benchmark/run.mjs [--v2 | --supplement] [--json] [--performance] [--check]')
+  const report = benchmark(v2 || supplement ? 2 : 1, supplement)
   if (flags.includes('--performance')) report.resources = measureResources()
   if (flags.includes('--json')) console.log(JSON.stringify(report, null, 2))
   else print(report)
 
   if (report.results.masking.failures.length) throw new Error('Private marker exposed')
   if (flags.includes('--check')) {
-    const reference = report.benchmarkVersion === 2 ? './v2/reference.json' : './reference.json'
+    const reference = supplement ? './supplement/reference.json' : v2 ? './v2/reference.json' : './reference.json'
     const saved = parse(fs.readFileSync(new URL(reference, import.meta.url)))
-    if (report.benchmarkVersion !== saved.benchmarkVersion) throw new Error('Benchmark version changed')
+    if (report.benchmarkVersion !== saved.benchmarkVersion || report.dataset !== saved.dataset)
+      throw new Error('Benchmark version or dataset changed')
     if (!isDeepStrictEqual(Object.keys(report.results).sort(), Object.keys(saved.results).sort()))
       throw new Error('Benchmark result sections changed')
     for (const [split, value] of Object.entries(report.results)) {

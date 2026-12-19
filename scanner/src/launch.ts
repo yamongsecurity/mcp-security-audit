@@ -50,7 +50,7 @@ export interface Context {
   unresolved?: number
 }
 
-const basename = (s: string) => path.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, '')
+export const basename = (s: string) => path.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, '')
 
 const exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/
 function specOf(text: string) {
@@ -173,7 +173,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
   }
 }
 
-const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
+export const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
 
 function recognizedPackage(spec: PackageSpec) {
   return known.get(spec.name) === spec.ecosystem

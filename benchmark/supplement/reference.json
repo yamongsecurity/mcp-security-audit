@@ -1,0 +1,406 @@
+{
+  "benchmarkVersion": 2,
+  "dataset": "supplement",
+  "scannerSha256": "cd3b50702598d1a21aeadfeaf7befdeb10ccdce13bed6c6048e6b641d52fb6cb",
+  "results": {
+    "digests": {
+      "runtime.json": "995bad27971ba35a0dafe8db4821f36ed8a1546ad64af84344c1341d1586c6bc",
+      "contexts.json": "b4a46600513dfb547ac30b42a73c1f4fd9effa4e9d8d2c8c2a79f9c1c2e598fd",
+      "criteria.md": "e1e0adfab09a493a127f9dbb6236027d9377a728bd62c7f478e43dd3e2e11f4b"
+    },
+    "evaluation": {
+      "cases": 63,
+      "exact": 63,
+      "clean": 23,
+      "falseAlarms": 0,
+      "falseAlarmRate": 0,
+      "tp": 46,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "bySeverity": {
+        "HIGH": {
+          "tp": 18,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "WARN": {
+          "tp": 27,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INFO": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "byRule": {
+        "AMBIGUOUS_SERVER": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "AUTO_APPROVE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_CAPABILITY": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "DOCKER_DEVICE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "DOCKER_ENV_PASSTHROUGH": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_HOST_IPC": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "DOCKER_HOST_NET": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "DOCKER_PRIVILEGED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "DOCKER_SECURITY_PROFILE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "ENV_WRAPPER": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "FILESYSTEM_SCOPE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "GIT_SCOPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "INLINE_CODE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "INSECURE_REMOTE_URL": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "MEMORY_PATH": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "NEW_SERVER": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "PERMISSION_EXPANSION": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "PROXY_REVIEW": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "REMOTE_CODE_PIPE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "REMOTE_SECRET": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 3
+        },
+        "RUNTIME_INSTALL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "SHELL_WRAPPER": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "TEMP_EXECUTABLE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "TLS_DISABLED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "UNMAINTAINED": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        },
+        "UNPINNED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "WILDCARD_BIND": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 1
+        }
+      },
+      "differences": [],
+      "byArea": {
+        "credentials": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "approvals": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "filesystem": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "supply": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "runtime": {
+          "tp": 19,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "network": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "tools": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        },
+        "comparison": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "servers": 66,
+      "tools": 0
+    },
+    "contexts": {
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "byContext": {
+        "BROAD_FILE_APPROVAL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 1,
+          "parentControls": 1,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "UNPINNED_WRITE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 1,
+          "parentControls": 1,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "CLEARTEXT_CREDENTIAL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 1,
+          "parentControls": 1,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "NEW_TARGET_CREDENTIAL": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 1,
+          "parentControls": 1,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        }
+      },
+      "differences": []
+    },
+    "packages": {
+      "cases": 0,
+      "known": 0,
+      "matched": 0,
+      "accuracy": null,
+      "differences": []
+    },
+    "masking": {
+      "checked": 18,
+      "failureRate": 0,
+      "byFormat": {
+        "json": {
+          "checked": 6,
+          "failures": 0
+        },
+        "text": {
+          "checked": 6,
+          "failures": 0
+        },
+        "sarif": {
+          "checked": 6,
+          "failures": 0
+        }
+      },
+      "failures": []
+    }
+  }
+}

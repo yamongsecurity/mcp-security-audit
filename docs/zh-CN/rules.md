@@ -59,7 +59,7 @@
 | `TEMP_EXECUTABLE` | HIGH | 从临时目录或下载目录执行入口脚本。核实文件后放到受保护的位置运行。 |
 | `INLINE_CODE` | WARN | 使用 `node -e`、`python -c` 等直接执行内联代码。改为审查并版本控制的脚本文件。 |
 | `SHELL_WRAPPER` | WARN | 用 `sh -c`、PowerShell 命令等包装实际启动命令。直接指定程序及参数。若同时命中 `REMOTE_CODE_PIPE`，优先报告后者。 |
-| `REMOTE_CODE_PIPE` | HIGH | 将下载内容通过管道交给解释器执行。移除启动时下载，使用已审查的本地入口文件。 |
+| `REMOTE_CODE_PIPE` | HIGH | 将下载内容通过管道交给解释器执行。移除启动时下载，使用已审查的本地入口文件。 包括 Python 直接执行管道中标准输入的代码。向脚本、模块或 `-c` 传递数据时保留 shell 警告。 |
 | `ENV_WRAPPER` | WARN | `env -S` 等包装器使实际命令难以识别。将程序和参数分别写入配置。 |
 
 ## 版本与连接
@@ -69,7 +69,7 @@
 | `UNPINNED` | WARN | 包版本或容器目标未固定。使用精确版本，优先核验镜像摘要。固定版本仍需定期更新。 |
 | `INSECURE_REMOTE_URL` | HIGH | MCP 使用非回环 HTTP 或 WS，或 Gemini CLI、LibreChat 的 [OAuth 授权或令牌地址](../scanning.md#oauth-endpoints)使用非回环 HTTP。OAuth 使用 HTTPS，MCP 使用 HTTPS 或 WSS。URL 中的明文凭据也会触发 `REMOTE_SECRET`。登录回调不属于 OAuth 端点。 |
 | `TLS_DISABLED` | HIGH | 检查 Node、Python、Git，mcp-proxy 的 `--no-verify-ssl` / `--verify-ssl false`，Playwright MCP 的 `--ignore-https-errors`，以及 Docker 或 Podman 明确传入的 TLS 环境变量。移除设置并配置可信证书。扫描器不执行 TLS 握手。 |
-| `PROXY_REVIEW` | WARN | 检查代理缺失和 `NO_PROXY` 全部绕过。Node 中独立的 `*` 条目会绕过所有目标，小写 `no_proxy` 优先。`--enable-proxy` 仅对 mcp-remote 生效。配置不能证明实际通信路径。 |
+| `PROXY_REVIEW` | WARN | [`--require-proxy` 的代理变量缺失检查](../scanning.md#proxy-checks)适用于指定的 Node 工具和自定义 Node 启动。直接运行 Python 脚本时仍会对 `NO_PROXY=*` 发出警告。 Node 中独立的 `*` 条目会绕过所有目标，小写 `no_proxy` 优先。`--enable-proxy` 仅对 mcp-remote 生效。配置不能证明实际通信路径。 |
 | `WILDCARD_BIND` | WARN | 支持的监听模式显式绑定到 `0.0.0.0` 或 `::`。仅本机访问时使用 `127.0.0.1` 或 `::1`。旧基线可能没有监听范围，首次比较时会报告权限扩大。该规则不能判断端口是否可从其他机器访问，也不验证认证状态。 |
 
 监听地址规则只检查受支持模式中明确声明的通配地址。不会推断默认监听地址，也不会读取其他配置文件或检查防火墙、代理及认证。

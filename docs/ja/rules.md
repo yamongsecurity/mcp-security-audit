@@ -70,7 +70,7 @@
 | `TEMP_EXECUTABLE` | HIGH | `/tmp` や Downloads 内のスクリプトを実行します。確認済みのファイルを保護された場所へ移します。単なるログファイル引数は対象外です。 |
 | `INLINE_CODE` | WARN | `node -e` や `python -c` のようなインラインプログラムを検出します。レビュー可能なバージョン管理済みファイルを実行します。 |
 | `SHELL_WRAPPER` | WARN | `sh -c`、`powershell -Command`、`npm exec --call` など、実際の起動内容が分かりにくいラッパーを検出します。実行ファイルと引数を個別に指定します。`REMOTE_CODE_PIPE` が優先されることがあります。 |
-| `REMOTE_CODE_PIPE` | HIGH | ダウンロード内容をインタープリターに渡すシェル構文を検出します。起動時のダウンロードをやめ、確認済みのローカルファイルを指定します。 |
+| `REMOTE_CODE_PIPE` | HIGH | ダウンロード内容をインタープリターに渡すシェル構文を検出します。起動時のダウンロードをやめ、確認済みのローカルファイルを指定します。 Python がパイプから標準入力をプログラムとして実行する場合も含みます。ファイル、モジュール、`-c` にデータを渡す場合はシェル警告を維持します。 |
 | `ENV_WRAPPER` | WARN | `env -S` など、文字列の再分割がないと実行対象を判定しにくいラッパーを検出します。実行ファイルと引数を別々に指定します。 |
 | `UNPINNED` | WARN | `demo@latest`、版が未指定のツール、タグを省略したイメージなどを検出します。パッケージは正確な版、コンテナはイメージダイジェストで固定します。固定タグだけでは内容の不変性を保証しません。 |
 
@@ -80,7 +80,7 @@
 |---|---|---|
 | `INSECURE_REMOTE_URL` | HIGH | MCP がループバック以外の宛先で HTTP / WS を使う場合、または Gemini CLI・LibreChat の [OAuth 承認・トークン URL](../scanning.md#oauth-endpoints)が非ループバック HTTP の場合に警告します。MCP には HTTPS / WSS、OAuth には HTTPS を使います。URL に平文の認証情報があれば `REMOTE_SECRET` も発生します。ログインコールバックは対象外です。 |
 | `TLS_DISABLED` | HIGH | Node、Python、Git の設定、mcp-proxy の `--no-verify-ssl` / `--verify-ssl false`、Playwright MCP の `--ignore-https-errors`、コンテナへ明示的に渡した関連環境変数を検出します。設定を外し、信頼する証明書を設定します。 |
-| `PROXY_REVIEW` | WARN | 対応する Node 実行でプロキシがない場合や `NO_PROXY` がすべてを迂回する場合を確認します。Node では独立した `*` が全宛先を迂回し、小文字の `no_proxy` が優先されます。`--enable-proxy` は mcp-remote に限り認識します。実際の経路は設定から断定できません。 |
+| `PROXY_REVIEW` | WARN | [`--require-proxy` の環境変数の不足チェック](../scanning.md#proxy-checks)は対象の Node ツールと独自の Node 起動に適用します。Python スクリプトの直接実行でも `NO_PROXY=*` は警告します。 Node では独立した `*` が全宛先を迂回し、小文字の `no_proxy` が優先されます。`--enable-proxy` は mcp-remote に限り認識します。実際の経路は設定から断定できません。 |
 | `WILDCARD_BIND` | WARN | 対応するリスナーが `0.0.0.0` または `::` へ明示的に bind します。ローカルのみなら `127.0.0.1` または `::1` を指定してください。旧 baseline に受信範囲がない場合、初回比較で権限拡大が報告されます。外部到達性や認証状態は確認しません。 |
 
 ## コンテナ

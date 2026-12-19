@@ -69,6 +69,11 @@ function normalize(row, split) {
   return { ...config, ...common, client, package: pkg }
 }
 
+export function inputKey(item) {
+  return JSON.stringify([item.client, item.format, item.config, item.baseline, item.lockfile,
+    item.supplyChain, item.requireProxy, item.lists, item.previous])
+}
+
 export function prepareV2(sets) {
   const ids = new Set()
   const inputs = new Set()
@@ -80,8 +85,7 @@ export function prepareV2(sets) {
       const item = normalize(row, split)
       if (ids.has(item.id)) throw new Error('Duplicate case ID ' + item.id)
       ids.add(item.id)
-      const key = JSON.stringify([item.client, item.format, item.config, item.baseline, item.lockfile,
-        item.supplyChain, item.requireProxy, item.lists, item.previous])
+      const key = inputKey(item)
       if (inputs.has(key)) throw new Error('Duplicate input at ' + item.id)
       inputs.add(key)
       if (split === 'controls') controls.push(item)
@@ -91,11 +95,14 @@ export function prepareV2(sets) {
   return { cases, controls }
 }
 
-export function corpusV2() {
+export function corpusV2(supplement = false) {
   const sets = {}
   const digests = {}
-  for (const name of ['access.json', 'runtime.json', 'supply.json', 'tools.json', 'controls.json', 'criteria.md']) {
-    const data = fs.readFileSync(new URL(name, import.meta.url))
+  const directory = new URL(supplement ? '../supplement/' : './', import.meta.url)
+  const files = supplement ? ['runtime.json', 'contexts.json', 'criteria.md']
+    : ['access.json', 'runtime.json', 'supply.json', 'tools.json', 'controls.json', 'criteria.md']
+  for (const name of files) {
+    const data = fs.readFileSync(new URL(name, directory))
     digests[name] = sha256(data)
     if (name.endsWith('.json')) sets[name.slice(0, -5)] = parse(data)
   }

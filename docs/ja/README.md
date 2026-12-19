@@ -125,7 +125,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile pa
 
 ## ベンチマークと研究
 
-[公開ベンチマーク v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) は38のルールと4種類の複合リスクの説明を評価します。合成ケース164件のうち157件が事前のルール判定と一致しました。差が出た7件のうち5件は評価ラベルの誤りです。本番環境での検出率は推定できません。ソースから `npm run benchmark -- --v2 --check` で再現できます。
+[公開ベンチマーク v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) は38のルールと4種類の複合リスクの説明を評価します。合成ケース164件のうち158件が事前の判定と一致しました。差が出た6件の内訳はラベルの誤り5件とプロキシ検査の対象範囲の違い1件です。[追加評価](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) は63件すべて一致しました。本番環境での検出率は推定できません。ソースから `npm run benchmark -- --v2 --check` と `npm run benchmark -- --supplement --check` で個別に再現できます。
 
 別の `audit/` には、コンテナ内で MCP サーバーの実通信を記録した研究データと再現用ハーネスがあります。これは通常のスキャンやベンチマークとは別です。再現実験はサードパーティーのコードをダウンロード・実行するため、使い捨ての隔離環境が必要です。[実験手順と安全上の注意](https://github.com/yamongsecurity/mcp-security-audit/blob/main/audit/README.md)を読んでから実行してください。
 

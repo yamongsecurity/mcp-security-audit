@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { prepareV2 } from '../benchmark/v2/corpus.mjs'
+import { areas, corpusV2, inputKey, parents, prepareV2 } from '../benchmark/v2/corpus.mjs'
 import { checkControl, evaluate } from '../benchmark/v2/score.mjs'
-import { prepare } from '../benchmark/corpus.mjs'
+import { corpus, prepare } from '../benchmark/corpus.mjs'
 import { checkSarif, observations, probe, scan } from '../benchmark/scan.mjs'
 import { masking, score } from '../benchmark/score.mjs'
 
@@ -97,6 +97,25 @@ test('v2 rejects inconsistent labels, unsafe options and duplicate inputs across
   const list = { id: 'list', why: 'Two responses.', lists: [{ tools: [] }, { tools: [] }], tools: 0, expected: [] }
   for (const patch of [{ client: 'codex' }, { previous: {} }, { lists: [] }, { tools: -1 }, { config: {} }])
     assert.throws(() => prepareV2({ tools: [{ ...list, ...patch }] }), /tool input/)
+})
+
+test('supplement adds distinct cases for sparse rules and exercises every context with and without its trigger', () => {
+  const original = corpusV2().cases
+  const previous = [...corpus('evaluation').cases, ...original]
+  const ids = new Set(previous.map(item => item.id))
+  const inputs = new Set(previous.map(inputKey))
+  const extra = corpusV2(true).cases
+  for (const item of extra) {
+    assert.ok(!ids.has(item.id) && !inputs.has(inputKey(item)), item.id)
+  }
+  const positive = rule => item => item.expected.some(label => label.startsWith(rule + ':'))
+  for (const rule of Object.values(areas).flat()) {
+    if (original.filter(positive(rule)).length <= 2) assert.ok(extra.some(positive(rule)), rule)
+  }
+  for (const [code, parent] of Object.entries(parents)) {
+    assert.ok(extra.some(item => item.contexts.includes(code)), code)
+    assert.ok(extra.some(item => positive(parent)(item) && !item.contexts.includes(code)), parent)
+  }
 })
 
 test('v2 separates context and package mismatches from rule counts, including hard negatives', () => {
