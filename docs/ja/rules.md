@@ -54,9 +54,10 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `INSECURE_REMOTE_URL` | HIGH | MCP 接続先が HTTP または WS の場合と、[OAuth トークンの取得先](../scanning.md#oauth-token-endpoints)が HTTP の場合に警告します。いずれもループバックは除きます。Gemini CLI の `oauth.tokenUrl` と LibreChat の `oauth.token_url` には HTTPS、MCP 接続には HTTPS または WSS を使ってください。証明書の検証は有効にしてください。ログイン用のコールバックはトークン取得先の検査対象外です。 |
-| `TLS_DISABLED` | HIGH | TLS 証明書検証を無効化する既知の環境変数や起動オプションを検出します。設定を削除し、信頼する証明書を設定します。 |
-| `PROXY_REVIEW` | WARN | `NO_PROXY=*`、`--require-proxy` と併用したプロキシ欠落、選択された起動方法での設定確認漏れを報告します。実際の継承環境と通信経路を別途検証します。設定だけでは経路を証明できません。 |
+| `INSECURE_REMOTE_URL` | HIGH | MCP がループバック以外の宛先で HTTP / WS を使う場合、または Gemini CLI・LibreChat の [OAuth 承認・トークン URL](../scanning.md#oauth-endpoints)が非ループバック HTTP の場合に警告します。MCP には HTTPS / WSS、OAuth には HTTPS を使います。URL に平文の認証情報があれば `REMOTE_SECRET` も発生します。ログインコールバックは対象外です。 |
+| `TLS_DISABLED` | HIGH | Node、Python、Git の設定、mcp-proxy の `--no-verify-ssl` / `--verify-ssl false`、Playwright MCP の `--ignore-https-errors`、コンテナへ明示的に渡した関連環境変数を検出します。設定を外し、信頼する証明書を設定します。 |
+| `PROXY_REVIEW` | WARN | 対応する Node 実行でプロキシがない場合や `NO_PROXY` がすべてを迂回する場合を確認します。Node では独立した `*` が全宛先を迂回し、小文字の `no_proxy` が優先されます。`--enable-proxy` は mcp-remote に限り認識します。実際の経路は設定から断定できません。 |
+| `WILDCARD_BIND` | WARN | 対応するリスナーが `0.0.0.0` または `::` へ明示的に bind します。ローカルのみなら `127.0.0.1` または `::1` を指定してください。旧 baseline に受信範囲がない場合、初回比較で権限拡大が報告されます。外部到達性や認証状態は確認しません。 |
 
 ## コンテナ
 
@@ -85,7 +86,7 @@ Unix デバイスはホストパスと要求された r/w/m ビットで比較�
 
 ## 解釈上の注意
 
-この一覧は33個のルール ID を説明します。ルールの対象や同梱勧告はスキャナーのバージョンに依存します。`ENV_CREDENTIALS` は情報提供で、実際の秘密値を検証しません。ネットワーク経路や実効権限など、実行時の挙動を知るには別途計測してください。
+この一覧は34個のルール ID を説明します。ルールの対象や同梱勧告はスキャナーのバージョンに依存します。`ENV_CREDENTIALS` は情報提供で、実際の秘密値を検証しません。ネットワーク経路や実効権限など、実行時の挙動を知るには別途計測してください。
 
 スキャナーは `npx`・`npm exec`・`npm x` の `--workspace` や `uvx`・`uv tool run` の `--index` など、[起動オプション](../supply-chain.md#two-sources-of-evidence)の値をパッケージ名と区別します。インベントリとルール判定では PyPI パッケージ名の大文字・小文字と区切り文字（`-`、`_`、`.`）を正規化します。たとえば `mcp-server-sqlite` の `RETIRED` 警告は PyPI パッケージに適用され、同名の npm パッケージには適用されません。
 

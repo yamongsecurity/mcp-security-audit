@@ -4,7 +4,8 @@ import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
-import { direct, known, retired } from './packages'
+import { known, retired } from './packages'
+import { checkProxy, checkTransport, networkLaunch } from './network'
 
 export function normalizePosixPath(input: string) {
   return path.posix.normalize(input.replaceAll('\\', '/')).replace(/\/+$/, '')
@@ -265,7 +266,8 @@ export function checkServer(
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
 
-  checkArguments(command, args, add, launchInfo, options.layout)
+  const network = networkLaunch(launchInfo, args)
+  checkArguments(command, args, add, network, options.layout)
 
   const unsafeScope = (value: string) =>
     broadDirectory(value, home) || sensitiveHostPath(value, home) ||
@@ -323,19 +325,7 @@ export function checkServer(
 
   // Host option values can look like server flags. Keep the original argument indexes.
   const serverFlagStart = launchInfo.containerOptions ? offset : 0
-  const tlsIndex = args.findIndex((a, i) => i >= serverFlagStart && (a === '--insecure' || a === '--no-check-certificate'))
-  const tlsKey = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY'].find(
-    (key) => key === 'GIT_SSL_NO_VERIFY' ? /^(?:1|true)$/i.test(env[key] || '') : env[key] === '0',
-  )
-  if (tlsKey || tlsIndex !== -1) {
-    add(
-      'HIGH',
-      'TLS_DISABLED',
-      tlsKey ? envLocation(tlsKey) : '.args[' + tlsIndex + ']',
-      'A setting disables TLS verification. Remove the override and configure trusted certificates.',
-      undefined, tlsKey,
-    )
-  }
+  checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add)
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
   let broad = launchInfo.denoWriteIndex ?? -1
@@ -364,43 +354,7 @@ export function checkServer(
 
   checkApprovals(server, policy, add)
 
-  const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
-  const proxy = proxyKeys.find((k) => (env[k] ?? host[k])?.trim())
-  const wildcardNoProxy = ['NO_PROXY', 'no_proxy'].find((k) => (env[k] ?? host[k])?.trim() === '*')
-  const nodeEnabled =
-    (env.NODE_USE_ENV_PROXY ?? host.NODE_USE_ENV_PROXY) === '1' ||
-    (env.NODE_OPTIONS ?? host.NODE_OPTIONS ?? '').split(/\s+/).includes('--use-env-proxy') ||
-    launchInfo.useEnvProxy
-  const bridgeEnabled =
-    (name === 'mcp-remote' || name === 'supergateway') && toolArgs.includes('--enable-proxy')
-  const nodeLauncher = [
-    'node',
-    'npm',
-    'npx',
-    'pnpm',
-    'pnpx',
-    'yarn',
-    'bunx',
-    'bun',
-    'tsx',
-    'ts-node',
-  ].includes(runner)
-  const unknownNode = !known.has(name) && nodeLauncher
-  if (wildcardNoProxy) {
-    add('WARN', 'PROXY_REVIEW', envLocation(wildcardNoProxy), 'NO_PROXY=* disables proxy routing for all destinations.', undefined, wildcardNoProxy)
-  } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
-    add('WARN', 'PROXY_REVIEW', envLocation(...proxyKeys), 'No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.')
-  } else if ((direct.has(name) || (proxy && unknownNode)) && !nodeEnabled && !bridgeEnabled) {
-    add(
-      'WARN',
-      'PROXY_REVIEW',
-      envLocation('NODE_USE_ENV_PROXY', 'NODE_OPTIONS', proxy),
-      proxy
-        ? 'Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1.'
-        : 'No proxy opt-in found. If a proxy is required, check the actual Node launch environment.',
-      undefined, proxy,
-    )
-  }
+  checkProxy(launchInfo, context, toolArgs, options, envLocation, add)
   if (floating) add('WARN', 'UNPINNED', '.args', 'Pin the runner package or image to an exact version.')
   if (name === 'mcp-server-fetch' && !toolArgs.includes('--no-readability-js'))
     add(
@@ -411,5 +365,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add, options.layout)
-  return { launch: launchInfo, context, capabilities, unrestrictedGit }
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network }
 }

@@ -1,5 +1,5 @@
 import type { Layout } from './clients'
-import { runsPythonTool, type Launch } from './launch'
+import type { NetworkLaunch } from './network'
 import { isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
 
 const MASK = '<redacted>'
@@ -42,24 +42,10 @@ function masked(value: string, layout?: Layout) {
   return layout === 'langflow' && value === '********'
 }
 
-function proxyHeaders(args: string[], launch: Launch) {
-  if (!runsPythonTool(launch, args, 'mcp-proxy')) return
-  const values = new Set<number>()
-  // Each option consumes a name and a value. Arguments after -- belong to the child.
-  const separator = args.indexOf('--', launch.offset)
-  const end = separator < 0 ? args.length : separator
-  for (let i = launch.offset; i + 2 < end; i++) {
-    if (args[i] !== '--headers' && args[i] !== '-H') continue
-    values.add(i + 2)
-    i += 2
-  }
-  return values
-}
-
-export function hasMaskedCredentials(server: Server, launch: Launch, layout?: Layout) {
+export function hasMaskedCredentials(server: Server, network: NetworkLaunch, layout?: Layout) {
   if (layout !== 'langflow') return false
   const args = server.args ?? []
-  const headers = proxyHeaders(args, launch)
+  const headers = network.headerValues
   // Langflow masks --headers even when the command itself is unrecognized.
   return [server.env, server.headers].some(values => Object.values(values ?? {}).some(value => masked(value, layout))) ||
     args.some((value, i) => masked(value, layout) && (args[i - 2] === '--headers' || headers?.has(i)))
@@ -115,8 +101,10 @@ function hasSecretQuery(params: URLSearchParams, layout?: Layout) {
 
 function isLoopbackHost(hostname: string) {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  // URL normalizes IPv4 literals. A DNS name starting with "127." can still be remote.
-  return h === 'localhost' || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h)
+  // URL normalizes IPv4 literals and compresses IPv4-mapped IPv6 addresses.
+  // A DNS name starting with "127." can still be remote.
+  return /^localhost\.?$/.test(h) || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h) ||
+    /^::ffff:7f[\da-f]{2}:[\da-f]{1,4}$/.test(h)
 }
 
 function literalUserInfo(value: string, layout?: Layout) {
@@ -137,16 +125,20 @@ function parseUrl(rawUrl: string) {
   }
 }
 
-function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout) {
+function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout, kind: 'mcp' | 'oauth' = 'mcp') {
   const parsed = parseUrl(rawUrl)
   if (!parsed) return
   const proto = parsed.protocol.toLowerCase()
-  if ((proto === 'http:' || proto === 'ws:') && !isLoopbackHost(parsed.hostname)) {
+  const hostnameReference = kind === 'oauth' && reference.test(parsed.hostname)
+  if ((proto === 'http:' || (kind === 'mcp' && proto === 'ws:')) &&
+    !isLoopbackHost(parsed.hostname) && !hostnameReference) {
     add(
       'HIGH',
       'INSECURE_REMOTE_URL',
       field,
-      'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.',
+      kind === 'oauth'
+        ? 'OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange.'
+        : 'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.',
     )
   }
   if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
@@ -209,15 +201,9 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
     }
   }
 
-  // A configured token endpoint is independent of the MCP transport and
-  // the browser callback. Clients may reject the URL before authentication.
-  if (auth?.tokenEndpoint) {
-    const { key, value } = auth.tokenEndpoint
-    const token = parseUrl(value.trim())
-    if (token?.protocol === 'http:' && !isLoopbackHost(token.hostname) && !reference.test(token.hostname))
-      add('HIGH', 'INSECURE_REMOTE_URL', '.oauth.' + key,
-        'The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL.')
-  }
+  // Check each endpoint independently of the MCP transport and browser callback.
+  for (const { key, value } of auth?.endpoints ?? [])
+    inspectRemoteUrl(credentialValue(value.trim(), layout), '.oauth.' + key, add, layout, 'oauth')
 
   const secret = auth?.clientSecret?.value.trim()
   if (auth?.clientSecret && secret && !valueReference(secret, layout) &&
@@ -257,8 +243,8 @@ const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
 const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i
 const inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i
 
-export function checkArguments(command: string, args: string[], add: Add, launch: Launch, layout?: Layout) {
-  const headers = proxyHeaders(args, launch)
+export function checkArguments(command: string, args: string[], add: Add, network: NetworkLaunch, layout?: Layout) {
+  const headers = network.headerValues
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
   const expansion = 'A credential reference may expand into process arguments. Use a credential provider outside argv.'
@@ -268,9 +254,11 @@ export function checkArguments(command: string, args: string[], add: Add, launch
     if (!arg) continue
     const at = i === -1 ? '.command' : '.args[' + i + ']'
     const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout)
-    const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
+    const token = network.tokenUrl?.index === i
+    const endpoint = token ? network.tokenUrl : network.upstream?.index === i ? network.upstream : undefined
+    const url = endpoint ? argument(endpoint.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
     if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
-      inspectRemoteUrl(url, at, add)
+      inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp')
       continue
     }
     const password = (dbPassword.exec(arg) ?? passwordQuery.exec(arg))?.[1]
