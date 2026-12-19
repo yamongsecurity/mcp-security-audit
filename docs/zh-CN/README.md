@@ -136,7 +136,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --sarif
 
 扫描器分析配置中声明的内容，例如启动命令、目录、工具审批和已识别包版本。它无法确认进程实际读取了哪些文件、实际连接到哪里、依赖包里是否有漏洞，或某项权限最终是否生效。代理设置的告警是复核提示，只有隔离环境中的运行观测才能说明特定条件下的通信路径。
 
-公开基准包含 68 个合成评估案例和 70 个服务器声明。基准结果是固定样本上的回归证据，不能代表生产环境的实际检出率。仓库另有 Docker 与 `strace` 研究记录，研究中的运行观测和离线配置扫描是不同证据。
+[公开基准 v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) 覆盖 38 条规则和 4 种组合风险说明。164 个合成案例中有 157 个符合预设的规则标签。7 个差异中有 5 个源于标注错误，结果不能代表生产环境的实际检出率。在源码仓库执行 `npm run benchmark -- --v2 --check` 可复现结果。仓库另有 Docker 与 `strace` 研究记录，运行观测和离线配置扫描是不同证据。
 
 [基准数据和测量方法](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) · [网络行为研究与复现](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit)
 

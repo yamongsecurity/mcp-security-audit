@@ -1,0 +1,610 @@
+{
+  "benchmarkVersion": 2,
+  "scannerSha256": "d14cd19b0cb067c6c6f5e87facb5fabdf1d4232bc7a5fbff3d178cdc33812221",
+  "snapshot": {
+    "source": "github/advisory-database",
+    "revision": "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
+    "asOf": "2026-12-17",
+    "expires": "2027-03-17",
+    "sha256": "f67a005e46221e0ba15a811cbb4d2f75460567d18fd1033921d5f054217b9626",
+    "status": "FRESH"
+  },
+  "results": {
+    "digests": {
+      "access.json": "7c9fe703b94decf44345d55f2ae58fa8994d6d3bde8c3eaf92ca12464973a304",
+      "runtime.json": "dd0d221c3ab5106451d42c1f77037d276f35cc191dea17bdc30db3e64cd56755",
+      "supply.json": "03c07ab959af43570ada3dcd944afd5bd6cb0c84d1a1009b98bd99d776c49551",
+      "tools.json": "309a7c2c6ce8b7c74025265ee1f32e0ee17d0856bc68edfa8be14bd41b8ed892",
+      "controls.json": "c48486226acd6d7c668b7b8b2f088c31034fbafe9901db8e910291d792ee4bee",
+      "criteria.md": "0ccb5508a9079f2bbef89801b20b96395a5ae97bf5e23fa881cb0af28c60de01"
+    },
+    "evaluation": {
+      "cases": 164,
+      "exact": 157,
+      "clean": 46,
+      "falseAlarms": 1,
+      "falseAlarmRate": 0.021739,
+      "tp": 138,
+      "fp": 5,
+      "fn": 3,
+      "precision": 0.965035,
+      "recall": 0.978723,
+      "bySeverity": {
+        "HIGH": {
+          "tp": 57,
+          "fp": 0,
+          "fn": 2,
+          "precision": 1,
+          "recall": 0.966102
+        },
+        "WARN": {
+          "tp": 75,
+          "fp": 5,
+          "fn": 1,
+          "precision": 0.9375,
+          "recall": 0.986842
+        },
+        "INFO": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "byRule": {
+        "AMBIGUOUS_SERVER": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "ARG_SECRET": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "AUTO_APPROVE": {
+          "tp": 12,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 12
+        },
+        "BROWSER_SCOPE": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "DB_PASSWORD": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 3
+        },
+        "DOCKER_CAPABILITY": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_DEVICE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_ENV_PASSTHROUGH": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_HOST_IPC": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_HOST_NET": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_PRIVILEGED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "DOCKER_SECURITY_PROFILE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "ENV_CREDENTIALS": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "ENV_WRAPPER": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "FILESYSTEM_SCOPE": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 11
+        },
+        "GIT_SCOPE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "INLINE_CODE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "INSECURE_REMOTE_URL": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.833333,
+          "positiveCases": 6
+        },
+        "MEMORY_PATH": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "NEW_SERVER": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "PACKAGE_ADVISORY": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "PERMISSION_EXPANSION": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "PROXY_REVIEW": {
+          "tp": 1,
+          "fp": 4,
+          "fn": 1,
+          "precision": 0.2,
+          "recall": 0.5,
+          "positiveCases": 2
+        },
+        "REMOTE_CODE_PIPE": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.5,
+          "positiveCases": 2
+        },
+        "REMOTE_SECRET": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 6
+        },
+        "RETIRED": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "RUNTIME_INSTALL": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "SHELL_WRAPPER": {
+          "tp": 5,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.833333,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "TEMP_EXECUTABLE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "TLS_DISABLED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "TOOL_DEFINITION_CHANGE": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "TOOL_HEADER_EXPOSURE": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 5
+        },
+        "TOOL_INSTRUCTION": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "TOOL_NAME_COLLISION": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 4
+        },
+        "UNMAINTAINED": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        },
+        "UNPINNED": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 11
+        },
+        "UNSAFE_CAPABILITY": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 3
+        },
+        "WILDCARD_BIND": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "positiveCases": 2
+        }
+      },
+      "differences": [
+        {
+          "id": "extra-access-separated-remote-headers",
+          "extra": [],
+          "missing": [
+            "INSECURE_REMOTE_URL:HIGH"
+          ]
+        },
+        {
+          "id": "remote-pipe-wget",
+          "extra": [
+            "SHELL_WRAPPER:WARN"
+          ],
+          "missing": [
+            "REMOTE_CODE_PIPE:HIGH"
+          ]
+        },
+        {
+          "id": "proxy-required-python",
+          "extra": [],
+          "missing": [
+            "PROXY_REVIEW:WARN"
+          ]
+        },
+        {
+          "id": "supply-advisory-declared-high",
+          "extra": [
+            "PROXY_REVIEW:WARN"
+          ],
+          "missing": []
+        },
+        {
+          "id": "supply-advisory-declared-second",
+          "extra": [
+            "PROXY_REVIEW:WARN"
+          ],
+          "missing": []
+        },
+        {
+          "id": "supply-advisory-fixed",
+          "extra": [
+            "PROXY_REVIEW:WARN"
+          ],
+          "missing": []
+        },
+        {
+          "id": "supply-advisory-both-sources-once",
+          "extra": [
+            "PROXY_REVIEW:WARN"
+          ],
+          "missing": []
+        }
+      ],
+      "byArea": {
+        "credentials": {
+          "tp": 18,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "approvals": {
+          "tp": 12,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "filesystem": {
+          "tp": 20,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "supply": {
+          "tp": 23,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "runtime": {
+          "tp": 29,
+          "fp": 1,
+          "fn": 1,
+          "precision": 0.966667,
+          "recall": 0.966667
+        },
+        "network": {
+          "tp": 10,
+          "fp": 4,
+          "fn": 2,
+          "precision": 0.714286,
+          "recall": 0.833333
+        },
+        "tools": {
+          "tp": 18,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "comparison": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "servers": 149,
+      "tools": 25
+    },
+    "contexts": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "byContext": {
+        "BROAD_FILE_APPROVAL": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 2,
+          "parentControls": 10,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "UNPINNED_WRITE": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 2,
+          "parentControls": 9,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "CLEARTEXT_CREDENTIAL": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 2,
+          "parentControls": 4,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        },
+        "NEW_TARGET_CREDENTIAL": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "positiveCases": 2,
+          "parentControls": 2,
+          "falseAlarms": 0,
+          "precision": 1,
+          "recall": 1,
+          "falseAlarmRate": 0
+        }
+      },
+      "differences": []
+    },
+    "packages": {
+      "cases": 23,
+      "known": 17,
+      "matched": 23,
+      "accuracy": 1,
+      "differences": []
+    },
+    "coverage": {
+      "cases": 8,
+      "statuses": {
+        "UNSUPPORTED": 1,
+        "NO_SERVERS": 1,
+        "PARTIAL": 5,
+        "ERROR": 1
+      }
+    },
+    "masking": {
+      "checked": 99,
+      "failureRate": 0,
+      "byFormat": {
+        "json": {
+          "checked": 33,
+          "failures": 0
+        },
+        "text": {
+          "checked": 33,
+          "failures": 0
+        },
+        "sarif": {
+          "checked": 33,
+          "failures": 0
+        }
+      },
+      "failures": []
+    }
+  },
+  "resources": {
+    "environment": {
+      "node": "v24.21.0",
+      "platform": "linux",
+      "arch": "x64",
+      "kernel": "6.6.87.2-microsoft-standard-WSL2",
+      "cpu": "Intel(R) Core(TM) i5-14600KF"
+    },
+    "results": [
+      {
+        "servers": 1,
+        "inputBytes": 93,
+        "warnings": 1,
+        "warmups": 2,
+        "samples": 20,
+        "wallMs": {
+          "p50": 32.21,
+          "p95": 35.97,
+          "max": 36.06
+        },
+        "peakChildRssKiB": {
+          "p50": 54828,
+          "p95": 54848,
+          "max": 54872
+        }
+      },
+      {
+        "servers": 1000,
+        "inputBytes": 67406,
+        "warnings": 500,
+        "warmups": 2,
+        "samples": 20,
+        "wallMs": {
+          "p50": 44.59,
+          "p95": 48.13,
+          "max": 48.27
+        },
+        "peakChildRssKiB": {
+          "p50": 67476,
+          "p95": 67800,
+          "max": 68292
+        }
+      }
+    ]
+  }
+}

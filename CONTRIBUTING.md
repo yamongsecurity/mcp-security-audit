@@ -17,10 +17,11 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 npm test
 npm run benchmark -- --check
+npm run benchmark -- --v2 --check
 npm run verify:package
 ```
 
-CI builds the scanner, validates the packaged schemas and checks the benchmark on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
+CI builds the scanner, validates the packaged schemas and checks both benchmarks on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
 The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the ESM parser from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) with its ISC notice. Use Node.js 24 to build. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
 
@@ -45,7 +46,7 @@ When a change affects a documented command, rule or safety limit, update the aff
 - For a new client, cite its settings path and layout in [the catalog](docs/clients.md), add the profile to `scanner/src/clients.ts` and exercise it in the CLI tests. Check the actual on-disk format, which can differ from a JSON import. Use a shared convention for a common project file and the selected-input mode for private stores or unverified locations.
 - Add synthetic trigger and near-miss cases to the existing relevant domain tests. Check expected rule IDs, severity, location, redaction and exit status.
 - Update the rule guide, report schemas or other documentation when behavior or output contracts change.
-- Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Use the benchmark reference procedure when measured results change.
+- Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Keep the [v1](benchmark/README.md) and [v2](benchmark/v2/README.md) inputs fixed. Document discrepancies before refreshing measured results.
 - Treat `audit/` as a separate research harness. Its Docker replay runs third-party packages and is not required for normal scanner changes.
 
 ## Open a pull request

@@ -29,6 +29,6 @@ Detailed client profiles, scan behavior, reporting, baseline policies and supply
 
 ## In the source repository
 
-- [Public benchmark](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) measures scanner decisions on synthetic inputs.
+- [Benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) covers all 38 rules, with a separate [v1 reference](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark).
 - [Proxy research](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit) records observed network behavior in specific environments.
 - [Contributing](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md) covers building the scanner, reporting mistakes and updating translations.
