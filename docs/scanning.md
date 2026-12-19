@@ -1,6 +1,6 @@
 # Scanning MCP settings
 
-[Documentation](README.md) · [Quickstart](../README.md#quickstart) · [Inventory](#server-inventory) · [Client paths](#auto-discovered-client-locations) · [Dotfiles](#scanning-dotfiles) · [Troubleshooting](#troubleshooting)
+[Documentation](README.md) · [Quickstart](../README.md#quickstart) · [Tool lists](#tool-list-snapshots) · [Inventory](#server-inventory) · [Client paths](#auto-discovered-client-locations) · [Dotfiles](#scanning-dotfiles) · [Troubleshooting](#troubleshooting)
 
 Use Node.js 18 or newer on Linux, macOS or Windows. Run examples from the repository root. You can also copy [the single script](../scanner/check-mcp-posture.mjs) from a reviewed revision and use its actual path. The example inputs under `tests/fixtures/` are part of the source checkout.
 
@@ -23,6 +23,8 @@ node scanner/check-mcp-posture.mjs
 | Search a workspace for project settings | `--workspace .` |
 | Compare package versions with [bundled advisories](supply-chain.md) | `--supply-chain` |
 | Include one local npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
+| Inspect a saved MCP tool list | `--tools-list ./tools.json` |
+| Compare a saved list to a reviewed copy | `--tools-list ./tools.json --previous-tools-list ./reviewed-tools.json` |
 | Review missing proxy settings for selected launchers | `--require-proxy` |
 | Produce a [versioned JSON report](../schemas/report-v1.json) | `--json` |
 | Export [SARIF 2.1.0](reporting.md#sarif-210) with redacted logical locations | `--sarif` |
@@ -32,6 +34,40 @@ node scanner/check-mcp-posture.mjs
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
 For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules. Other inputs use common server containers, with client-specific checks at recognized paths such as [OpenCode settings](#opencode-remote-credentials). It does not run configured commands, expand credential references or contact a server.
+
+## Tool list snapshots
+
+The scanner can review a `tools/list` response that you saved from a trusted MCP client or an MCP Inspector session. This optional input runs locally. It does not contact, start, authenticate to or call the server. The scanner does not discover servers or fetch later pages.
+
+```sh
+# The repository includes a synthetic example with no private server data.
+node scanner/check-mcp-posture.mjs --tools-list tests/fixtures/tools-list.json
+
+# Compare the current list against a copy you reviewed earlier.
+node scanner/check-mcp-posture.mjs \
+  --tools-list ./current-tools.json \
+  --previous-tools-list ./reviewed-tools.json \
+  --json > tools-report.json
+```
+
+The synthetic example reports two WARN findings, `TOOL_INSTRUCTION` and `TOOL_HEADER_EXPOSURE`. For multiple servers, repeat `--tools-list` to check for name collisions. See [tool list reports](reporting.md#tool-list-reports).
+
+The input file is one server's complete list as a JSON object with a `tools` array. It can be the protocol result `{"tools":[...]}`, the full JSON-RPC response `{"jsonrpc":"2.0","id":1,"result":{"tools":[...]}}`, or the MCP Inspector CLI envelope `{"result":{"tools":[...]}}`. These shapes follow the [MCP tools/list protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools) and [Inspector JSON output](https://github.com/modelcontextprotocol/inspector/blob/635d44578c626287ecc31344199f28aaa1372c36/docs/cli-smoke-testing.md#L98-L113). Each tool needs a nonempty `name` and an `inputSchema` object with `"type":"object"`. The scanner also accepts [complete results](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#listing-tools) with `"resultType":"complete"`. It cannot verify the origin of a file.
+
+Select at most 16 `--tools-list FILE` inputs for one scan. Repeated file paths are read once. Each file represents one server. A previous comparison uses one current list and one previously reviewed list. The previous list must belong to the same server and authorization scope. Review changes in credentials, scopes or client identity separately before trusting a comparison. This mode does not combine with automatic discovery, MCP configuration inputs or the existing configuration baseline.
+
+For a [paginated response](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination), combine the tools from every page into one `{"tools":[...]}` object. Keep separate servers in separate files. MCP pagination can return a `nextCursor`. When a cursor is present, the file is incomplete. Malformed or incomplete inputs produce an input error and exit 2. Warnings from valid definitions remain visible when another definition is malformed. Any incomplete, duplicate-name or otherwise unmatchable tool set prevents definition-change conclusions. Do not interpret a missing definition in a partial response as a removed tool.
+
+The four optional rules all have WARN severity.
+
+- `TOOL_INSTRUCTION` checks titles, descriptions and nested input or output schema title/description fields for selected English and Korean phrases. This text heuristic can miss harmful instructions. A match signals review and does not prove intent.
+- `TOOL_NAME_COLLISION` flags exact duplicate names within or across selected lists. Names are case-sensitive. The scanner cannot tell which server a client will call.
+- `TOOL_HEADER_EXPOSURE` flags sensitive authentication input fields whose schema declares `x-mcp-header`. The [MCP transport specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#custom-headers-from-tool-parameters) allows a client to mirror that input into a request header. The finding does not establish that a client sent a value.
+- `TOOL_DEFINITION_CHANGE` reports additions, removals and changes to definitions matched by exact name. Object key and tool-list order do not affect the comparison. Array order inside a definition does. [OWASP's MCP guidance](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html) also recommends hashing complete tool definitions and treating descriptions as untrusted.
+
+Change findings describe differences in the supplied definitions. They do not prove malicious behavior or a change in the server's effective permissions. MCP tool annotations such as `readOnlyHint` are server-supplied, untrusted metadata. Review the server and the actual client behavior before approving changes. Tool definitions can contain credentials, private names and instructions. Review the selected report before sharing it. The scanner omits definition text, tool names, schema field names and values. With `--sarif --repository-root DIR`, relative filenames and line numbers are included. See the [tool-list report contract](reporting.md#tool-list-reports) for JSON and SARIF fields.
+
+Each current input file is limited to 8 MiB, 64 levels of JSON nesting and 300,000 fields or items. Up to 16 distinct current inputs contribute at most 10,000 tools in total. The previous list is a separate input with its own 8 MiB, 64-level, 300,000-item and 10,000-tool limits. The input is local and explicit. It does not change the existing settings scan or configuration baseline.
 
 ## Client input details
 

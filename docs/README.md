@@ -2,7 +2,7 @@
 
 Choose a language for the first scan, interpreting a report and reviewing a rule. Commands, rule IDs and CLI messages stay in English so you can search for the exact text in your terminal.
 
-| Language | Getting started | All 34 rules |
+| Language | Getting started | All 38 rules |
 | --- | --- | --- |
 | English | [Run a scan](../README.md#quickstart) | [Findings and fixes](rules.md) |
 | 한국어 | [사용 가이드](ko/README.md) | [탐지 규칙과 조치 방법](ko/rules.md) |
@@ -24,6 +24,7 @@ Detailed client profiles, scan behavior, reporting, baseline policies and supply
 | Can CI accept this scan? | [Exit codes](reporting.md#json-v1), [coverage](reporting.md#coverage) and [GitHub Actions](reporting.md#github-actions) |
 | How do I integrate with another tool? | [JSON v1](reporting.md#json-v1), [JSON Schema](../schemas/report-v1.json) and [SARIF 2.1.0](reporting.md#sarif-210) |
 | What information leaves the checkout? | [Security policy](../SECURITY.md), [PR annotations](reporting.md#pull-request-annotations) and [Code Scanning](reporting.md#github-code-scanning) |
+| How can I review MCP tool descriptions and schemas offline? | [Select and compare a saved tool list](scanning.md#tool-list-snapshots) |
 | How do I check a downloaded build? | [Package verification and compatibility](reporting.md#package-verification) |
 
 ## In the source repository

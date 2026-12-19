@@ -14,6 +14,8 @@ Los informes ocultan valores secretos y omiten por defecto alias de servidores, 
 
 El análisis es estático. Describe lo que indican los ajustes, pero no demuestra qué archivos abre un proceso, a qué destinos se conecta ni qué código contiene una dependencia instalada.
 
+También puede revisar sin conexión una respuesta `tools/list` guardada para inspeccionar las descripciones y los esquemas de las herramientas. Consulte los [límites de entrada y comparación](../scanning.md#tool-list-snapshots).
+
 ## Inicio rápido
 
 Para probar la **[versión candidata v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**, descargue `check-mcp-posture.mjs` y `LICENSE`, [verifique los archivos](../reporting.md#verify-a-github-release) y ejecute `node check-mcp-posture.mjs --help`. Los ejemplos siguientes se incluyen en el repositorio de código fuente.

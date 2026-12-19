@@ -2,9 +2,9 @@
 
 [English](../rules.md) · [한국어](../ko/rules.md) · [日本語](../ja/rules.md) · [简体中文](../zh-CN/rules.md) · **Español**
 
-[Guía en español](README.md) · [English reference](../rules.md)
+[Guía en español](README.md) · [Listas de herramientas MCP](#listas-de-herramientas-mcp) · [English reference](../rules.md)
 
-Este catálogo resume las 34 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
+Este catálogo resume las 38 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración o en una lista MCP seleccionada explícitamente. El comportamiento del servidor en ejecución requiere una comprobación independiente.
 
 ## Cambios de configuración
 
@@ -17,6 +17,17 @@ Estas reglas requieren una línea base y complementan los hallazgos de configura
 | `AMBIGUOUS_SERVER` · WARN | No se puede asociar con seguridad una instancia actual y la anterior. | Compare las declaraciones manualmente. No confíe en el alias o el orden de la lista para identificar servidores. |
 
 Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría no es un hallazgo por sí sola. Una inspección incompleta no permite inferir eliminaciones. Las excepciones de política deben aprobar un único identificador de cambio y vencen en la fecha indicada. Consulte la [guía de línea base](../policy.md).
+
+## Listas de herramientas MCP
+
+Estas cuatro reglas WARN solo se ejecutan cuando selecciona explícitamente una lista guardada con `--tools-list`. Consulte los [límites de entrada, comparación y privacidad](../scanning.md#tool-list-snapshots).
+
+| Regla | Qué detecta y qué revisar |
+|---|---|
+| `TOOL_INSTRUCTION` · WARN | Detecta patrones seleccionados en inglés y coreano en títulos, descripciones y títulos o descripciones anidados de esquemas de entrada y salida. Revise la definición en un servidor y cliente de confianza. El patrón no prueba intención maliciosa ni seguridad. El informe omite el texto coincidente. |
+| `TOOL_NAME_COLLISION` · WARN | Un nombre aparece exactamente más de una vez en una lista seleccionada o entre varias. Averigüe qué servidor invocará el cliente. Se distingue entre mayúsculas y minúsculas; la regla no determina el destino real de la llamada. |
+| `TOOL_HEADER_EXPOSURE` · WARN | Un campo sensible de autenticación en la entrada declara `x-mcp-header`, que puede enviar su valor en una cabecera HTTP. Revise si es necesario. No se determina si había un valor ni si el cliente lo transmitió. |
+| `TOOL_DEFINITION_CHANGE` · WARN | Se ha añadido o eliminado una herramienta, o ha cambiado la definición de una herramienta del mismo nombre. Compare listas completas del mismo servidor y alcance de autorización. Revise el cambio antes de aceptar la lista. El cambio no prueba intención maliciosa ni permisos efectivos. |
 
 ## Cadena de suministro
 

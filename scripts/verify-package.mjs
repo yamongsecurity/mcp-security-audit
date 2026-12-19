@@ -105,7 +105,7 @@ async function verify(files) {
     ajv = new Ajv({ strict: true })
   }
   const validate = ajv?.compile(read(path.join(pkg, 'schemas/report-v1.json')))
-  for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json']) {
+  for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json', 'tools-list.json']) {
     fs.copyFileSync(path.join(root, 'tests/fixtures', file), path.join(temp, file))
   }
   fs.writeFileSync(path.join(temp, 'goose.yaml'), 'extensions:\n  example:\n    type: stdio\n    cmd: node\n    args: [server.js]\n')
@@ -113,6 +113,13 @@ async function verify(files) {
   const installedGuide = runInstalled(guide, 0)
   assert.equal(installedGuide.stdout, run(process.execPath, [copy, ...guide], standalone, 0, env).stdout)
   assert.match(installedGuide.stdout, /--client cherry-studio --path /)
+  const tools = ['--tools-list', '../tools-list.json', '--json']
+  const toolOutput = runInstalled(tools, 0).stdout
+  assert.equal(toolOutput, run(process.execPath, [copy, ...tools], standalone, 0, env).stdout)
+  const toolReport = JSON.parse(toolOutput)
+  if (validate) assert.ok(validate(toolReport), ajv.errorsText(validate.errors))
+  assert.equal(toolReport.toolLists.tools, 1)
+  assert.deepEqual(toolReport.findings.map(f => f.rule), ['TOOL_INSTRUCTION', 'TOOL_HEADER_EXPOSURE'])
   const saved = runInstalled(['--path', '../codex.toml', '--emit-baseline'], 0)
   fs.writeFileSync(path.join(temp, 'baseline.json'), saved.stdout)
   fs.writeFileSync(path.join(temp, 'policy.json'), JSON.stringify({

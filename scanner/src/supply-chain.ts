@@ -52,7 +52,7 @@ export interface SupplyEntry {
 }
 
 export function lockPackages(file: string, lines?: SourceLines) {
-  const doc = readLocalJson(file, lines, true)
+  const doc = readLocalJson(file, lines, 'index')
   if (!isMap(doc) || (doc.lockfileVersion !== 2 && doc.lockfileVersion !== 3) || !isMap(doc.packages))
     inputError('INVALID_LOCKFILE')
   return doc.packages

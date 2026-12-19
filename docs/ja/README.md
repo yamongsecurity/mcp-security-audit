@@ -13,6 +13,8 @@ MCP Security Audit は、AI 開発ツールに接続された Model Context Prot
 
 スキャナーは JSON、JSONC、TOML、YAML の MCP 設定を調べます。設定から分かる内容と、実行時の実際の通信や挙動は別です。対象となる設定ファイルは[解析方法と限界](../scanning.md)を参照してください。CLI の出力と技術仕様書は英語です。
 
+保存した `tools/list` の一覧を指定すると、ツールの説明やスキーマもオフラインで確認できます。詳しくは[ツール一覧の入力と比較](../scanning.md#tool-list-snapshots)を参照してください。
+
 ## すぐ試す
 
 **[リリース候補 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** を試すには、`check-mcp-posture.mjs` と `LICENSE` をダウンロードし、[ファイルを検証](../reporting.md#verify-a-github-release)してから `node check-mcp-posture.mjs --help` を実行します。以下のサンプルはソースリポジトリにあります。

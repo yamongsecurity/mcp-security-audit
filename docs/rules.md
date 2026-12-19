@@ -2,7 +2,7 @@
 
 **English** · [한국어](ko/rules.md) · [日本語](ja/rules.md) · [简体中文](zh-CN/rules.md) · [Español](es/rules.md)
 
-[Documentation](README.md) · [Credentials](#credentials) · [Access](#access-and-approvals) · [Execution](#launch-and-execution) · [Connections](#connections-and-containers) · [Packages](#package-advisories) · [Changes](#baseline-comparison) · [Supply chain](#supply-chain)
+[Documentation](README.md) · [Credentials](#credentials) · [Access](#access-and-approvals) · [Execution](#launch-and-execution) · [Connections](#connections-and-containers) · [Packages](#package-advisories) · [Changes](#baseline-comparison) · [MCP tools](#mcp-tool-lists) · [Supply chain](#supply-chain)
 
 Use the rule ID to find a check, its trigger and a comparison case. Examples are synthetic configuration fragments. The scanner reads them locally and never starts a server. A comparison case can still trigger a *different* rule.
 
@@ -29,6 +29,17 @@ These rules describe changes relative to a trusted baseline. They complement the
 | `AMBIGUOUS_SERVER` · WARN by default | The scanner cannot safely match an opaque target, or multiple changed instances share an identity. | Review the declarations manually and compare one explicit configuration at a time where possible. | The scanner does not guess using aliases or list order. Policy exceptions cannot suppress this rule. |
 
 Removed targets are recorded as `SERVER_REMOVED` changes and do not create a finding by themselves. New baselines use a new salt, so comparison digests and exception IDs change. See [baseline and policy guidance](policy.md) for generation, policy severity and exception handling.
+
+## MCP tool lists
+
+These four WARN rules run only when you explicitly select a saved tool list with `--tools-list`. See [input, comparison and privacy limits](scanning.md#tool-list-snapshots).
+
+| Rule | Trigger | Change and recheck | Limit |
+| --- | --- | --- | --- |
+| `TOOL_INSTRUCTION` · WARN | A title, description or nested input/output schema title or description matches a selected English or Korean instruction pattern, such as a request to ignore earlier instructions or reveal system prompts. | Review the exact definition in the trusted client or server, then remove instructions that do not belong there. | Pattern-based signal only. It does not determine intent or prove other text is safe. The report omits the matching text. |
+| `TOOL_NAME_COLLISION` · WARN | A tool name is repeated exactly in one selected server list or across selected lists. | Identify which server the client will call and disambiguate names in the client or proxy where supported. | Names are case-sensitive. A collision suggests ambiguity and does not show which call a client will make. |
+| `TOOL_HEADER_EXPOSURE` · WARN | A sensitive authentication input field declares `x-mcp-header`, which can mirror its supplied value into an HTTP header. | Review whether the header mapping is needed. Avoid marking passwords, tokens or personal data for forwarding. | Checks the schema declaration only. It does not know whether the field was supplied or whether a client uses Streamable HTTP. |
+| `TOOL_DEFINITION_CHANGE` · WARN | A tool was added or removed, or a tool with the same name has a different definition. | Review the definition change in the server and client before accepting the new list. | Requires comparable complete lists from the same server and authorization scope. A change does not establish malicious intent or effective permissions. |
 
 ## Supply chain
 
