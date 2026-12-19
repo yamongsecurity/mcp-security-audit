@@ -76,7 +76,9 @@ The catalog and input guidance are available on `main` and were added after v1.0
 
 ## Scanner rules
 
-The scanner on `main` has [34 rules](docs/rules.md). The default scan checks 30, `--supply-chain` adds one and a baseline comparison adds three. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings and package risks. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
+The scanner on `main` has [38 rules](docs/rules.md). The default scan checks 30. An explicit `--tools-list` adds four MCP tool-definition checks, `--supply-chain` adds one package check, and a baseline comparison adds three. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings, package risks and selected signals in tool definitions. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
+
+To review a tool list you saved from a trusted client or Inspector, use `--tools-list FILE`. The scanner reads the file offline and never contacts the MCP server. [Tool-list input and comparison limits](docs/scanning.md#tool-list-snapshots) explain how to save and review a complete list.
 
 ### Compare configuration changes
 

@@ -4,6 +4,8 @@ How often does the scanner report the expected rule at the expected severity? Th
 
 [Evaluation cases](evaluation.json) · [Regression cases](regression.json) · [Coverage controls](coverage.json) · [Machine-readable results](reference.json) · [Scoring code](score.mjs)
 
+The published v1 benchmark covers MCP client configuration scans. It does not score the optional `tools/list` snapshot checks. Those checks use a separate, version-controlled regression corpus.
+
 ## Reproduce the results
 
 Run from the repository root with Node.js 18+ and no package installation. The commands below run the same benchmark with different reporting options.

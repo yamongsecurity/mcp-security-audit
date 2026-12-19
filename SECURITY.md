@@ -10,7 +10,7 @@ For a [release candidate](https://github.com/yamongsecurity/mcp-security-audit/r
 
 ## Scope
 
-The posture scanner reads local MCP configuration files and, when explicitly supplied, an npm lockfile, a baseline or a comparison policy. It does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic or what code inside a dependency does.
+The posture scanner reads local MCP configuration files and, when explicitly supplied, an npm lockfile, a baseline, a comparison policy or a saved MCP `tools/list` response. It does not start configured servers or make network requests. Its findings are static indicators. They cannot establish how a running process routes traffic, whether tool descriptions are safe or what code inside a dependency does.
 
 The scanner does not discover or query application databases, support them as scan inputs, or inspect browser storage and credential stores. It reads selected local configuration files, including unrelated fields required to parse a file, and evaluates recognized MCP settings. It does not search conversations, messages or session history. It never requests sign-in credentials, cookies, API keys or service access.
 
