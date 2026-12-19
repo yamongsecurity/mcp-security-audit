@@ -1,5 +1,7 @@
 # MCP scanner benchmark v1
 
+[Benchmark v2](v2/README.md) adds a separate 164-case evaluation covering 38 rules and four combined risk explanations. Run it with `npm run benchmark -- --v2 --check`. The commands and reference below reproduce v1.
+
 How often does the scanner report the expected rule at the expected severity? This benchmark runs the [standalone CLI](../scanner/check-mcp-posture.mjs) against synthetic configurations with public labels. It also checks whether marked values appear in reports and measures the cost of starting and running the CLI.
 
 [Evaluation cases](evaluation.json) · [Regression cases](regression.json) · [Coverage controls](coverage.json) · [Machine-readable results](reference.json) · [Scoring code](score.mjs)

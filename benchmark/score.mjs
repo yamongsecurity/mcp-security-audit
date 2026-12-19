@@ -1,8 +1,25 @@
-const ratio = (n, d) => d ? Number((n / d).toFixed(6)) : null
+export const ratio = (n, d) => d ? Number((n / d).toFixed(6)) : null
 const counts = () => ({ tp: 0, fp: 0, fn: 0 })
 
-function metrics({ tp, fp, fn }) {
+export function metrics({ tp, fp, fn }) {
   return { tp, fp, fn, precision: ratio(tp, tp + fp), recall: ratio(tp, tp + fn) }
+}
+
+export function match(expected, actual, count) {
+  const missing = [...expected]
+  const extra = []
+  for (const label of actual) {
+    const index = missing.indexOf(label)
+    if (index < 0) {
+      count(label, 'fp')
+      extra.push(label)
+    } else {
+      count(label, 'tp')
+      missing.splice(index, 1)
+    }
+  }
+  for (const label of missing) count(label, 'fn')
+  return { extra: extra.sort(), missing: missing.sort() }
 }
 
 // The scoring unit is one occurrence of (case, rule, severity). A prediction
@@ -27,20 +44,8 @@ export function score(rows) {
       clean++
       if (actual.length) falseAlarms++
     }
-    const missing = [...expected]
-    const extra = []
-    for (const label of actual) {
-      const index = missing.indexOf(label)
-      if (index < 0) {
-        count(label, 'fp')
-        extra.push(label)
-      } else {
-        count(label, 'tp')
-        missing.splice(index, 1)
-      }
-    }
-    for (const label of missing) count(label, 'fn')
-    if (extra.length || missing.length) differences.push({ id, extra: extra.sort(), missing: missing.sort() })
+    const { extra, missing } = match(expected, actual, count)
+    if (extra.length || missing.length) differences.push({ id, extra, missing })
   }
   return {
     cases: rows.length, exact: rows.length - differences.length,

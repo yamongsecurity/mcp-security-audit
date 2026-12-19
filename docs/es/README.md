@@ -127,7 +127,7 @@ Los formatos JSON y las líneas base tienen esquemas versionados. Mantenga compa
 
 ## Contribuir y aprender
 
-El [catálogo de reglas](rules.md) explica qué comprueba cada regla. El [benchmark público](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) mide el comportamiento con ejemplos sintéticos etiquetados previamente. La muestra es limitada y no predice la precisión en entornos reales.
+El [catálogo de reglas](rules.md) explica qué comprueba cada regla. El [benchmark público v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) evalúa 38 reglas y cuatro explicaciones de riesgos combinados. En 157 de los 164 casos sintéticos, las alertas coincidieron con las etiquetas previstas. Cinco de las siete discrepancias se deben a errores de etiquetado. Los resultados no permiten estimar la detección en producción. Ejecute `npm run benchmark -- --v2 --check` desde el repositorio para reproducirlos.
 
 El [estudio de red](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit) observa el comportamiento de versiones concretas dentro de contenedores. La reproducción del estudio ejecuta paquetes de terceros y puede conectarse a servicios públicos. Es opcional.
 

@@ -92,7 +92,9 @@ jobs:
         run: node audit/verify.mjs
       - name: Verify public scanner benchmark results
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
-        run: npm run benchmark -- --check
+        run: |
+          npm run benchmark -- --check
+          npm run benchmark -- --v2 --check
       - name: Annotate an example environment reference with the local action
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         uses: ./

@@ -1,0 +1,194 @@
+[
+  {
+    "id": "supply-retired-postgres",
+    "why": "The documented retired npm package is flagged whether or not its request includes an explicit version.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-postgres"]}}},
+    "expected": ["RETIRED:HIGH", "UNPINNED:WARN"],
+    "package": "@modelcontextprotocol/server-postgres"
+  },
+  {
+    "id": "supply-retired-postgres-pinned",
+    "why": "Pinning the documented retired package does not remove its retirement finding.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-postgres@1.2.3"]}}},
+    "expected": ["RETIRED:HIGH"],
+    "package": "@modelcontextprotocol/server-postgres"
+  },
+  {
+    "id": "supply-retired-sqlite-pypi",
+    "why": "The documented archived PyPI package triggers RETIRED and uvx without a version also floats.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["mcp-server-sqlite"]}}},
+    "expected": ["RETIRED:HIGH", "UNPINNED:WARN"],
+    "package": "mcp-server-sqlite"
+  },
+  {
+    "id": "supply-retired-sqlite-normalized",
+    "why": "PyPI name normalization maps this mixed-separator, mixed-case request to the documented archived package.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["MCP_server.sqlite"]}}},
+    "expected": ["RETIRED:HIGH", "UNPINNED:WARN"],
+    "package": "mcp-server-sqlite"
+  },
+  {
+    "id": "supply-retired-npm-control",
+    "why": "The npm package with this name is a distinct project from the archived PyPI distribution.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-server-sqlite@1.0.0"]}}},
+    "expected": [],
+    "package": "mcp-server-sqlite"
+  },
+  {
+    "id": "supply-unmaintained-local",
+    "why": "The documented Notion MCP npm package triggers the maintenance notice and its unversioned npx request also floats.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["@notionhq/notion-mcp-server"]}}},
+    "expected": ["UNMAINTAINED:WARN", "UNPINNED:WARN"],
+    "package": "@notionhq/notion-mcp-server"
+  },
+  {
+    "id": "supply-unmaintained-versioned",
+    "why": "An explicit package version does not clear the documented maintenance notice.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["@notionhq/notion-mcp-server@2.0.0"]}}},
+    "expected": ["UNMAINTAINED:WARN"],
+    "package": "@notionhq/notion-mcp-server"
+  },
+  {
+    "id": "supply-unmaintained-remote-control",
+    "why": "A remote HTTPS declaration has no local Notion package launcher and should not inherit its package advisory.",
+    "config": {"mcpServers": {"synthetic": {"url": "https://service.invalid/mcp"}}},
+    "expected": [],
+    "package": null
+  },
+  {
+    "id": "supply-runtime-fetch-default",
+    "why": "The documented PyPI fetch server omits the option that avoids first-use readability dependency installation and uvx also selects an unversioned target.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["mcp-server-fetch"]}}},
+    "expected": ["RUNTIME_INSTALL:WARN", "UNPINNED:WARN"],
+    "package": "mcp-server-fetch"
+  },
+  {
+    "id": "supply-runtime-fetch-pinned",
+    "why": "An exact PyPI version still meets the runtime-install condition because the readability opt-out is absent.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["mcp-server-fetch==1.2.3"]}}},
+    "expected": ["RUNTIME_INSTALL:WARN"],
+    "package": "mcp-server-fetch"
+  },
+  {
+    "id": "supply-runtime-fetch-disabled",
+    "why": "The exact PyPI version includes the documented readability opt-out, leaving no runtime-install or floating-version finding.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["mcp-server-fetch==1.2.3", "--no-readability-js"]}}},
+    "expected": [],
+    "package": "mcp-server-fetch"
+  },
+  {
+    "id": "supply-browser-scope-playwright",
+    "why": "The documented Playwright MCP package receives a browser scope review reminder even when a version is pinned.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["@playwright/mcp@0.0.40"]}}},
+    "expected": ["BROWSER_SCOPE:WARN"],
+    "supplyChain": true,
+    "package": "@playwright/mcp"
+  },
+  {
+    "id": "supply-runtime-unrelated",
+    "why": "An unrelated exact-version npm package is a negative control for the known PyPI runtime-install rule.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["BENCH_UNKNOWN_PRIVATE@1.2.3"]}}},
+    "expected": [],
+    "package": null
+  },
+  {
+    "id": "supply-unpinned-npx-latest",
+    "why": "The latest tag is explicitly floating for an npx package request.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["demo-package@latest"]}}},
+    "expected": ["UNPINNED:WARN"],
+    "package": null
+  },
+  {
+    "id": "supply-unpinned-uvx",
+    "why": "An unversioned uvx target selects a floating package version.",
+    "config": {"mcpServers": {"synthetic": {"command": "uvx", "args": ["demo-tool"]}}},
+    "expected": ["UNPINNED:WARN"],
+    "package": null
+  },
+  {
+    "id": "supply-unpinned-container",
+    "why": "An image with no tag selects the default floating container reference.",
+    "config": {"mcpServers": {"synthetic": {"command": "docker", "args": ["run", "registry.invalid/demo/server"]}}},
+    "expected": ["UNPINNED:WARN"],
+    "package": null
+  },
+  {
+    "id": "supply-pinned-npm",
+    "why": "An exact npm package version is a clean control for floating-version classification.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["demo-package@1.2.3"]}}},
+    "expected": [],
+    "package": null
+  },
+  {
+    "id": "supply-advisory-declared-high",
+    "why": "The declared mcp-remote version falls inside the documented high advisory range.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-remote@0.1.15"]}}},
+    "expected": ["PACKAGE_ADVISORY:HIGH"],
+    "supplyChain": true,
+    "package": "mcp-remote"
+  },
+  {
+    "id": "supply-advisory-declared-second",
+    "why": "A second exact mcp-remote version independently falls inside the same advisory range.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-remote@0.1.10"]}}},
+    "expected": ["PACKAGE_ADVISORY:HIGH"],
+    "supplyChain": true,
+    "package": "mcp-remote"
+  },
+  {
+    "id": "supply-advisory-fixed",
+    "why": "The first fixed mcp-remote version is outside the included advisory range.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-remote@0.1.16"]}}},
+    "expected": [],
+    "supplyChain": true,
+    "package": "mcp-remote"
+  },
+  {
+    "id": "supply-advisory-lock-only",
+    "why": "The declaration is fixed while the valid top-level npm lock record retains an affected Playwright version, producing lock-only WARN evidence.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["@playwright/mcp@0.0.40"]}}},
+    "expected": ["BROWSER_SCOPE:WARN", "PACKAGE_ADVISORY:WARN"],
+    "supplyChain": true,
+    "lockfile": {
+      "name": "bench",
+      "lockfileVersion": 3,
+      "packages": {
+        "": {"name": "bench", "version": "1.0.0"},
+        "node_modules/@playwright/mcp": {
+          "version": "0.0.39",
+          "resolved": "https://registry.npmjs.org/@playwright/mcp/-/mcp-0.0.39.tgz",
+          "integrity": "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      }
+    },
+    "package": "@playwright/mcp"
+  },
+  {
+    "id": "supply-advisory-both-sources-once",
+    "why": "The declared and top-level locked mcp-remote versions corroborate the same advisory, which is reported once per request.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-remote@0.1.15"]}}},
+    "expected": ["PACKAGE_ADVISORY:HIGH"],
+    "supplyChain": true,
+    "lockfile": {
+      "name": "bench",
+      "lockfileVersion": 3,
+      "packages": {
+        "": {"name": "BENCH_ROOT_PRIVATE", "version": "1.0.0"},
+        "node_modules/mcp-remote": {
+          "version": "0.1.15",
+          "resolved": "https://registry.npmjs.org/mcp-remote/-/mcp-remote-0.1.15.tgz",
+          "integrity": "sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        }
+      }
+    },
+    "package": "mcp-remote"
+  },
+  {
+    "id": "supply-advisory-nodata-control",
+    "why": "The npm homonym of the archived PyPI project is a distinct package with no included advisory record.",
+    "config": {"mcpServers": {"synthetic": {"command": "npx", "args": ["mcp-server-sqlite@1.0.0"]}}},
+    "expected": [],
+    "supplyChain": true,
+    "package": "mcp-server-sqlite"
+  }
+]

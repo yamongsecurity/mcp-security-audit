@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { prepareV2 } from '../benchmark/v2/corpus.mjs'
+import { checkControl, evaluate } from '../benchmark/v2/score.mjs'
 import { prepare } from '../benchmark/corpus.mjs'
-import { observations, probe, scan } from '../benchmark/scan.mjs'
+import { checkSarif, observations, probe, scan } from '../benchmark/scan.mjs'
 import { masking, score } from '../benchmark/score.mjs'
 
 test('benchmark matches each finding once, within its case and at the expected severity', () => {
@@ -80,4 +82,75 @@ test('masking counts only marked invocations, catches stderr leaks and keeps val
   assert.deepEqual(result.byFormat.json, { checked: 2, failures: 1 })
   assert.deepEqual(result.failures, [{ id: 'first', format: 'text' }, { id: 'second', format: 'json' }])
   assert.ok(!JSON.stringify(result).includes(canary))
+})
+
+test('v2 rejects inconsistent labels, unsafe options and duplicate inputs across sets before measurement', () => {
+  const row = { id: 'case-alpha', config: { servers: { demo: { command: 'demo' } } }, why: 'Local binary.', expected: [] }
+  for (const patch of [
+    { expected: ['TYPO:HIGH'] }, { contexts: ['UNPINNED_WRITE'] }, { contexts: ['unknown'] },
+    { contexts: ['UNPINNED_WRITE', 'UNPINNED_WRITE'], expected: ['UNPINNED:WARN'] },
+    { client: '--workspace' }, { client: '../client' }, { status: 'PARTIAL' }, { flags: [] },
+  ]) assert.throws(() => prepareV2({ access: [{ ...row, ...patch }] }))
+  assert.throws(() => prepareV2({ supply: [row] }), /package/)
+  assert.throws(() => prepareV2({ access: [row], runtime: [{ ...row, id: 'other' }] }), /Duplicate input/)
+  assert.throws(() => prepareV2({ access: [row], runtime: [{ ...row, client: 'cursor' }] }), /Duplicate case/)
+  const list = { id: 'list', why: 'Two responses.', lists: [{ tools: [] }, { tools: [] }], tools: 0, expected: [] }
+  for (const patch of [{ client: 'codex' }, { previous: {} }, { lists: [] }, { tools: -1 }, { config: {} }])
+    assert.throws(() => prepareV2({ tools: [{ ...list, ...patch }] }), /tool input/)
+})
+
+test('v2 separates context and package mismatches from rule counts, including hard negatives', () => {
+  const code = 'UNPINNED_WRITE'
+  const parent = { rule: 'UNPINNED', code }
+  const item = { expected: ['UNPINNED:WARN'], actual: ['UNPINNED:WARN'], expectedContexts: [code], contexts: [parent] }
+  const result = evaluate([
+    { id: 'duplicate', ...item, contexts: [parent, parent], expectedPackage: 'public', packageMatches: true },
+    { id: 'missing', ...item, contexts: [], expectedPackage: null, packageMatches: false },
+    { id: 'read-only', ...item, expectedContexts: [] },
+    { id: 'clean', expected: [], actual: [], contexts: [], expectedContexts: [] },
+  ])
+  assert.deepEqual(result.evaluation.byArea.supply, { tp: 3, fp: 0, fn: 0, precision: 1, recall: 1 })
+  assert.equal(result.evaluation.exact, 4)
+  assert.equal(result.evaluation.byRule.UNPINNED.positiveCases, 3)
+  assert.deepEqual(result.contexts.byContext[code], {
+    tp: 1, fp: 2, fn: 1, precision: 0.333333, recall: 0.5,
+    positiveCases: 2, parentControls: 1, falseAlarms: 1, falseAlarmRate: 1,
+  })
+  assert.deepEqual(result.packages, { cases: 2, known: 1, matched: 1, accuracy: 0.5, differences: ['missing'] })
+  assert.throws(() => evaluate([{ ...item, contexts: [{ rule: 'AUTO_APPROVE', code }] }]), /parent/)
+})
+
+test('v2 tool controls retain findings but reject incomplete comparisons or dropped tools as clean scans', () => {
+  const [item] = prepareV2({ controls: [{
+    id: 'incomplete-list', why: 'A cursor means the list is incomplete.', tools: 1, files: 1,
+    lists: [{ tools: [{ name: 'BENCH_NAME_PRIVATE', inputSchema: { type: 'object' } }], nextCursor: 'cursor' }],
+    previous: { tools: [] }, status: 'PARTIAL', errors: ['TOOL_LIST_PAGE'], expected: [],
+  }] }).controls
+  const probes = []
+  const row = scan(item, probes)
+  checkControl(item, row)
+  assert.deepEqual(probes.map(p => [p.format, p.leaked]), [['json', false], ['text', false], ['sarif', false]])
+  assert.throws(() => checkControl({ ...item, expected: ['TOOL_NAME_COLLISION:WARN'] }, row), /retained/)
+  const report = { schemaVersion: 1, coverage: { status: 'PARTIAL' }, servers: 0, files: 1, errors: [{ code: 'TOOL_LIST_PAGE' }] }
+  for (const toolLists of [{ tools: 1, comparison: { status: 'COMPARED' } }, { tools: 0, comparison: { status: 'INCOMPLETE' } }])
+    assert.throws(() => observations(item, { ...report, toolLists }, 2), /coverage/)
+})
+
+test('v2 SARIF parity includes severity, location, parent and risk context without requiring output order', () => {
+  const rule = 'UNPINNED'
+  const riskContext = 'UNPINNED_WRITE'
+  const report = { findings: [
+    { rule, severity: 'WARN', location: 'one', riskContext },
+    { rule, severity: 'WARN', location: 'two' },
+  ] }
+  const result = name => ({
+    ruleId: 'UNPINNED/WARN', properties: { rule }, level: 'warning',
+    locations: [{ logicalLocations: [{ fullyQualifiedName: name }], physicalLocation: { region: { startLine: 1 } } }],
+  })
+  const one = result('one')
+  one.properties.riskContext = riskContext
+  const two = result('two')
+  checkSarif(report, { results: [two, one] })
+  for (const patch of [{ level: 'error' }, { properties: { rule } }, { locations: two.locations }])
+    assert.throws(() => checkSarif(report, { results: [two, { ...one, ...patch }] }), /SARIF/)
 })

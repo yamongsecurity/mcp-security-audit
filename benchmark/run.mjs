@@ -5,13 +5,18 @@ import { corpus, sha256 } from './corpus.mjs'
 import { measureResources } from './resources.mjs'
 import { scan } from './scan.mjs'
 import { masking, score } from './score.mjs'
+import { corpusV2 } from './v2/corpus.mjs'
+import { checkControl, evaluate } from './v2/score.mjs'
 
-function benchmark() {
+function benchmark(version) {
   const probes = []
   const results = {}
   let snapshot
-  for (const split of ['regression', 'evaluation', 'coverage']) {
-    const { cases, digest } = corpus(split)
+  const v2 = version === 2 ? corpusV2() : null
+  const sets = v2 ? { evaluation: { cases: v2.cases }, coverage: { cases: v2.controls } }
+    : { regression: corpus('regression'), evaluation: corpus('evaluation'), coverage: corpus('coverage') }
+  if (v2) results.digests = v2.digests
+  for (const [split, { cases, digest }] of Object.entries(sets)) {
     const rows = []
     const coverage = {}
     for (const item of cases) {
@@ -28,14 +33,23 @@ function benchmark() {
         snapshot = row.snapshot
       }
       coverage[item.status] = (coverage[item.status] ?? 0) + 1
-      rows.push(row)
+      if (v2 && split === 'coverage') checkControl(item, row)
+      rows.push({ ...row, expectedContexts: item.contexts, expectedPackage: item.package })
     }
-    results[split] = split === 'coverage' ? { digest, cases: cases.length, statuses: coverage }
-      : { digest, servers: cases.reduce((sum, item) => sum + item.servers, 0), ...score(rows) }
+    if (split === 'coverage') {
+      results.coverage = { ...(digest && { digest }), cases: cases.length, statuses: coverage }
+      continue
+    }
+    const servers = cases.reduce((sum, item) => sum + item.servers, 0)
+    if (v2) {
+      Object.assign(results, evaluate(rows))
+      results.evaluation.servers = servers
+      results.evaluation.tools = cases.reduce((sum, item) => sum + (item.tools ?? 0), 0)
+    } else results[split] = { digest, servers, ...score(rows) }
   }
   results.masking = masking(probes)
   return {
-    benchmarkVersion: 1, scannerSha256: sha256(fs.readFileSync(scanner)), snapshot, results,
+    benchmarkVersion: version, scannerSha256: sha256(fs.readFileSync(scanner)), snapshot, results,
   }
 }
 
@@ -44,13 +58,24 @@ const percent = n => n == null ? 'n/a' : (100 * n).toFixed(2) + '%'
 function print({ results, snapshot, resources }) {
   for (const name of ['regression', 'evaluation']) {
     const split = results[name]
-    console.log(name + ' | ' + split.exact + '/' + split.cases + ' exact | ' + split.servers + ' servers')
+    if (!split) continue
+    console.log(name + ' | ' + split.exact + '/' + split.cases + ' exact | ' + split.servers + ' servers' +
+      (split.tools ? ' | ' + split.tools + ' tools' : ''))
     console.log('  TP ' + split.tp + '  FP ' + split.fp + '  FN ' + split.fn +
       ' | precision ' + percent(split.precision) + ' | recall ' + percent(split.recall))
     console.log('  False alarms on controls ' + split.falseAlarms + '/' + split.clean +
       ' (' + percent(split.falseAlarmRate) + ')')
     for (const { id, extra, missing } of split.differences)
       console.log('  ' + id + ' | extra ' + (extra.join(', ') || '—') + ' | missing ' + (missing.join(', ') || '—'))
+  }
+  if (results.contexts) {
+    console.table(results.evaluation.byArea)
+    const { contexts, packages } = results
+    console.log('Combined risks | TP ' + contexts.tp + '  FP ' + contexts.fp + '  FN ' + contexts.fn)
+    for (const { id, extra, missing } of contexts.differences)
+      console.log('  ' + id + ' | extra ' + (extra.join(', ') || '—') + ' | missing ' + (missing.join(', ') || '—'))
+    console.log('Inventory package matches ' + packages.matched + '/' + packages.cases)
+    for (const id of packages.differences) console.log('  ' + id)
   }
   const { masking, coverage } = results
   console.log('Coverage controls passed ' + coverage.cases + ' | advisory snapshot ' + snapshot.status)
@@ -66,17 +91,20 @@ function print({ results, snapshot, resources }) {
 }
 
 function main(flags) {
-  if (flags.some(flag => !['--json', '--performance', '--check'].includes(flag)))
-    throw new Error('Usage: node benchmark/run.mjs [--json] [--performance] [--check]')
-  const report = benchmark()
+  if (flags.some(flag => !['--json', '--performance', '--check', '--v2'].includes(flag)))
+    throw new Error('Usage: node benchmark/run.mjs [--v2] [--json] [--performance] [--check]')
+  const report = benchmark(flags.includes('--v2') ? 2 : 1)
   if (flags.includes('--performance')) report.resources = measureResources()
   if (flags.includes('--json')) console.log(JSON.stringify(report, null, 2))
   else print(report)
 
   if (report.results.masking.failures.length) throw new Error('Private marker exposed')
   if (flags.includes('--check')) {
-    const saved = parse(fs.readFileSync(new URL('./reference.json', import.meta.url)))
+    const reference = report.benchmarkVersion === 2 ? './v2/reference.json' : './reference.json'
+    const saved = parse(fs.readFileSync(new URL(reference, import.meta.url)))
     if (report.benchmarkVersion !== saved.benchmarkVersion) throw new Error('Benchmark version changed')
+    if (!isDeepStrictEqual(Object.keys(report.results).sort(), Object.keys(saved.results).sort()))
+      throw new Error('Benchmark result sections changed')
     for (const [split, value] of Object.entries(report.results)) {
       if (!isDeepStrictEqual(value, saved.results[split]))
         throw new Error(split + ' results or inputs changed. Review case labels and differences against reference.json.')
