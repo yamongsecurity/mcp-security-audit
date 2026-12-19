@@ -42,6 +42,8 @@ The scanner groups declarations by client, container, project and launch target.
 
 A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in the change list only. Each matched declaration with additional access produces one `PERMISSION_EXPANSION` finding, even when several categories change.
 
+An older scanner may have recorded a [launcher option value](supply-chain.md#two-sources-of-evidence) as the target. After upgrading, an unchanged declaration can then appear as `NEW_SERVER`, sometimes alongside `SERVER_REMOVED`. Check the command and permissions against the trusted configuration before refreshing the baseline.
+
 | Permission category | What the scanner compares |
 | --- | --- |
 | `ENABLEMENT` | Explicitly disabled to enabled or unspecified |

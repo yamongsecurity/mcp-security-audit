@@ -8372,14 +8372,15 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
 import path3 from "node:path";
 
 // scanner/src/packages.ts
-var retired = /* @__PURE__ */ new Set([
+var retiredNpm = [
   "@modelcontextprotocol/server-github",
   "@modelcontextprotocol/server-slack",
   "@modelcontextprotocol/server-postgres",
   "@modelcontextprotocol/server-puppeteer",
-  "@stripe/mcp",
-  "mcp-server-sqlite"
-]);
+  "@stripe/mcp"
+];
+var retiredPyPI = ["mcp-server-sqlite"];
+var retired = /* @__PURE__ */ new Set([...retiredNpm, ...retiredPyPI]);
 var direct = /* @__PURE__ */ new Set([
   "@modelcontextprotocol/server-github",
   "@modelcontextprotocol/server-slack",
@@ -8389,17 +8390,20 @@ var direct = /* @__PURE__ */ new Set([
   "@sentry/mcp-server",
   "@supabase/mcp-server-supabase"
 ]);
-var known = /* @__PURE__ */ new Set([
-  ...retired,
+var npmPackages = [
+  ...retiredNpm,
   ...direct,
   "@notionhq/notion-mcp-server",
   "@modelcontextprotocol/server-filesystem",
   "@modelcontextprotocol/server-memory",
-  "mcp-server-git",
-  "mcp-server-fetch",
   "@playwright/mcp",
   "firecrawl-mcp",
   "@upstash/context7-mcp"
+];
+var pythonPackages = [...retiredPyPI, "mcp-server-git", "mcp-server-fetch"];
+var known = new Map([
+  ...npmPackages.map((name) => [name, "npm"]),
+  ...pythonPackages.map((name) => [name, "PyPI"])
 ]);
 var binaries = /* @__PURE__ */ new Map([
   ["mcp-server-github", "@modelcontextprotocol/server-github"],
@@ -8531,6 +8535,12 @@ function parseContainerLaunch(runner, args, start) {
   };
 }
 var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
+function recognizedPackage(spec) {
+  return known.get(spec.name) === spec.ecosystem;
+}
+function serverName({ name, packages }) {
+  return packages ? packages.find(recognizedPackage)?.name ?? "" : name;
+}
 function runsPythonTool(launch2, args, name) {
   if (launch2.name !== name) return false;
   if (launch2.packages) {
@@ -8584,6 +8594,8 @@ var denoValueFlags = /* @__PURE__ */ new Set([
   "--cert",
   "--location"
 ]);
+var npmExecValueFlags = /* @__PURE__ */ new Set(["--loglevel", "--userconfig", "--workspace", "-w"]);
+var uvToolValueFlags = /* @__PURE__ */ new Set(["--index", "--default-index", "--cache-dir", "-w", "-p"]);
 var uvValueFlags = /* @__PURE__ */ new Set([
   "--python",
   "-p",
@@ -8748,11 +8760,12 @@ function launch(command2, args, start) {
   const uvTool = runner === "uv" && args[start] === "tool" && args[start + 1] === "run";
   const pipxRun = runner === "pipx" && args[start] === "run";
   const python = runner === "uvx" || uvTool || pipxRun;
-  const npmExec = runner === "npm" && args[start] === "exec";
+  const npmExec = runner === "npm" && (args[start] === "exec" || args[start] === "x");
+  const npmLauncher = runner === "npx" || npmExec;
   const pnpmDlx = runner === "pnpm" && args[start] === "dlx";
   const yarnDlx = runner === "yarn" && args[start] === "dlx";
   const bunX = runner === "bun" && args[start] === "x";
-  const npm = runner === "npx" || runner === "pnpx" || runner === "bunx" || npmExec || pnpmDlx || yarnDlx || bunX;
+  const npm = npmLauncher || runner === "pnpx" || runner === "bunx" || pnpmDlx || yarnDlx || bunX;
   if (!python && !npm) {
     const name = known.has(command2) ? command2 : binaries.get(bin) || bin;
     return { name, runner, floating: false, offset: start };
@@ -8775,10 +8788,10 @@ function launch(command2, args, start) {
     }
     const k = arg.split("=")[0];
     const val = () => arg.includes("=") ? arg.slice(k.length + 1) : args[++i] || "";
-    if ((runner === "npx" || npmExec) && (k === "-c" || k === "--call")) {
+    if (npmLauncher && (k === "-c" || k === "--call")) {
       shellCommand = val();
       shellIndex = i;
-    } else if (k === "-p" && (runner === "uvx" || uvTool)) val();
+    } else if (uv && uvToolValueFlags.has(k) || npmLauncher && npmExecValueFlags.has(k)) val();
     else if (k === "-p" && npmExec) continue;
     else if (["--from", "--package", "-p", "--spec"].includes(k)) {
       const value = val();
@@ -8801,10 +8814,15 @@ function launch(command2, args, start) {
       val();
   }
   const source = specs.length ? specs : args[i] && shellCommand === void 0 ? [{ text: args[i], index: i, request: true }] : [];
-  const parsed = source.map(({ text, index }) => ({ ...specOf(text), index }));
-  const selected = parsed.find((p) => known.has(p.name)) ?? parsed[0];
+  const packages = [];
+  const parsed = source.map(({ text, index, request }) => {
+    const spec = request && packageSpec(text, versionIndex ?? index, python, uv ? version : "", uv && !specs.length);
+    if (!spec) return { ...specOf(text), index, recognized: false };
+    packages.push(spec);
+    return { name: spec.name, version: spec.version, index, recognized: recognizedPackage(spec) };
+  });
+  const selected = parsed.find((p) => p.recognized) ?? parsed[0];
   const floating = parsed.find((p) => !exact.test(version || p.version));
-  const packages = source.flatMap(({ text, index, request }) => request ? packageSpec(text, versionIndex ?? index, python, uv ? version : "", uv && !specs.length) ?? [] : []);
   return {
     name: selected?.name ?? "",
     packages,
@@ -9476,7 +9494,8 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     return index === void 0 ? ".env" : ".args[" + index + "]";
   };
   const launchInfo = command2 && unresolved === void 0 ? launch(context.command, args, start) : { name: "", runner: "", floating: false, offset: 0 };
-  const { name, runner, floating, offset } = launchInfo;
+  const { runner, floating, offset } = launchInfo;
+  const name = serverName(launchInfo);
   const toolArgs = args.slice(offset);
   const add = (severity, rule, field, message, details = {}, member) => {
     const target = launchInfo.targetIndex;
@@ -9698,7 +9717,7 @@ function identity({ server, launch: launch2, context }) {
     return image ? [...base, "image", image] : null;
   }
   if (runner === "docker" || runner === "podman") return null;
-  const bridge = name === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
+  const bridge = serverName(launch2) === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
   if (bridge === null) return null;
   if (packages?.length) {
     const requests = sorted(packages.map((p) => p.ecosystem + ":" + p.name));
@@ -9851,7 +9870,7 @@ var Capture = class {
       return key;
     };
     let writable;
-    if (launch2.name === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
+    if (serverName(launch2) === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
       writable = filesystemWrites(
         server.args ?? [],
         launch2.offset,

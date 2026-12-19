@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Parse selected npm (`npx`, `npm exec` / `npm x`) and uv launcher options before identifying package targets. Normalize recognized PyPI package names consistently for package-specific findings and inventory. This can correct findings and baseline identities for previously misparsed launch arguments.
 - Detect Git credential storage paths as `FILESYSTEM_SCOPE` or `DOCKER_PRIVILEGED`. Track filesystem-server read-only restrictions as `DIRECTORY` permissions in baseline comparisons. Older v1 baselines do not contain these restrictions.
 - Detect literal credentials in [split headers for `mcp-proxy`](docs/scanning.md#mcp-proxy-command-line-headers) across client profiles. Both `--headers` and `-H` can now trigger `ARG_SECRET` (HIGH).
 - Check Qwen Code trust and Kiro MCP tool approvals, and apply each client's exclusions before reporting automatic approval. Track available MCP tool changes for Gemini CLI, Qwen Code and Kiro as a separate `MCP_TOOLS` permission in v1 baseline comparisons. Older baselines lack these restrictions.

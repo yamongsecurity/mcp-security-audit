@@ -1,11 +1,12 @@
-export const retired = new Set([
+const retiredNpm = [
   '@modelcontextprotocol/server-github',
   '@modelcontextprotocol/server-slack',
   '@modelcontextprotocol/server-postgres',
   '@modelcontextprotocol/server-puppeteer',
   '@stripe/mcp',
-  'mcp-server-sqlite',
-])
+]
+const retiredPyPI = ['mcp-server-sqlite']
+export const retired = new Set([...retiredNpm, ...retiredPyPI])
 export const direct = new Set([
   '@modelcontextprotocol/server-github',
   '@modelcontextprotocol/server-slack',
@@ -15,18 +16,25 @@ export const direct = new Set([
   '@sentry/mcp-server',
   '@supabase/mcp-server-supabase',
 ])
-export const known = new Set([
-  ...retired,
+const npmPackages = [
+  ...retiredNpm,
   ...direct,
   '@notionhq/notion-mcp-server',
   '@modelcontextprotocol/server-filesystem',
   '@modelcontextprotocol/server-memory',
-  'mcp-server-git',
-  'mcp-server-fetch',
   '@playwright/mcp',
   'firecrawl-mcp',
   '@upstash/context7-mcp',
+]
+const pythonPackages = [...retiredPyPI, 'mcp-server-git', 'mcp-server-fetch']
+
+// Public names can be reported across registries. Server-specific rules
+// belong to the distribution for which the scanner knows the behavior.
+export const known = new Map([
+  ...npmPackages.map(name => [name, 'npm'] as const),
+  ...pythonPackages.map(name => [name, 'PyPI'] as const),
 ])
+
 export const binaries = new Map([
   ['mcp-server-github', '@modelcontextprotocol/server-github'],
   ['mcp-server-slack', '@modelcontextprotocol/server-slack'],

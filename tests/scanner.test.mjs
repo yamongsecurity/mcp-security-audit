@@ -1243,6 +1243,7 @@ test('inventory hides unknown names, paths and free-form labels and keeps declar
       label: { command: 'npx', args: ['--package=@playwright/mcp@1.0.0-DEMO_TAG_PRIVATE', 'playwright'] },
       wrapped: { command: 'env', args: ['npx', '--package=unrelated@3.2.1', '-p', '@playwright/mcp@1.0.0'] },
       remote: { type: 'DEMO_TYPE_PRIVATE', url: 'https://DEMO_URL_PRIVATE.invalid' },
+      python: { command: 'uvx', args: ['--from', 'MCP_Server.Fetch==1.2.3', 'mcp-server-fetch'] },
     },
     mcp: { servers: { x: { command: 'python3.12' } } },
     'mcp.servers': { y: { command: 'node' } },
@@ -1250,7 +1251,7 @@ test('inventory hides unknown names, paths and free-form labels and keeps declar
   const p = execute(['--path', config, '--inventory', '--json'])
   assert.equal(p.status, 0)
   const { inventory } = JSON.parse(p.stdout)
-  assert.equal(new Set(inventory.map(entry => entry.location)).size, 7)
+  assert.equal(new Set(inventory.map(entry => entry.location)).size, 8)
   assert.deepEqual(inventory[0], {
     location: 'Custom #1 managedMcpServers[1]', scope: 'managed', client: null, transport: 'stdio',
     runner: 'custom', package: null, declaredVersion: null, enabled: false, findingCount: 0,
@@ -1262,7 +1263,9 @@ test('inventory hides unknown names, paths and free-form labels and keeps declar
   assert.equal(inventory[3].declaredVersion, '1.0.0')
   assert.equal(inventory[3].package, '@playwright/mcp')
   assert.equal(inventory[4].transport, 'remote')
-  assert.equal(inventory[5].runner, 'python')
+  assert.equal(inventory[5].package, 'mcp-server-fetch')
+  assert.equal(inventory[5].declaredVersion, '1.2.3')
+  assert.equal(inventory[6].runner, 'python')
   assert.match(execute(['--path', config, '--inventory']).stdout, /\[SERVER\] Custom #1 managedMcpServers\[1\]/)
 })
 test('Codex TOML inventory includes disabled and finding-free servers without resolving variables', () => {
@@ -1450,7 +1453,21 @@ test('offline advisories respect inclusive and exclusive limits for stable versi
 })
 
 test('only attributable launcher specs can drive supply chain findings', () => {
+  const remote = 'mcp-remote@0.1.15'
+  const git = 'mcp-server-git@2025.12.18'
   for (const [command, args, status] of [
+    ['npm', ['x', '--', remote], 'MATCH'],
+    ['npm', ['exec', '-w', 'DEMO_WORK_PRIVATE', '--', remote], 'MATCH'],
+    ['npm', ['exec', '--workspace', 'DEMO_WORK_PRIVATE', '--', '@playwright/mcp@0.0.39'], 'MATCH'],
+    ['npx', ['--loglevel', 'error', remote], 'MATCH'],
+    ['npx', ['--userconfig', './DEMO_CONFIG_PRIVATE', remote], 'MATCH'],
+    ['npx', ['--loglevel=error', '--userconfig=./DEMO_CONFIG_PRIVATE', remote], 'MATCH'],
+    ['npx', ['mcp-remote@0.1.16', '--package', remote], 'NO_MATCH'],
+    ['uvx', ['--index', 'https://pypi.org/simple', git], 'MATCH'],
+    ['uvx', ['--default-index', 'https://pypi.org/simple', git], 'MATCH'],
+    ['uvx', ['--cache-dir', './DEMO_CACHE_PRIVATE', git], 'MATCH'],
+    ['uvx', ['-w', 'DEMO_AUX_PRIVATE==1.2.3', git], 'MATCH'],
+    ['uv', ['tool', 'run', '--cache-dir=./DEMO_CACHE_PRIVATE', '-w', git, 'mcp-server-git@2026.1.14'], 'NO_MATCH'],
     ['deno', ['run', 'npm:mcp-remote@0.1.15'], 'MATCH'],
     ['pipx', ['run', '--spec', 'MCP_Server_Git==2025.12.18', 'mcp-server-git'], 'MATCH'],
     ['uvx', ['mcp-server-git@2025.12.18'], 'MATCH'],
@@ -1826,11 +1843,11 @@ test('repository SARIF tracks Zed, Continue, dotted keys, Codex arrays and neste
 test('advisory locations distinguish explicit requests, separate version flags and lock-only matches', t => {
   const root = temp(t)
   fs.writeFileSync(path.join(root, 'mcp.json'), [
-    '{"servers":{"one":{"command":"env","args":["npx",',
+    '{"servers":{"one":{"command":"env","args":["npx","--loglevel","error",',
     '"--package=mcp-remote@0.1.15", "-p",',
     '"@modelcontextprotocol/server-filesystem@0.6.2",',
     '"-p","@playwright/mcp@0.0.40", "tool"]},',
-    '"two":{"command":"uvx","args":["--version",',
+    '"two":{"command":"uvx","args":["--cache-dir","./DEMO_CACHE_PRIVATE","--version",',
     '"2025.12.18",',
     '"mcp-server-git", "--repository", "./docs"]}}}',
   ].join('\n'))
@@ -1987,6 +2004,18 @@ test('retirement and maintenance are separate, even for exact versions', () => {
   ])
     assert.ok(rules('npx', ['-y', name + '@1.2.3']).includes('RETIRED'))
   assert.deepEqual(rules('uvx', ['mcp-server-sqlite==2025.4.25']), ['RETIRED'])
+  for (const [command, args, expected] of [
+    ['uvx', ['--from', 'MCP_Server_SQLite==2025.4.25', 'mcp-server-sqlite'], ['RETIRED']],
+    ['pipx', ['run', '--spec', 'mcp.server.sqlite==2025.4.25', 'mcp-server-sqlite'], ['RETIRED']],
+    ['npx', ['mcp-server-sqlite@0.0.2'], []],
+    ['deno', ['run', 'npm:mcp-server-sqlite@0.0.2'], []],
+    ['npx', ['-p', 'mcp-server-sqlite@0.0.2', '-p', '@notionhq/notion-mcp-server@2.6.2', 'tool'], ['UNMAINTAINED']],
+    ['npx', ['mcp-server-fetch@1.2.3'], []],
+    ['uvx', ['--from', 'MCP_Server_Fetch==1.2.3', 'mcp-server-fetch'], ['RUNTIME_INSTALL']],
+    ['pipx', ['run', '--spec', 'MCP.Server_Fetch==1.2.3', 'mcp-server-fetch', '--no-readability-js'], []],
+    ['npx', ['--loglevel', 'error', '@notionhq/notion-mcp-server@2.6.2'], ['UNMAINTAINED']],
+    ['npx', ['--userconfig', './config', '@modelcontextprotocol/server-github@1.2.3'], ['RETIRED', 'PROXY_REVIEW']],
+  ]) assert.deepEqual(rules(command, args), expected, command + ' ' + args[0])
   assert.deepEqual(rules('npx', ['@notionhq/notion-mcp-server@2.6.2']), ['UNMAINTAINED'])
   assert.deepEqual(rules('npx', ['other@1.0.0', '--label', '@stripe/mcp']), [])
 })
@@ -2337,6 +2366,12 @@ test('local Python runners recognize modules and project commands without assumi
   assert.deepEqual(rules('npm', ['exec', '-p', '--', 'demo@1.0.0']), [])
 })
 test('floating runner specs across npx, bunx, pnpm dlx, pipx, go run, deno and docker', () => {
+  for (const [command, args] of [
+    ['npx', ['--loglevel', 'warn', '--userconfig', './config', 'demo@1.0.0']],
+    ['npm', ['exec', '--workspace', '@modelcontextprotocol/server-github', '--', 'demo@1.0.0']],
+    ['uvx', ['--cache-dir', './cache', '--default-index', 'https://pypi.org/simple', 'demo@1.0.0']],
+  ]) assert.deepEqual(rules(command, args), [])
+  assert.deepEqual(rules('npm', ['x', '-w', 'demo@1.0.0', '--', 'other@latest']), ['UNPINNED'])
   for (const arg of ['sample', 'sample@latest', 'sample@^2.1.0', 'sample@1.0', '@team/name@next'])
     assert.deepEqual(rules('npx', ['-y', arg]), ['UNPINNED'])
   assert.deepEqual(rules('bunx', ['custom-mcp']), ['UNPINNED'])
@@ -2883,7 +2918,7 @@ test('private baselines ignore aliases, project order, credentials and registry 
   assert.notEqual(first.salt, second.salt)
   assert.notEqual(first.servers[0].target, second.servers[0].target)
   assert.deepEqual(fs.readdirSync(dir).sort(), ['.mcp-baseline.json', '.mcp.json'])
-  const updated = { ...npm, args: ['-y', 'DEMO_PACKAGE_PRIVATE@2.0.0'] }
+  const updated = { ...npm, args: ['-y', '--loglevel', 'warn', 'DEMO_PACKAGE_PRIVATE@2.0.0'] }
   const projects = { other: project(script), DEMO_ROOT_PRIVATE: { mcpServers: { renamed: updated } } }
   write('.mcp.json', { projects, servers: { renamed: { url: remote.url.split('?')[0] } } })
   assert.deepEqual(run().comparison.changes, [])

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { launch, unwrapEnv, type Context, type Launch } from './launch'
+import { launch, serverName, unwrapEnv, type Context, type Launch } from './launch'
 import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
@@ -227,7 +227,8 @@ export function checkServer(
   const launchInfo: Launch = command && unresolved === undefined
     ? launch(context.command, args, start)
     : { name: '', runner: '', floating: false, offset: 0 }
-  const { name, runner, floating, offset } = launchInfo
+  const { runner, floating, offset } = launchInfo
+  const name = serverName(launchInfo)
   const toolArgs = args.slice(offset)
   const add: Add = (severity, rule, field, message, details = {}, member) => {
     const target = launchInfo.targetIndex
