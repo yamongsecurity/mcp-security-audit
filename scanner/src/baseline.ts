@@ -49,6 +49,7 @@ export interface Current {
   toolPermission?: ToolPermission
   location: string
   ancestors: Map<string, string[]>
+  writable?: Map<string, string[]>
   points: Map<string, Point>
 }
 
@@ -148,6 +149,66 @@ function names(value: unknown): string[] {
   return value
 }
 
+// In the v1 roots list, zero marks a read-only directory itself. Ordinals
+// 1..N record how many disjoint read-only subtrees lie under an ancestor.
+// This lets a later, narrower grant check for lost exclusions without
+// storing paths or requiring the removed directory in the current config.
+export const readOnlyGrant = (key: string, ordinal = 0) => ['read-only', key, ordinal]
+
+function filesystemWrites(
+  args: string[], start: number, ancestors: Map<string, string[]>,
+  directory: (value: string, index: number) => string | undefined,
+  protect: (key: string, ordinal: number, source: string) => void,
+) {
+  let options = true, readOnly = false
+  const directories = new Map<string, boolean>()
+  for (let i = start; i < args.length; i++) {
+    const arg = args[i]
+    const restricted = options && arg === '--read-only-dir'
+    if (restricted) {
+      if (!args[++i]) inputError('INVALID_PERMISSIONS')
+    } else if (options && arg === '--') {
+      options = false
+      continue
+    } else if (options && arg === '--read-only') {
+      readOnly = true
+      continue
+    } else if (options && arg === '--transport') {
+      i++
+      continue
+    } else if (options && arg.startsWith('-') && !arg.startsWith('--dir=')) continue
+    const value = options && !restricted ? arg.replace(/^--dir=/, '') : args[i]
+    const key = directory(value, i)
+    if (key) directories.set(key, restricted || directories.get(key) === true)
+  }
+
+  // A protected parent also protects every explicitly listed child, in
+  // either argument order. Only the outermost boundaries affect access.
+  const writable = new Map<string, string[]>()
+  const protectedRoots: string[] = []
+  for (const [key, restricted] of directories) {
+    const parents = ancestors.get(key)!
+    if (readOnly || restricted) {
+      if (!parents.some(p => readOnly ? directories.has(p) : directories.get(p))) protectedRoots.push(key)
+    } else if (!parents.some(p => directories.has(p))) writable.set(key, [])
+  }
+  const counts = new Map<string, number>()
+  for (const key of protectedRoots) {
+    protect(key, 0, key)
+    const parents = ancestors.get(key)!
+    const root = parents.find(p => writable.has(p))
+    if (!root) continue
+    writable.get(root)!.push(key)
+    for (const parent of parents) {
+      const count = (counts.get(parent) ?? 0) + 1
+      counts.set(parent, count)
+      protect(parent, count, key)
+      if (parent === root) break
+    }
+  }
+  return writable
+}
+
 export class Capture {
   readonly current: Current[] = []
   private grants = 0
@@ -232,12 +293,13 @@ export class Capture {
         parents.push(digest(salt, 'DIRECTORY', [mode, p]))
       }
       ancestors.set(key, parents)
+      return key
     }
+    let writable: Current['writable']
     if (launch.name === '@modelcontextprotocol/server-filesystem' && !launch.containerOptions) {
-      server.args?.forEach((arg, i) => {
-        if (i >= launch.offset && (!arg.startsWith('-') || arg.startsWith('--dir=')))
-          directory(arg.replace(/^--dir=/, ''), locate?.('.args', i))
-      })
+      writable = filesystemWrites(server.args ?? [], launch.offset, ancestors,
+        (value, i) => directory(value, locate?.('.args', i)),
+        (key, n, source) => roots.push(grant('DIRECTORY', readOnlyGrant(key, n), points.get(source))))
     }
     for (const [key, value] of Object.entries(context.env)) {
       if (!scopeEnvKey.test(key)) continue
@@ -270,6 +332,6 @@ export class Capture {
       tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
-    this.current.push({ state, toolPermission, location, ancestors, points })
+    this.current.push({ state, toolPermission, location, ancestors, writable, points })
   }
 }

@@ -11,7 +11,7 @@
 | 规则 | 默认级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `NEW_SERVER` | WARN | 基线中没有的新服务器或额外实例。核实来源、启动目标和权限后再更新基线。 |
-| `PERMISSION_EXPANSION` | WARN | 已识别服务器获得更大的目录范围、新增可用的 MCP 工具（`MCP_TOOLS`）、环境变量或能力。缩小不必要的访问范围。 |
+| `PERMISSION_EXPANSION` | WARN | 已识别服务器获得更大的目录范围、文件系统服务器取消只读限制、新增可用的 MCP 工具（`MCP_TOOLS`）、环境变量或能力。旧版 v1 基线不记录只读限制。请从已审核的配置重新创建基线。 |
 | `AMBIGUOUS_SERVER` | WARN | 目标无法安全匹配，或多个实例存在多种匹配方式。逐项人工检查。策略例外不能关闭此规则。 |
 
 ## 认证信息和权限
@@ -23,9 +23,9 @@
 | `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、OpenCode 远程配置中的 `oauth.clientSecret` 或 `oauth.client_secret`，或 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。OpenCode 请求头和 OAuth 秘密字段中的完整 `{env:NAME}` 或 `{file:PATH}` 会按引用处理。LibreChat 普通请求头中的 `customUserVars` 变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)也会被识别。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
 | `AUTO_APPROVE` | HIGH / WARN | 检查 `autoApprove`、`alwaysAllow`、Gemini CLI 和 Qwen Code 的 `trust: true`，以及 Codex 的 `approve`。全局批准或批准 `writeFile` 等高风险操作时为 HIGH，仅批准普通工具时为 WARN。会先应用 Gemini CLI、Qwen Code 的排除项和 Kiro 的禁用工具。请检查[排除列表和单个工具的设置](../scanning.md#tool-approval-settings)，取消不必要的自动批准。 |
-| `FILESYSTEM_SCOPE` | HIGH | 路径覆盖根目录、整个用户目录、SSH 密钥等广泛范围。只授予必要的项目子目录。 |
+| `FILESYSTEM_SCOPE` | HIGH | 路径包含根目录、整个用户目录、SSH 密钥，以及可能保存 Git 凭据的 `~/.git-credentials` 或 `~/.config/git`。只授予必要的项目子目录。 |
 | `GIT_SCOPE` | HIGH | Git 服务器未指定仓库范围。显式设置受限的仓库路径。 |
-| `MEMORY_PATH` | HIGH | Memory 服务器没有非空 `MEMORY_FILE_PATH`。配置受保护的专用存储位置。 |
+| `MEMORY_PATH` | HIGH | Memory 服务器没有非空 `MEMORY_FILE_PATH`。请指定自己管理的专用绝对路径，并单独检查文件权限。相对路径按服务器安装目录解析。 |
 
 ## 执行与隔离
 
@@ -51,7 +51,7 @@
 
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
-| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力或敏感主机挂载。删除广泛权限，只挂载所需目录。 |
+| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力或敏感主机挂载。只读挂载 Git 凭据文件或其父目录也包括在内。删除广泛权限，只挂载所需目录。 |
 | `DOCKER_HOST_NET` | WARN | 容器使用主机网络。优先使用隔离网络，并确认其满足服务需求。 |
 
 ## 包状态与已知风险

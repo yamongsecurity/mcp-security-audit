@@ -239,7 +239,7 @@ const inputMessages = {
   CHANGED: 'File size changed during the scan. Retry after saving.',
   INVALID_BASELINE: 'Invalid baseline version, scope or server evidence. Export a new baseline for this input.',
   INVALID_POLICY: 'Invalid policy version, rule, exception scope or expiry date.',
-  INVALID_PERMISSIONS: 'Unsupported permission declaration. Check tool lists and enablement settings.',
+  INVALID_PERMISSIONS: 'Unsupported permission declaration. Check tool lists, directory restrictions and enablement settings.',
   COMPARISON_LIMIT: 'Baseline comparison exceeded the server, grant or size limit.',
   INCOMPLETE_COMPARISON: 'Comparison requires a complete configuration or a recognized empty server list.',
   INVALID_LOCKFILE: 'Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.',

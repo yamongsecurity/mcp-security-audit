@@ -2133,7 +2133,20 @@ test('universal filesystem roots, profile aliases and credential directories on 
     '/profiles/demo/docs/..',
     '~/.ssh',
     '~/.aws',
+    '~/.git-credentials',
+    '/home/user/.git-credentials',
+    '/Users/demo/.config/git',
+    '${userHome}/.git-credentials',
+    '~/.config/git',
+    '~/.config/git/credentials',
     '/profiles/demo/.aws/credentials',
+    '/profiles/demo/.git-credentials',
+    '/profiles/demo/.config/git',
+    '/profiles/demo/.config/git/credentials',
+    '$HOME/.git-credentials',
+    '${env:HOME}/.config/git/credentials',
+    '%USERPROFILE%\\.git-credentials',
+    '$env:USERPROFILE\\.config\\git\\credentials',
     '/etc',
     '/private/etc',
     '/private/etc/hosts',
@@ -2141,8 +2154,13 @@ test('universal filesystem roots, profile aliases and credential directories on 
     '/private/var/run/docker.sock',
   ])
     assert.deepEqual(inspectDir(v), ['FILESYSTEM_SCOPE'], v)
-  for (const v of ['~/docs', '/profiles/demo/docs', 'D:\\work', '/private/etcetera', '/work/private/etc'])
+  for (const v of [
+    '~/docs', '/profiles/demo/docs', 'D:\\work', '/private/etcetera', '/work/private/etc',
+    '/work/project/.git', '/work/project/.git-credentials.example', '/profiles/demo/.config/github',
+    '/profiles/demo/.config/git/templates', '/work/project/.config/git',
+  ])
     assert.deepEqual(inspectDir(v), [])
+  assert.deepEqual(rules('custom', [], { ALLOWED_DIRECTORIES: './project,~/.config/git' }), ['FILESYSTEM_SCOPE'])
   assert.deepEqual(
     rules('python3', ['/opt/custom-mcp/server.py'], { ALLOWED_DIRECTORIES: '/opt/work,~/.ssh' }),
     ['FILESYSTEM_SCOPE'],
@@ -2429,7 +2447,12 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
     ['--memory', '256m', '--privileged=true'], ['-v', '$HOME:/data'],
     ['-v', '${env:HOME}:/data'], ['-v/etc:/data:ro'], ['--cap-add=CAP_SYS_ADMIN'],
     ['-v', 'C:\\Windows\\System32:/data'], ['--mount=type=bind,src=/var/run/docker.sock,dst=/sock'],
+    ['-v', 'C:\\Users\\demo\\.git-credentials:/data:ro'],
+    ['-v', '${env:HOME}/.config/git:/data:ro'],
+    ['--mount', 'type=bind,source=/home/user/.config/git/credentials,target=/data,readonly'],
   ]) assert.deepEqual(rules('docker', ['run', ...flags, 'mcp/custom:1.0.0']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('podman', ['run', '-v', '~/.git-credentials:/data:ro', 'demo:1']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('docker', ['run', '-v', '/work/project/.config/git:/data:ro', 'demo:1']), [])
   assert.deepEqual(rules('docker', ['run', '--privileged=false', '-v', 'docker.sock:/data', 'mcp/custom:1.0.0']), [])
   assert.deepEqual(rules('podman', ['run', '--name', '--privileged', 'mcp/custom:1.0.0']), [])
   assert.deepEqual(rules('docker', ['run', '--network', 'host', 'mcp/custom:1.0.0']), ['DOCKER_HOST_NET'])
@@ -2945,6 +2968,68 @@ test('permission comparisons distinguish narrower roots, new tools, enablement a
   emit(1)
   servers({ a: docker('--pid=host', '--privileged'), b: { command: 'custom', args: ['--no-sandbox', '--unsafe'] } })
   assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['CAPABILITY'], ['CAPABILITY']])
+})
+
+test('filesystem baselines compare effective write access within each declared root', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const save = (...args) => servers({ files: {
+    command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem@2.5.0', ...args],
+  } })
+  const root = '/work/DEMO_DIR_PRIVATE'
+  const sub = root + '/docs'
+  const leaf = sub + '/notes'
+  const other = root + '/src'
+  const ro = '--read-only-dir'
+  const all = '--read-only'
+  for (const [before, after, expands] of [
+    [[all, root], [root], true],
+    [[root, all], [sub], true],
+    [[ro, root, other], [other], true],
+    [[ro, root, other], [ro, root], false],
+    [[root, ro, sub], [root], true],
+    [[root, ro, sub], [root, ro, other], true],
+    [[root, ro, sub, ro, other], [root, ro, other], true],
+    [[root, ro, sub], [root, ro, leaf], true],
+    [[root, ro, leaf], [root, ro, sub], false],
+    [[root, ro, leaf, ro, sub + '/images'], [root, ro, sub], false],
+    [[root, ro, leaf], [sub], true],
+    [[root, ro, leaf], [other], false],
+    [[root, ro, sub], [root, ro, sub, leaf], false],
+    [[root, ro, sub, ro, leaf], [ro, sub, root], false],
+    [[root, ro, sub], [root, all], false],
+    [[all, root, ro, sub], [all, root], false],
+    [[root, ro, sub], [ro, root, root], false],
+    [[ro, root, root], [root], true],
+    [[root, '--', all], [root], false],
+    [[root, all], [root, '--', all], true],
+    [['--transport', 'stdio', root], [root, '--transport', 'streamable-http'], false],
+    [[ro, 'D:\\projects', 'd:\\projects\\tools'], ['D:/projects/tools'], true],
+  ]) {
+    save(...before)
+    emit()
+    save(...after)
+    assert.deepEqual(run().comparison.changes.map(c => c.permissions), expands ? [['DIRECTORY']] : [],
+      JSON.stringify({ before, after }))
+  }
+  save(root, ro)
+  assert.equal(run([], 2).errors[0].code, 'INVALID_PERMISSIONS')
+})
+
+test('removing a nested read-only limit points to the writable directory and honors comparison policy', t => {
+  const { dir, write, servers, emit, args, run } = comparisonFixture(t)
+  const root = '/work/DEMO_PATH_PRIVATE'
+  const save = (...args) => servers({ files: { command: 'mcp-server-filesystem', args } })
+  save(root, '--read-only-dir', root + '/docs')
+  const baseline = emit()
+  assert.equal(baseline.baselineVersion, 1)
+  save(root)
+  const report = run()
+  assert.deepEqual(report.findings.map(f => [f.rule, f.severity]), [['PERMISSION_EXPANSION', 'WARN']])
+  assert.match(report.findings[0].message, /write access.*read-only/)
+  write('policy', { policyVersion: 1, rules: { PERMISSION_EXPANSION: 'HIGH' } })
+  const result = execute([...args, '--policy', 'policy', '--sarif', '--repository-root', '.'], dir)
+  assert.equal(result.status, 1, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout).runs[0].results.map(point), [['PERMISSION_EXPANSION', '.mcp.json', 6]])
 })
 
 test('Codex tool comparisons respect deny precedence, allow list removal and forwarded sources', t => {

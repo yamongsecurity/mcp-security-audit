@@ -52,11 +52,15 @@ A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in t
 | `DIRECTORY` | Filesystem server roots, recognized directory variables and Docker or Podman mount sources. A subdirectory is narrower. Writable mounts add a separate grant. |
 | `CAPABILITY` | Selected sandbox overrides, unrestricted Git scope, host networking, host PID access, privileged containers and added container capabilities |
 
-**Upgrading an existing baseline.** The scanner still reads v1 files. A baseline can only track the permissions recorded when it was created. For example, the first comparison against a baseline that predates Qwen Code trust checks may flag existing approvals. Earlier versions also omitted Gemini CLI trust and Codex approval modes. A baseline without the tool restrictions tracked by `MCP_TOOLS` cannot show when such a restriction was removed. Review the configuration and capture a fresh baseline from a known safe state before relying on those comparisons. A comparison exception never hides a configuration finding.
+For a local [filesystem server](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md#L36-L67), `--read-only` protects every declared directory. Each `--read-only-dir PATH` protects that directory and its descendants, even under a writable parent. Options end at `--`. The scanner compares the declared directories, without asking a client for runtime roots.
+
+For example, changing `docs --read-only-dir docs/reference` to `docs` allows writes under `docs/reference`. The comparison reports `PERMISSION_EXPANSION` with `DIRECTORY` (WARN by default). Removing the entire grant or keeping the subdirectory protected does not trigger that warning.
+
+**Upgrading an existing baseline.** The scanner still reads v1 files. A baseline can only track the permissions recorded when it was created. Older v1 files lack filesystem read-only restrictions, so they cannot reveal when those restrictions were removed. The first comparison against a baseline that predates Qwen Code trust checks may flag existing approvals. Earlier versions also omitted Gemini CLI trust and Codex approval modes. A baseline without the tool restrictions tracked by `MCP_TOOLS` cannot show when such a restriction was removed. Review the configuration and capture a fresh baseline from a known safe state before relying on those comparisons. A comparison exception never hides a configuration finding.
 
 Paths are compared lexically without resolving variables, links or OS permissions. The scanner checks declared settings even on disabled servers. It cannot establish which permissions a client actually grants.
 
-Baseline and policy inputs must be local JSON files within the 8 MiB input limit. Comparison supports up to 10,000 servers and 30,000 grant entries per side. Project keys and directory grants are limited to 4,096 code units. Directory comparison checks at most 64 ancestors per path and 100,000 per scan. Exceeding these budgets stops comparison.
+Baseline and policy inputs must be local JSON files within the 8 MiB input limit. Comparison supports up to 10,000 servers and 30,000 grant entries per side. Read-only restrictions and their nested boundaries count toward the grant limit. Project keys and directory grants are limited to 4,096 code units. Directory comparison checks at most 64 ancestors per path and 100,000 per scan. Exceeding these budgets stops comparison.
 
 ## Policy format
 
