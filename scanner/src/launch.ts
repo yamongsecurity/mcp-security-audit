@@ -120,6 +120,16 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
 
 const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
 
+function recognizedPackage(spec: PackageSpec) {
+  return known.get(spec.name) === spec.ecosystem
+}
+
+// Direct binaries and local modules have no package request. For launchers,
+// a public name alone does not establish which server's rules apply.
+export function serverName({ name, packages }: Launch) {
+  return packages ? packages.find(recognizedPackage)?.name ?? '' : name
+}
+
 // An explicit package source (uvx --from or pipx --spec) can expose a
 // different executable. Check the invoked tool as well as the package.
 export function runsPythonTool(launch: Launch, args: string[], name: string) {
@@ -152,6 +162,8 @@ const nodeValueFlags = new Set([
 const denoValueFlags = new Set([
   '--config', '-c', '--import-map', '--lock', '--cert', '--location',
 ])
+const npmExecValueFlags = new Set(['--loglevel', '--userconfig', '--workspace', '-w'])
+const uvToolValueFlags = new Set(['--index', '--default-index', '--cache-dir', '-w', '-p'])
 const uvValueFlags = new Set([
   '--python', '-p', '--with', '--with-editable', '--with-requirements',
   '--project', '--directory', '--env-file', '--package', '--group', '--extra',
@@ -317,18 +329,12 @@ export function launch(command: string, args: string[], start: number): Launch {
   const uvTool = runner === 'uv' && args[start] === 'tool' && args[start + 1] === 'run'
   const pipxRun = runner === 'pipx' && args[start] === 'run'
   const python = runner === 'uvx' || uvTool || pipxRun
-  const npmExec = runner === 'npm' && args[start] === 'exec'
+  const npmExec = runner === 'npm' && (args[start] === 'exec' || args[start] === 'x')
+  const npmLauncher = runner === 'npx' || npmExec
   const pnpmDlx = runner === 'pnpm' && args[start] === 'dlx'
   const yarnDlx = runner === 'yarn' && args[start] === 'dlx'
   const bunX = runner === 'bun' && args[start] === 'x'
-  const npm =
-    runner === 'npx' ||
-    runner === 'pnpx' ||
-    runner === 'bunx' ||
-    npmExec ||
-    pnpmDlx ||
-    yarnDlx ||
-    bunX
+  const npm = npmLauncher || runner === 'pnpx' || runner === 'bunx' || pnpmDlx || yarnDlx || bunX
   if (!python && !npm) {
     const name = known.has(command) ? command : binaries.get(bin) || bin
     return { name, runner, floating: false, offset: start }
@@ -351,12 +357,12 @@ export function launch(command: string, args: string[], start: number): Launch {
     }
     const k = arg.split('=')[0]
     const val = () => (arg.includes('=') ? arg.slice(k.length + 1) : args[++i] || '')
-    if ((runner === 'npx' || npmExec) && (k === '-c' || k === '--call')) {
+    if (npmLauncher && (k === '-c' || k === '--call')) {
       shellCommand = val()
       shellIndex = i
     }
     // -p selects Python for uvx, requests parseable output for npm and selects a package for npx.
-    else if (k === '-p' && (runner === 'uvx' || uvTool)) val()
+    else if ((uv && uvToolValueFlags.has(k)) || (npmLauncher && npmExecValueFlags.has(k))) val()
     else if (k === '-p' && npmExec) continue
     else if (['--from', '--package', '-p', '--spec'].includes(k)) {
       const value = val()
@@ -384,11 +390,17 @@ export function launch(command: string, args: string[], start: number): Launch {
   }
   const source = specs.length ? specs : args[i] && shellCommand === undefined
     ? [{ text: args[i], index: i, request: true }] : []
-  const parsed = source.map(({ text, index }) => ({ ...specOf(text), index }))
-  const selected = parsed.find(p => known.has(p.name)) ?? parsed[0]
+  // Use the same normalized request for inventory, rules and advisory evidence.
+  // A separate version flag locates the advisory, not the package argument.
+  const packages: PackageSpec[] = []
+  const parsed = source.map(({ text, index, request }) => {
+    const spec = request && packageSpec(text, versionIndex ?? index, python, uv ? version : '', uv && !specs.length)
+    if (!spec) return { ...specOf(text), index, recognized: false }
+    packages.push(spec)
+    return { name: spec.name, version: spec.version, index, recognized: recognizedPackage(spec) }
+  })
+  const selected = parsed.find(p => p.recognized) ?? parsed[0]
   const floating = parsed.find(p => !exact.test(version || p.version))
-  const packages = source.flatMap(({ text, index, request }) => request
-    ? packageSpec(text, versionIndex ?? index, python, uv ? version : '', uv && !specs.length) ?? [] : [])
   return {
     name: selected?.name ?? '', packages, runner, version: version || selected?.version,
     targetIndex: selected?.index, floating: Boolean(floating), floatingIndex: floating?.index,

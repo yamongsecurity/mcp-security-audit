@@ -65,3 +65,5 @@
 | `RUNTIME_INSTALL` | WARN | Fetch MCP 未设置 `--no-readability-js`，首次使用时可能安装依赖。确认此行为是否符合部署要求。 |
 
 具体的命令解析边界、规则示例和近似对照案例见[英文完整规则指南](../rules.md)。规则 ID 和严重级别属于机器可读输出的一部分，应在报告与工单中保留原样。
+
+扫描器会区分包名与[启动选项](../supply-chain.md#two-sources-of-evidence)的值，例如 `npx`、`npm exec` 和 `npm x` 的 `--workspace`，以及 `uvx` 和 `uv tool run` 的 `--index`。在生成清单和应用规则时，扫描器会统一 PyPI 包名的大小写和分隔符（`-`、`_`、`.`）。例如，`mcp-server-sqlite` 的 `RETIRED` 警告适用于 PyPI 包，不适用于同名的 npm 包。

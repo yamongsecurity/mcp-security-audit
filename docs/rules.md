@@ -68,7 +68,7 @@ A credential reference can have different consequences depending on where it app
 | `SHELL_WRAPPER` · WARN | `sh -c`, `powershell -Command` or `npm exec --call` hides the direct invocation. | Set `command` to the executable, for example `node`, and pass `["./server.js"]` as `args`. | A matching `REMOTE_CODE_PIPE` takes precedence. Shell quoting and substitutions are not evaluated. |
 | `REMOTE_CODE_PIPE` · HIGH | An inline shell command pipes a download from a recognized utility into an interpreter. | Remove the download step from startup. Reference a verified local entry point directly. | Looks for command patterns. It cannot verify what any download contains. |
 | `ENV_WRAPPER` · WARN | `env -S` requires splitting a string before the executable can be identified. | Pass the executable and its arguments separately. Compare with `env node ./server.js`. | Handles literal assignments, `-i`, `-u` and selected options. Ambiguous wrappers can prevent package identification. |
-| `UNPINNED` · WARN | `npx demo@latest`, an unversioned `uvx` tool or an untagged container selects a floating target. | Use an exact package version such as `demo@1.2.3` or an image digest. Check the selected target in the inventory where available. | Recognizes common npm, Python, Deno, Go and container launch forms. A non-latest image tag can still change. No installed code is inspected. |
+| `UNPINNED` · WARN | `npx demo@latest`, an unversioned `uvx` tool or an untagged container selects a floating target. | Use an exact package version such as `demo@1.2.3` or an image digest. Check the selected target in the inventory where available. | Recognizes common npm, Python, Deno, Go and container launch forms. Recognized launcher options are skipped before the package target, including `npm exec` / `npm x` options and selected uv index and cache options. Parsing stops at `--` or the target. A non-latest image tag can still change. No installed code is inspected. |
 
 ## Connections and containers
 
@@ -83,6 +83,8 @@ A credential reference can have different consequences depending on where it app
 ## Package advisories
 
 These checks use the [bundled list of recognized packages](https://github.com/yamongsecurity/mcp-security-audit/blob/main/scanner/src/packages.ts). The names below describe the scanner's advisory list. It does not fetch current registry or maintenance information.
+
+For registry requests, the scanner matches the package name and ecosystem. For example, `RETIRED` applies to `mcp-server-sqlite` on PyPI and does not apply to the npm package of the same name. See [launcher options and package names](supply-chain.md#two-sources-of-evidence).
 
 | Rule | Trigger example | Change and recheck | Limit |
 | --- | --- | --- | --- |

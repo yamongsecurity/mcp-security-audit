@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
-import type { Context, Launch } from './launch'
+import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import { containerAccess, mountSource, normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
@@ -122,7 +122,7 @@ function identity({ server, launch, context }: Observation) {
     return image ? [...base, 'image', image] : null
   }
   if (runner === 'docker' || runner === 'podman') return null
-  const bridge = name === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
+  const bridge = serverName(launch) === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
   if (bridge === null) return null
   if (packages?.length) {
     const requests = sorted(packages.map(p => p.ecosystem + ':' + p.name))
@@ -296,7 +296,7 @@ export class Capture {
       return key
     }
     let writable: Current['writable']
-    if (launch.name === '@modelcontextprotocol/server-filesystem' && !launch.containerOptions) {
+    if (serverName(launch) === '@modelcontextprotocol/server-filesystem' && !launch.containerOptions) {
       writable = filesystemWrites(server.args ?? [], launch.offset, ancestors,
         (value, i) => directory(value, locate?.('.args', i)),
         (key, n, source) => roots.push(grant('DIRECTORY', readOnlyGrant(key, n), points.get(source))))

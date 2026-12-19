@@ -60,6 +60,8 @@
 
 내장 목록의 범위와 만료일은 [공급망 기술 문서](../supply-chain.md)를 참고하세요. 설정에 나온 버전과 실제 설치된 버전은 다를 수 있습니다.
 
+스캐너는 `npx`·`npm exec`·`npm x`의 `--workspace`와 `uvx`·`uv tool run`의 `--index` 등 [실행 옵션](../supply-chain.md#two-sources-of-evidence)의 값을 패키지명에서 제외합니다. PyPI 패키지명의 대소문자와 구분자(`-`, `_`, `.`)를 통일해 인벤토리와 규칙에 반영합니다. 예를 들어 `mcp-server-sqlite`의 `RETIRED` 경고는 PyPI 패키지에 적용하며, 이름이 같은 npm 패키지에는 적용하지 않습니다.
+
 ## 기준선과 비교한 변경
 
 | 규칙 | 기본 심각도 | 확인할 설정과 조치 |

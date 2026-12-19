@@ -16,6 +16,15 @@ Both examples intentionally exit 1. In the second example, `mcp-remote` matches 
 
 **Declared** is the version in a recognized package request. Examples include `npx mcp-remote@0.1.15`, `deno run npm:@playwright/mcp@0.0.39` and `uvx --from mcp-server-git==2025.12.18 mcp-server-git`. Selected npm, pnpm, Yarn, Bun, uv and pipx launch forms are supported. The comparison accepts three numeric components with up to nine digits each and an optional leading `v`. It skips ranges, labels, prereleases, build metadata and components padded with zeros. PyPI names are normalized for case and runs of `-`, `_` and `.`.
 
+In `npx --loglevel error mcp-remote@0.1.15`, the scanner checks `mcp-remote@0.1.15`. It skips the values of selected launcher options, whether passed separately or with `=`. Launcher option parsing stops at `--` or the first positional argument.
+
+| Launcher | Examples of options that take a value |
+| --- | --- |
+| `npx`, `npm exec`, `npm x` | `--loglevel`, `--userconfig`, `--workspace`, `-w` (workspace) |
+| `uvx`, `uv tool run` | `--index`, `--default-index`, `--cache-dir`, `-w` (additional dependency) |
+
+Inventory and package-specific checks use the same normalized PyPI names. For example, `RETIRED` applies to [PyPI's archived `mcp-server-sqlite`](https://pypi.org/project/mcp-server-sqlite/). The [npm package](https://github.com/madnh/mcp-server-sqlite) is a separate project. Both declarations can appear in the inventory. Check `supplyChain.entries[].ecosystem` for the registry family. Both packages return `NO_DATA` for exact versions because the snapshot contains no advisories for either project. Local commands and modules retain their existing checks.
+
 **Locked** is optional evidence from a single [npm package-lock v2 or v3](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages). Pass `--lockfile` with `--supply-chain` and exactly one `--path`. Choose the matching project yourself. The scanner never discovers lockfiles, follows paths in a configuration or reads installed packages.
 
 - Only `packages["node_modules/<name>"]` for a recognized npm request is eligible. Nested dependencies and unrelated records are ignored. The scanner skips links, mismatched names and resolved locations outside the expected npm registry tarball URL. npm can omit the URL. A matching record cannot establish the registry used at runtime.

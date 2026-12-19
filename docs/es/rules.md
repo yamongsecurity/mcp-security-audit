@@ -78,3 +78,5 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `RUNTIME_INSTALL` | WARN cuando `mcp-server-fetch` no incluye `--no-readability-js`. El procesamiento HTML puede instalar dependencias al primer uso. | Añada la opción si es compatible con el uso previsto. La regla no comprueba si la instalación ocurrió. |
 
 Las listas locales de paquetes y avisos representan una selección revisada. La ausencia de un hallazgo no garantiza que un paquete siga mantenido o libre de vulnerabilidades.
+
+El escáner distingue los valores de [opciones de inicio](../supply-chain.md#two-sources-of-evidence) como `--workspace` de `npx`, `npm exec` y `npm x`, o `--index` de `uvx` y `uv tool run`, del nombre del paquete. Para el inventario y las reglas, normaliza las mayúsculas y los separadores (`-`, `_`, `.`) en los nombres de PyPI. Por ejemplo, `RETIRED` se aplica a `mcp-server-sqlite` en PyPI y no al paquete homónimo de npm.
