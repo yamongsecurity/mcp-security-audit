@@ -24,6 +24,8 @@ npm run verify:package
 
 CI builds the scanner, validates the packaged schemas and checks the three benchmark datasets on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
+Windows tests use directory junctions for linked profiles and file symlinks for linked exports. If Windows denies file symlink creation locally, the export test reports a skip and directory tests still run. To run all link checks locally, use a Windows environment with file symlink permission. CI requires both link types.
+
 The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the ESM parser from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) with its ISC notice. Use Node.js 24 to build. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
 
 ## Make a client profile easy to use

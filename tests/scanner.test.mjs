@@ -21,6 +21,20 @@ function temp(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   return dir
 }
+function linkDirectory(target, link) {
+  fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir')
+}
+function linkFile(target, link) {
+  try {
+    fs.symlinkSync(target, link, 'file')
+    return true
+  } catch (error) {
+    // Local Windows users can create junctions without permission to create file symlinks.
+    if (process.platform === 'win32' && error.code === 'EPERM' && !process.env.CI && !process.env.GITHUB_ACTIONS)
+      return false
+    throw error
+  }
+}
 function execute(args, cwd = path.dirname(cli), env = {}, entry = cli) {
   const p = spawnSync(process.execPath, [entry, ...args], {
     cwd,
@@ -1011,30 +1025,47 @@ test('QwenPaw selects one working directory and reads only visible default MCP c
   assert.equal(partial.servers, 1)
 })
 
-test('linked profile directories and export files never become scan inputs', { skip: process.platform === 'win32' }, t => {
-  const root = temp(t)
-  const home = temp(t)
+function checkLinkedDiscovery(root, home, sources) {
   const env = { HOME: home, USERPROFILE: home, APPDATA: home }
-  const other = temp(t)
-  fs.copyFileSync(fixture('risky'), path.join(other, 'DEMO_NAME_PRIVATE.json'))
-  fs.mkdirSync(path.join(root, '.archon'))
-  fs.symlinkSync(other, path.join(root, '.archon', 'mcp'))
-  const blocks = path.join(root, '.continue', 'mcpServers')
-  fs.mkdirSync(blocks, { recursive: true })
-  fs.symlinkSync(other, path.join(blocks, 'nested'))
-  const exportsDir = path.join(root, '.mcp-security-audit', 'clients')
-  fs.mkdirSync(exportsDir, { recursive: true })
-  fs.symlinkSync(path.join(other, 'DEMO_NAME_PRIVATE.json'), path.join(exportsDir, 'cherry-studio.json'))
-  fs.symlinkSync(other, path.join(home, '.copaw'))
-  const automatic = JSON.parse(execute(['--json'], root, env).stdout)
+  const scan = execute(['--json'], root, env)
+  assert.equal(scan.status, 2)
+  const automatic = JSON.parse(scan.stdout)
+  assert.equal(automatic.coverage.status, 'ERROR')
   assert.equal(automatic.servers, 0)
-  assert.deepEqual(automatic.errors.map(error => error.code), ['SYMLINK', 'SYMLINK', 'SYMLINK', 'SYMLINK'])
-  const workspace = JSON.parse(execute(['--json', '--workspace', '.'], root, env).stdout)
-  assert.equal(workspace.coverage.status, 'NO_INPUTS')
+  assert.deepEqual(automatic.errors.map(error => error.code), sources.map(() => 'SYMLINK'))
+  assert.deepEqual(automatic.errors.map(error => error.source).sort(), sources)
+
+  const workspace = execute(['--json', '--workspace', '.'], root, env)
+  assert.equal(workspace.status, 0)
+  assert.equal(JSON.parse(workspace.stdout).coverage.status, 'NO_INPUTS')
   const capture = execute(['--workspace', '.', '--emit-baseline'], root, env)
   assert.equal(capture.status, 2)
   assert.equal(capture.stdout, '')
   assert.match(capture.stderr, /Symlink or junction rejected/)
+}
+
+test('linked profile directories never become scan inputs', t => {
+  const root = temp(t)
+  const home = temp(t)
+  const other = temp(t)
+  fs.copyFileSync(fixture('risky'), path.join(other, 'DEMO_NAME_PRIVATE.json'))
+  fs.mkdirSync(path.join(root, '.archon'))
+  linkDirectory(other, path.join(root, '.archon', 'mcp'))
+  const blocks = path.join(root, '.continue', 'mcpServers')
+  fs.mkdirSync(blocks, { recursive: true })
+  linkDirectory(other, path.join(blocks, 'nested'))
+  linkDirectory(other, path.join(home, '.copaw'))
+  checkLinkedDiscovery(root, home, ['Archon project', 'Continue project', 'QwenPaw (CoPaw) user'])
+})
+
+test('a linked export file never becomes a scan input', t => {
+  const root = temp(t)
+  const exportsDir = path.join(root, '.mcp-security-audit', 'clients')
+  fs.mkdirSync(exportsDir, { recursive: true })
+  const link = path.join(exportsDir, 'cherry-studio.json')
+  if (!linkFile(fixture('risky'), link))
+    return t.skip('Windows denied creation of a file symlink. Directory junctions are tested separately.')
+  checkLinkedDiscovery(root, temp(t), ['Cherry Studio project export (json)'])
 })
 
 test('client selection rejects ambiguous inputs and skips unrelated shared settings', t => {
@@ -1212,13 +1243,10 @@ test('help does not read inputs or run a scan', () => {
 test('linked CLI and linked parent run the same inspection as the original file', (t) => {
   const dir = temp(t)
   const linked = path.join(dir, 'scanner')
-  fs.symlinkSync(path.dirname(cli), linked, process.platform === 'win32' ? 'junction' : 'dir')
+  linkDirectory(path.dirname(cli), linked)
   const paths = [path.join(linked, path.basename(cli))]
-  if (process.platform !== 'win32') {
-    const link = path.join(dir, 'check-mcp-posture')
-    fs.symlinkSync(cli, link)
-    paths.push(link)
-  }
+  const link = path.join(dir, 'check-mcp-posture')
+  if (linkFile(cli, link)) paths.push(link)
   const args = ['--json', '--path', fixture('risky')]
   const baseline = execute(args)
   for (const entry of paths) {
@@ -1913,8 +1941,7 @@ test('repository paths require explicit scoped SARIF and guard config, discovery
     assert.equal(p.status, 2)
     assert.equal(p.stdout, '')
   }
-  if (process.platform !== 'win32') {
-    fs.symlinkSync(path.join(root, outside), path.join(repo, 'link.json'))
+  if (linkFile(path.join(root, outside), path.join(repo, 'link.json'))) {
     const p = execute([...repoArgs, '--path', 'link.json'], repo)
     assert.equal(p.status, 2)
     assert.match(p.stdout, /SYMLINK/)
@@ -2012,13 +2039,11 @@ test('reject oversized files before parsing and avoid symlink targets', (t) => {
   check(path.join(dir, 'missing'), 'NOT_FOUND')
   fs.writeFileSync(f, '{')
   check(f, 'INVALID_JSON')
-  if (process.platform !== 'win32') {
-    fs.symlinkSync(fixture('risky'), path.join(dir, 'link'))
-    check(path.join(dir, 'link'), 'SYMLINK')
-    if (process.getuid() !== 0) {
-      fs.chmodSync(f, 0)
-      check(f, 'PERMISSION_DENIED')
-    }
+  const link = path.join(dir, 'link')
+  if (linkFile(fixture('risky'), link)) check(link, 'SYMLINK')
+  if (process.platform !== 'win32' && process.getuid() !== 0) {
+    fs.chmodSync(f, 0)
+    check(f, 'PERMISSION_DENIED')
   }
 })
 test('retirement and maintenance are separate, even for exact versions', () => {
@@ -3163,12 +3188,13 @@ test('local inputs reject UNC paths and symlinked config directories', (t) => {
   const unsafe = execute(['--json'], temp(t), { CODEX_HOME: '//host.invalid/share' })
   assert.equal(unsafe.status, 2)
   assert.equal(JSON.parse(unsafe.stdout).errors[0].code, 'UNSAFE_PATH')
-  if (process.platform === 'win32') return
   const root = temp(t)
   const other = temp(t)
   fs.copyFileSync(fixture('risky'), path.join(other, 'mcp.json'))
-  fs.symlinkSync(other, path.join(root, '.cursor'))
-  assert.equal(execute(['--path', path.join(root, '.cursor', 'mcp.json')]).status, 2)
+  linkDirectory(other, path.join(root, '.cursor'))
+  const explicit = execute(['--json', '--path', path.join(root, '.cursor', 'mcp.json')])
+  assert.equal(explicit.status, 2)
+  assert.equal(JSON.parse(explicit.stdout).errors[0].code, 'SYMLINK')
   const p = execute(['--workspace', root, '--json'])
   assert.equal(p.status, 0)
   assert.equal(JSON.parse(p.stdout).files, 0)
@@ -3177,7 +3203,7 @@ test('a linked shared settings directory reports incomplete discovery and preser
   const dir = temp(t)
   const other = temp(t)
   fs.writeFileSync(path.join(other, 'settings.json'), '{"theme":"dark"}')
-  fs.symlinkSync(other, path.join(dir, '.gemini'), process.platform === 'win32' ? 'junction' : 'dir')
+  linkDirectory(other, path.join(dir, '.gemini'))
   fs.copyFileSync(fixture('risky'), path.join(dir, '.mcp.json'))
   const p = execute(['--json'], dir)
   assert.equal(p.status, 2)
@@ -3699,7 +3725,7 @@ test('workspace comparisons use relative file identity and never infer removals 
   assert.equal(partial.coverage.limits[0].code, 'DEPTH_LIMIT')
   fs.rmdirSync(path.join(dir, 'a/b/c/d/e/f'))
   const other = temp(t)
-  fs.symlinkSync(other, path.join(dir, '.cursor'), process.platform === 'win32' ? 'junction' : 'dir')
+  linkDirectory(other, path.join(dir, '.cursor'))
   const linked = run([], 2)
   assert.equal(linked.errors[0].code, 'SYMLINK')
   assert.equal(linked.comparison.status, 'INCOMPLETE')
