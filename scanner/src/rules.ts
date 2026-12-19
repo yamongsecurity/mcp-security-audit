@@ -15,6 +15,8 @@ function hostPathForRules(input: string) {
   return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, '')
 }
 
+const homeReference = /^(~|\$HOME|\$\{(?:env:)?(?:HOME|USERPROFILE|userHome)\}|%USERPROFILE%|\$env:USERPROFILE)$/i
+
 function broadDirectory(value: string, home: string) {
   const trimmed = value.trim()
   if (!trimmed) return false
@@ -24,9 +26,7 @@ function broadDirectory(value: string, home: string) {
     v === '' ||
     v === '/' ||
     /^[a-z]:$/i.test(v) ||
-    /^(~|\$HOME|\$\{(?:env:)?(?:HOME|USERPROFILE|userHome)\}|%USERPROFILE%|\$env:USERPROFILE)$/i.test(
-      v,
-    ) ||
+    homeReference.test(v) ||
     (home &&
       (process.platform === 'win32'
         ? v.toLowerCase() === normalizePosixPath(home).toLowerCase()
@@ -38,7 +38,15 @@ function sensitiveHostPath(value: string, home: string) {
   const trimmed = value.trim()
   if (!trimmed || trimmed.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false
   const lower = hostPathForRules(trimmed)
-  if (
+  // Match Git's default credential stores only at a user home. A project's
+  // .config/git tree or a sample file is not evidence of a credential grant.
+  const git = /\/(?:\.git-credentials|\.config\/git(?:\/credentials)?)$/.exec(lower)
+  if (git) {
+    const root = lower.slice(0, git.index)
+    if (homeReference.test(root) || (home && root === hostPathForRules(home)) ||
+      /^(?:\/home|(?:[a-z]:)?\/users)\/[^/]+$/.test(root)) return true
+  }
+  return (
     // A grant to an entire system tree is broader than a project below it.
     /^\/(?:private|var|var\/db)$/.test(lower) ||
     /^\/(?:etc|root|var\/run\/docker\.sock)(?:\/|$)/.test(lower) ||
@@ -46,16 +54,7 @@ function sensitiveHostPath(value: string, home: string) {
     /(?:^|\/)\.(?:ssh|aws|gnupg|kube)(?:\/|$)/.test(lower) ||
     /(?:^|\/)\.config\/gcloud(?:\/|$)/.test(lower) ||
     /(?:^|\/)\.azure(?:\/|$)/.test(lower)
-  ) {
-    return true
-  }
-  if (home) {
-    const h = hostPathForRules(home)
-    for (const sub of ['.ssh', '.aws', '.gnupg', '.kube', '.config/gcloud', '.azure']) {
-      if (lower === h + '/' + sub || lower.startsWith(h + '/' + sub + '/')) return true
-    }
-  }
-  return false
+  )
 }
 
 function isTempOrDownloadsPath(value: string, home: string) {

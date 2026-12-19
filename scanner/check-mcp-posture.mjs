@@ -8066,7 +8066,7 @@ var inputMessages = {
   CHANGED: "File size changed during the scan. Retry after saving.",
   INVALID_BASELINE: "Invalid baseline version, scope or server evidence. Export a new baseline for this input.",
   INVALID_POLICY: "Invalid policy version, rule, exception scope or expiry date.",
-  INVALID_PERMISSIONS: "Unsupported permission declaration. Check tool lists and enablement settings.",
+  INVALID_PERMISSIONS: "Unsupported permission declaration. Check tool lists, directory restrictions and enablement settings.",
   COMPARISON_LIMIT: "Baseline comparison exceeded the server, grant or size limit.",
   INCOMPLETE_COMPARISON: "Comparison requires a complete configuration or a recognized empty server list.",
   INVALID_LOCKFILE: "Expected an npm lockfile with lockfileVersion 2 or 3 and a packages object.",
@@ -9303,32 +9303,27 @@ function normalizePosixPath(input) {
 function hostPathForRules(input) {
   return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
 }
+var homeReference = /^(~|\$HOME|\$\{(?:env:)?(?:HOME|USERPROFILE|userHome)\}|%USERPROFILE%|\$env:USERPROFILE)$/i;
 function broadDirectory(value, home) {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (/^\/+$/.test(trimmed) || /^[a-z]:[\\/]*$/i.test(trimmed)) return true;
   const v = normalizePosixPath(trimmed);
-  return v === "" || v === "/" || /^[a-z]:$/i.test(v) || /^(~|\$HOME|\$\{(?:env:)?(?:HOME|USERPROFILE|userHome)\}|%USERPROFILE%|\$env:USERPROFILE)$/i.test(
-    v
-  ) || home && (process.platform === "win32" ? v.toLowerCase() === normalizePosixPath(home).toLowerCase() : v === normalizePosixPath(home));
+  return v === "" || v === "/" || /^[a-z]:$/i.test(v) || homeReference.test(v) || home && (process.platform === "win32" ? v.toLowerCase() === normalizePosixPath(home).toLowerCase() : v === normalizePosixPath(home));
 }
 function sensitiveHostPath(value, home) {
   const trimmed = value.trim();
   if (!trimmed || trimmed.startsWith("-") || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false;
   const lower = hostPathForRules(trimmed);
-  if (
+  const git = /\/(?:\.git-credentials|\.config\/git(?:\/credentials)?)$/.exec(lower);
+  if (git) {
+    const root = lower.slice(0, git.index);
+    if (homeReference.test(root) || home && root === hostPathForRules(home) || /^(?:\/home|(?:[a-z]:)?\/users)\/[^/]+$/.test(root)) return true;
+  }
+  return (
     // A grant to an entire system tree is broader than a project below it.
     /^\/(?:private|var|var\/db)$/.test(lower) || /^\/(?:etc|root|var\/run\/docker\.sock)(?:\/|$)/.test(lower) || /^[a-z]:\/windows\/system32(?:\/|$)/.test(lower) || /(?:^|\/)\.(?:ssh|aws|gnupg|kube)(?:\/|$)/.test(lower) || /(?:^|\/)\.config\/gcloud(?:\/|$)/.test(lower) || /(?:^|\/)\.azure(?:\/|$)/.test(lower)
-  ) {
-    return true;
-  }
-  if (home) {
-    const h = hostPathForRules(home);
-    for (const sub of [".ssh", ".aws", ".gnupg", ".kube", ".config/gcloud", ".azure"]) {
-      if (lower === h + "/" + sub || lower.startsWith(h + "/" + sub + "/")) return true;
-    }
-  }
-  return false;
+  );
 }
 function isTempOrDownloadsPath(value, home) {
   const trimmed = value.trim();
@@ -9728,6 +9723,53 @@ function names(value) {
     inputError("INVALID_PERMISSIONS");
   return value;
 }
+var readOnlyGrant = (key, ordinal = 0) => ["read-only", key, ordinal];
+function filesystemWrites(args, start, ancestors, directory, protect) {
+  let options = true, readOnly = false;
+  const directories = /* @__PURE__ */ new Map();
+  for (let i = start; i < args.length; i++) {
+    const arg = args[i];
+    const restricted = options && arg === "--read-only-dir";
+    if (restricted) {
+      if (!args[++i]) inputError("INVALID_PERMISSIONS");
+    } else if (options && arg === "--") {
+      options = false;
+      continue;
+    } else if (options && arg === "--read-only") {
+      readOnly = true;
+      continue;
+    } else if (options && arg === "--transport") {
+      i++;
+      continue;
+    } else if (options && arg.startsWith("-") && !arg.startsWith("--dir=")) continue;
+    const value = options && !restricted ? arg.replace(/^--dir=/, "") : args[i];
+    const key = directory(value, i);
+    if (key) directories.set(key, restricted || directories.get(key) === true);
+  }
+  const writable = /* @__PURE__ */ new Map();
+  const protectedRoots = [];
+  for (const [key, restricted] of directories) {
+    const parents = ancestors.get(key);
+    if (readOnly || restricted) {
+      if (!parents.some((p) => readOnly ? directories.has(p) : directories.get(p))) protectedRoots.push(key);
+    } else if (!parents.some((p) => directories.has(p))) writable.set(key, []);
+  }
+  const counts = /* @__PURE__ */ new Map();
+  for (const key of protectedRoots) {
+    protect(key, 0, key);
+    const parents = ancestors.get(key);
+    const root = parents.find((p) => writable.has(p));
+    if (!root) continue;
+    writable.get(root).push(key);
+    for (const parent of parents) {
+      const count = (counts.get(parent) ?? 0) + 1;
+      counts.set(parent, count);
+      protect(parent, count, key);
+      if (parent === root) break;
+    }
+  }
+  return writable;
+}
 var Capture = class {
   constructor(baseline) {
     this.baseline = baseline;
@@ -9806,12 +9848,17 @@ var Capture = class {
         parents.push(digest(salt, "DIRECTORY", [mode, p]));
       }
       ancestors.set(key, parents);
+      return key;
     };
+    let writable;
     if (launch2.name === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
-      server.args?.forEach((arg, i) => {
-        if (i >= launch2.offset && (!arg.startsWith("-") || arg.startsWith("--dir=")))
-          directory(arg.replace(/^--dir=/, ""), locate?.(".args", i));
-      });
+      writable = filesystemWrites(
+        server.args ?? [],
+        launch2.offset,
+        ancestors,
+        (value, i) => directory(value, locate?.(".args", i)),
+        (key, n, source) => roots.push(grant("DIRECTORY", readOnlyGrant(key, n), points.get(source)))
+      );
     }
     for (const [key, value] of Object.entries(context.env)) {
       if (!scopeEnvKey.test(key)) continue;
@@ -9847,7 +9894,7 @@ var Capture = class {
       roots: sorted(roots),
       capabilities: sorted(capabilities)
     };
-    this.current.push({ state, toolPermission, location, ancestors, points });
+    this.current.push({ state, toolPermission, location, ancestors, writable, points });
   }
 };
 
@@ -9897,12 +9944,31 @@ function wider(before, openBefore, after, openAfter, fallback) {
   const old = new Set(before);
   return after.find((k) => openBefore ? old.has(k) : !old.has(k));
 }
-function expansions(previous, { state, ancestors, toolPermission }, salt) {
+function expandedWrite(old, { ancestors, writable }, salt) {
+  if (!writable) return;
+  const protectedAt = (key, n = 0) => old.has(digest(salt, "DIRECTORY", readOnlyGrant(key, n)));
+  for (const [root, exclusions] of writable) {
+    if (protectedAt(root) || ancestors.get(root).some((p) => protectedAt(p))) return root;
+    if (!protectedAt(root, 1)) continue;
+    let covered = 0;
+    for (const key of exclusions) {
+      if (protectedAt(key)) covered++;
+      else {
+        let n = 0;
+        while (protectedAt(key, n + 1)) n++;
+        covered += n;
+      }
+    }
+    if (protectedAt(root, covered + 1)) return root;
+  }
+}
+function expansions(previous, current, salt) {
+  const { state, toolPermission } = current;
   const changes = /* @__PURE__ */ new Map();
   if (!previous.enabled && state.enabled) changes.set("ENABLEMENT", "ENABLEMENT");
   function added(kind, before, after) {
     const old = new Set(before);
-    const item = after.find((k) => !old.has(k) && !ancestors.get(k)?.some((p) => old.has(p)));
+    const item = after.find((k) => !old.has(k));
     if (item) changes.set(kind, item);
   }
   const wildcard = digest(salt, "AUTO_APPROVE", "*");
@@ -9919,13 +9985,19 @@ function expansions(previous, { state, ancestors, toolPermission }, salt) {
     if (approval) changes.set("AUTO_APPROVE", approval);
   }
   added("FORWARDED_ENV", previous.forwarded, state.forwarded);
-  added("DIRECTORY", previous.roots, state.roots);
+  const oldRoots = new Set(previous.roots);
+  const write = expandedWrite(oldRoots, current, salt);
+  const directory = write ?? state.roots.find((key) => {
+    const parents = current.ancestors.get(key);
+    return parents && !oldRoots.has(key) && !parents.some((p) => oldRoots.has(p));
+  });
+  if (directory) changes.set("DIRECTORY", directory);
   added("CAPABILITY", previous.capabilities, state.capabilities);
   if (toolPermission) {
     const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission);
     if (tool) changes.set(toolPermission, tool);
   }
-  return changes;
+  return { changes, write };
 }
 function compare(scan, baseline, current, policy) {
   const exceptions = [...policy.exceptions.values()];
@@ -9937,7 +10009,7 @@ function compare(scan, baseline, current, policy) {
   };
   const inventory = new Map(scan.inventory?.map((item) => [item.location, item]));
   const occurrences = /* @__PURE__ */ new Map();
-  function report(rule, item, previous, grants = /* @__PURE__ */ new Map()) {
+  function report(rule, item, previous, grants = /* @__PURE__ */ new Map(), message = messages[rule]) {
     const { location, state, points } = item;
     const change = { rule, location, permissions: [...grants.keys()] };
     result.changes.push(change);
@@ -9959,7 +10031,7 @@ function compare(scan, baseline, current, policy) {
     }
     const severity = policy.rules[rule] ?? "WARN";
     const point = points.get(grants.values().next().value ?? "server") ?? points.get("server");
-    const finding = { severity, rule, location, message: messages[rule], ...point && { point } };
+    const finding = { severity, rule, location, message, ...point && { point } };
     scan.findings.push(finding);
     scan.counts[severity]++;
     const entry = inventory.get(location);
@@ -10000,8 +10072,8 @@ function compare(scan, baseline, current, policy) {
       }
     } else if (prior.length === 1 && unmatched.length === 1) {
       const before = prior[0].state;
-      const grants = expansions(before, unmatched[0], baseline.salt);
-      if (grants.size) report("PERMISSION_EXPANSION", unmatched[0], before, grants);
+      const { changes, write } = expansions(before, unmatched[0], baseline.salt);
+      if (changes.size) report("PERMISSION_EXPANSION", unmatched[0], before, changes, write ? "Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir." : void 0);
     } else {
       for (const item of unmatched) report("AMBIGUOUS_SERVER", item);
     }

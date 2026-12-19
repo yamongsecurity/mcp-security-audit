@@ -1,4 +1,4 @@
-import { allExcept, digest, isDigest, type Baseline, type Current, type Permission, type State } from './baseline'
+import { allExcept, digest, isDigest, readOnlyGrant, type Baseline, type Current, type Permission, type State } from './baseline'
 import { inputError } from './inputs'
 import { isMap, type Finding } from './model'
 import type { Scan } from './report'
@@ -83,12 +83,34 @@ function wider(before: string[], openBefore: boolean, after: string[], openAfter
   return after.find(k => openBefore ? old.has(k) : !old.has(k))
 }
 
-function expansions(previous: State, { state, ancestors, toolPermission }: Current, salt: string) {
+function expandedWrite(old: Set<string>, { ancestors, writable }: Current, salt: string) {
+  if (!writable) return
+  const protectedAt = (key: string, n = 0) => old.has(digest(salt, 'DIRECTORY', readOnlyGrant(key, n)))
+  for (const [root, exclusions] of writable) {
+    if (protectedAt(root) || ancestors.get(root)!.some(p => protectedAt(p))) return root
+    if (!protectedAt(root, 1)) continue
+    // A new exclusion can cover several old subtrees. Count only those
+    // still covered, so moving a restriction to a sibling cannot hide a loss.
+    let covered = 0
+    for (const key of exclusions) {
+      if (protectedAt(key)) covered++
+      else {
+        let n = 0
+        while (protectedAt(key, n + 1)) n++
+        covered += n
+      }
+    }
+    if (protectedAt(root, covered + 1)) return root
+  }
+}
+
+function expansions(previous: State, current: Current, salt: string) {
+  const { state, toolPermission } = current
   const changes = new Map<Permission, string>()
   if (!previous.enabled && state.enabled) changes.set('ENABLEMENT', 'ENABLEMENT')
   function added(kind: Permission, before: string[], after: string[]) {
     const old = new Set(before)
-    const item = after.find(k => !old.has(k) && !ancestors.get(k)?.some(p => old.has(p)))
+    const item = after.find(k => !old.has(k))
     if (item) changes.set(kind, item)
   }
   const wildcard = digest(salt, 'AUTO_APPROVE', '*')
@@ -101,14 +123,21 @@ function expansions(previous: State, { state, ancestors, toolPermission }: Curre
     if (approval) changes.set('AUTO_APPROVE', approval)
   }
   added('FORWARDED_ENV', previous.forwarded, state.forwarded)
-  added('DIRECTORY', previous.roots, state.roots)
+  const oldRoots = new Set(previous.roots)
+  const write = expandedWrite(oldRoots, current, salt)
+  // Only actual grants have ancestor lists. New restrictions cannot add access.
+  const directory = write ?? state.roots.find(key => {
+    const parents = current.ancestors.get(key)
+    return parents && !oldRoots.has(key) && !parents.some(p => oldRoots.has(p))
+  })
+  if (directory) changes.set('DIRECTORY', directory)
   added('CAPABILITY', previous.capabilities, state.capabilities)
 
   if (toolPermission) {
     const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission)
     if (tool) changes.set(toolPermission, tool)
   }
-  return changes
+  return { changes, write }
 }
 
 export function compare(scan: Scan, baseline: Baseline, current: Current[], policy: Policy): Comparison {
@@ -119,7 +148,7 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
   }
   const inventory = new Map(scan.inventory?.map(item => [item.location, item]))
   const occurrences = new Map<string, number>()
-  function report(rule: Rule, item: Current, previous?: State, grants = new Map<Permission, string>()) {
+  function report(rule: Rule, item: Current, previous?: State, grants = new Map<Permission, string>(), message = messages[rule]) {
     const { location, state, points } = item
     const change: Change = { rule, location, permissions: [...grants.keys()] }
     result.changes.push(change)
@@ -142,7 +171,7 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
     }
     const severity = policy.rules[rule] ?? 'WARN'
     const point = points.get(grants.values().next().value ?? 'server') ?? points.get('server')
-    const finding: Finding = { severity, rule, location, message: messages[rule], ...(point && { point }) }
+    const finding: Finding = { severity, rule, location, message, ...(point && { point }) }
     scan.findings.push(finding)
     scan.counts[severity]++
     const entry = inventory.get(location)
@@ -188,8 +217,10 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
       }
     } else if (prior.length === 1 && unmatched.length === 1) {
       const before = prior[0].state
-      const grants = expansions(before, unmatched[0], baseline.salt)
-      if (grants.size) report('PERMISSION_EXPANSION', unmatched[0], before, grants)
+      const { changes, write } = expansions(before, unmatched[0], baseline.salt)
+      if (changes.size) report('PERMISSION_EXPANSION', unmatched[0], before, changes, write
+        ? 'Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir.'
+        : undefined)
     } else {
       for (const item of unmatched) report('AMBIGUOUS_SERVER', item)
     }

@@ -13,7 +13,7 @@ Estas reglas requieren una línea base y complementan los hallazgos de configura
 | Regla | Qué detecta | Qué revisar |
 |---|---|---|
 | `NEW_SERVER` · WARN | Aparece un destino nuevo o una instancia adicional. | Revise el origen, el comando de inicio y los permisos antes de aprobarlo. |
-| `PERMISSION_EXPANSION` · WARN | Un servidor existente obtiene más acceso, por ejemplo una ruta más amplia, nuevas herramientas MCP disponibles (`MCP_TOOLS`), otra variable reenviada o más capacidades. | Reduzca los permisos innecesarios y confirme el cambio concreto. |
+| `PERMISSION_EXPANSION` · WARN | Un servidor obtiene más acceso al ampliar una ruta, quitar una restricción de solo lectura o añadir herramientas MCP disponibles (`MCP_TOOLS`), variables reenviadas o capacidades. Las líneas base v1 anteriores no registran las restricciones de solo lectura. Genere una nueva a partir de una configuración revisada. | Reduzca los permisos innecesarios y confirme el cambio concreto. |
 | `AMBIGUOUS_SERVER` · WARN | No se puede asociar con seguridad una instancia actual y la anterior. | Compare las declaraciones manualmente. No confíe en el alias o el orden de la lista para identificar servidores. |
 
 Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría no es un hallazgo por sí sola. Una inspección incompleta no permite inferir eliminaciones. Las excepciones de política deben aprobar un único identificador de cambio y vencen en la fecha indicada. Consulte la [guía de línea base](../policy.md).
@@ -41,9 +41,9 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 
 | Regla | Gravedad y ejemplo | Mitigación |
 |---|---|---|
-| `FILESYSTEM_SCOPE` | HIGH cuando una ruta concede acceso a `/`, a una unidad completa, al directorio personal o a datos como `~/.ssh`. | Limite el acceso a un directorio de trabajo específico, por ejemplo `./docs`. Se evalúa el texto de la ruta, sin resolver enlaces ni permisos del sistema. |
+| `FILESYSTEM_SCOPE` | HIGH cuando una ruta concede acceso a `/`, a una unidad completa, al directorio personal, a `~/.ssh` o a ubicaciones de Git como `~/.git-credentials` y `~/.config/git`. | Limite el acceso a un directorio de trabajo específico. Se evalúa el texto de la ruta, sin resolver enlaces ni permisos del sistema. |
 | `GIT_SCOPE` | HIGH si `mcp-server-git` no declara una restricción de repositorio. | Indique `--repository ./checkout` o `-r ./checkout`. Esto no verifica el contenido real del repositorio. |
-| `MEMORY_PATH` | HIGH si `@modelcontextprotocol/server-memory` no tiene `MEMORY_FILE_PATH` no vacío. | Configure una ubicación privada, por ejemplo `./private/memory.jsonl`, y revise sus permisos por separado. El escáner no abre el archivo. |
+| `MEMORY_PATH` | HIGH si `@modelcontextprotocol/server-memory` no tiene `MEMORY_FILE_PATH` no vacío. | Configure una ruta absoluta privada que usted administre y revise sus permisos por separado. Las rutas relativas se resuelven desde el directorio del servidor. El escáner no abre el archivo. |
 | `AUTO_APPROVE` | Se comprueban `autoApprove`, `alwaysAllow`, `trust: true` de Gemini CLI y Qwen Code, y `approve` de Codex. HIGH para aprobación general o herramientas como `writeFile`. WARN si solo se aprueban herramientas como `readFile`. Se aplican las exclusiones de Gemini CLI y Qwen Code y las herramientas desactivadas de Kiro. | Revise las [exclusiones y los ajustes por herramienta](../scanning.md#tool-approval-settings) y quite las aprobaciones automáticas innecesarias. |
 | `UNSAFE_CAPABILITY` | HIGH para `deno run -A`, `--allow-all`, `--no-sandbox` o `--dangerously-skip-permissions`. WARN para permisos amplios como `--allow-write`. | Mantenga el aislamiento y conceda únicamente los permisos necesarios. El significado de opciones depende del ejecutable. |
 
@@ -65,7 +65,7 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `INSECURE_REMOTE_URL` | HIGH si una dirección MCP fuera del bucle local usa HTTP o WS, o si un [endpoint de tokens OAuth](../scanning.md#oauth-token-endpoints) fuera del bucle local usa HTTP. | Use HTTPS en `oauth.tokenUrl` de Gemini CLI y `oauth.token_url` de LibreChat. Para MCP, use HTTPS o WSS. Mantenga activa la verificación de certificados. La comprobación del endpoint de tokens excluye la URL de retorno del inicio de sesión. |
 | `TLS_DISABLED` | HIGH si variables u opciones como `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY=1` o `--insecure` desactivan la validación. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
 | `PROXY_REVIEW` | WARN si hay variables de proxy que requieren revisión, falta el proxy con `--require-proxy` o un lanzador conocido carece de la opción de activación esperada. | Revise el entorno heredado y el cliente utilizado. Solo medir conexiones reales confirma la ruta. Consulte el estudio de red antes de sacar conclusiones. |
-| `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, o montajes sensibles. | Elimine privilegios y monte solo el directorio necesario. Se analizan opciones antes de la imagen. |
+| `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, o montajes sensibles. También se detectan montajes de solo lectura de archivos de credenciales Git o de su directorio contenedor. | Elimine privilegios y monte solo el directorio necesario. Se analizan opciones antes de la imagen. |
 | `DOCKER_HOST_NET` | WARN para `--network=host` o `--net host`. | Use una red aislada si es compatible. Solo se revisan opciones de inicio del contenedor. |
 
 ## Paquetes y mantenimiento

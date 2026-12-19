@@ -11,7 +11,7 @@
 | ルール | 既定の深刻度 | 検出と対応 |
 |---|---|---|
 | `NEW_SERVER` | WARN | 基準線にないサーバーまたは追加インスタンスを検出します。提供元、起動先、権限を確認してから基準線を更新します。 |
-| `PERMISSION_EXPANSION` | WARN | 有効化、アクセス範囲の拡大、利用可能な MCP ツールの追加（`MCP_TOOLS`）、転送環境変数や機能の追加など、宣言された権限の拡大を検出します。必要な最小範囲に戻します。 |
+| `PERMISSION_EXPANSION` | WARN | 有効化、アクセス範囲の拡大、ファイルシステムサーバーの読み取り専用制限の解除、利用可能な MCP ツールの追加（`MCP_TOOLS`）、転送環境変数や機能の追加など、宣言された権限の拡大を検出します。以前の v1 ベースラインは読み取り専用制限を記録しません。確認済みの設定からベースラインを再作成してください。 |
 | `AMBIGUOUS_SERVER` | WARN | 変更前後のサーバーを安全に対応付けられない場合に報告します。別名や並び順で推測せず、宣言を手動で比較します。 |
 
 ## 供給網
@@ -33,9 +33,9 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キーなどへのアクセスを示すパスを検出します。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
+| `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
 | `GIT_SCOPE` | HIGH | `mcp-server-git` に対象リポジトリの制限がありません。意図したリポジトリを `--repository ./checkout` で明示します。 |
-| `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。専用保存先を設定し、ファイル権限を別途確認します。 |
+| `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。自分で管理する専用の絶対パスを設定し、ファイル権限を別途確認します。相対パスはサーバーのインストール先を基準に解決されます。 |
 | `AUTO_APPROVE` | HIGH / WARN | `autoApprove`、`alwaysAllow`、Gemini CLI・Qwen Code の `trust: true`、Codex の `approve` を検査します。全体の承認や `writeFile` などの危険な操作は HIGH、一般的なツールだけの承認は WARN です。Gemini CLI・Qwen Code の除外設定と Kiro の無効化ツールを反映します。[除外リストと個別設定](../scanning.md#tool-approval-settings)を確認し、不要な自動承認を解除してください。 |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno の全権限 `-A`、`--allow-all`、`--no-sandbox`、危険な権限回避は HIGH。広範な書き込み許可などは WARN です。隔離を有効にし、必要な権限だけを付与します。 |
 
@@ -62,7 +62,7 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount を検出します。特権を外し、必要なディレクトリだけをマウントします。 |
+| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount を検出します。Git 認証情報のファイルとその親ディレクトリは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
 | `DOCKER_HOST_NET` | WARN | ホストのネットワーク名前空間を共有する設定を検出します。用途に合う場合は分離されたネットワークを使います。 |
 
 ## パッケージ固有の確認
