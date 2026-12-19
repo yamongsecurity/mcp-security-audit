@@ -634,7 +634,7 @@ test('Flowise scans selected flow inputs, skips unrelated fields and distinguish
   }))).ChatFlow }, 1, 'COMPLETE', 1, ['REMOTE_SECRET'])
 })
 
-test('Langflow accepts the JSON dialog formats and detects split mcp-proxy credentials only in scope', t => {
+test('Langflow accepts the JSON dialog formats and preserves masked credential coverage', t => {
   const dir = temp(t)
   const token = 'DEMO_API_KEY_PRIVATE'
   const remote = { url: 'https://host.invalid/mcp', headers: { Authorization: token } }
@@ -657,7 +657,7 @@ test('Langflow accepts the JSON dialog formats and detects split mcp-proxy crede
     [1, 'COMPLETE', 1, ['ARG_SECRET', 'UNPINNED']])
   assert.deepEqual(scan({ good: remote, bad: { command: 42 } }), [2, 'PARTIAL', 1, ['REMOTE_SECRET']])
   assert.deepEqual(scan({ url: 'https://metadata.invalid', weather: remote }), [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
-  assert.deepEqual(scan({ mcpServers: { proxy } }, 'cursor'), [0, 'COMPLETE', 1, ['UNPINNED']])
+  assert.deepEqual(scan({ mcpServers: { proxy } }, 'cursor'), [1, 'COMPLETE', 1, ['ARG_SECRET', 'UNPINNED']])
   assert.deepEqual(scan({ command: 'other', args: proxy.args }), [0, 'COMPLETE', 1, []])
   const mask = '********'
   const masked = { url: remote.url, headers: { Authorization: mask } }
@@ -670,6 +670,7 @@ test('Langflow accepts the JSON dialog formats and detects split mcp-proxy crede
   assert.deepEqual(report.findings.map(f => f.rule), ['ENV_CREDENTIALS', 'REMOTE_SECRET'])
   assert.equal(report.findings[0].literalCount, 0)
   assert.deepEqual(scan(masked), [2, 'PARTIAL', 1, []])
+  assert.deepEqual(scan({ command: 'mcp-proxy', args: ['-H', 'Authorization', mask] }), [2, 'PARTIAL', 1, []])
   assert.deepEqual(scan({ mcpServers: { masked } }, 'cursor'), [1, 'COMPLETE', 1, ['REMOTE_SECRET']])
   assert.deepEqual(scan({ command: 'mcp-proxy', args: ['--headers', 'x-api-key', '$API_KEY'] }),
     [0, 'COMPLETE', 1, []])
@@ -1655,6 +1656,8 @@ test('client adapters preserve physical credential, launch and package evidence 
     })), '}]}'], [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 2]]],
     ['langflow', 'json', ['{"command":"mcp-proxy","args":["--headers","X-Api-Key",',
       '"DEMO_TOKEN_PRIVATE"]}'], [['ARG_SECRET', 2]]],
+    ['claude-desktop', 'json', ['{"mcpServers":{"demo":{"command":"mcp-proxy","args":[',
+      '"-H","Authorization",', '"Bearer DEMO_TOKEN_PRIVATE","https://host.invalid/mcp"]}}}'], [['ARG_SECRET', 3]]],
     ['langflow', 'json', ['{"url":"https://metadata.invalid","weather":{"url":"https://host.invalid",',
       '"headers":{"Authorization":"DEMO_TOKEN_PRIVATE"}}}'], [['REMOTE_SECRET', 2]]],
     ['ragflow', 'json', ['{"mcpServers":{"demo":{"type":"streamable-http","url":"https://host.invalid",',
@@ -2013,6 +2016,30 @@ test('detect database passwords, bearer headers, separate or joined flags and ra
   ])
     assert.deepEqual(rules('local', args), ['ARG_SECRET'])
 })
+test('split authentication headers belong to the mcp-proxy command and point to each value', () => {
+  const url = 'https://host.invalid/mcp'
+  const headers = ['--headers', 'Authorization', 'Bearer DEMO_AUTH_PRIVATE', '-H', 'X-Api-Key', 'DEMO_KEY_PRIVATE']
+  for (const [command, prefix] of [
+    ['C:\\tools\\mcp-proxy.exe', []],
+    ['uvx', ['--with', 'mcp~=1.28', 'mcp-proxy']],
+    ['uv', ['tool', 'run', '--from', 'mcp-proxy==1.2.3', 'mcp-proxy']],
+    ['env', ['--', 'mcp-proxy']],
+  ]) {
+    const args = [...prefix, ...headers, '-H', 'Accept', 'application/json',
+      '--headers', 'Authorization', 'Bearer ${env:DEMO_TOKEN_PRIVATE}', '-H', 'X-Api-Key', '$API_KEY', url]
+    const { findings } = inspect({ servers: { a: { command, args } } }, 'Test')
+    const secrets = findings.filter(f => f.rule === 'ARG_SECRET')
+    assert.deepEqual(secrets.map(f => [f.severity, f.location, f.value]),
+      [2, 5].map(i => ['HIGH', 'Test servers[1].args[' + (prefix.length + i) + ']', '<redacted>']), command)
+    assert.doesNotMatch(JSON.stringify(findings), /DEMO_|host\.invalid/)
+  }
+  for (const [command, prefix] of [
+    ['other', []], ['npx', ['mcp-proxy']], ['uvx', ['--from', 'mcp-proxy', 'other']],
+    ['mcp-proxy', ['--', 'other']], ['uvx', ['mcp-proxy', '--', 'other']],
+    ['mcp-proxy', ['-H', 'Authorization', '--', 'other']],
+  ]) assert.ok(!rules(command, [...prefix, ...headers, url]).includes('ARG_SECRET'), command)
+})
+
 test('database passwords in configured environment values are distinct from name-based hints', () => {
   for (const [key, uri] of [
     ['DATABASE_URI', 'postgresql://user:p%40ss@db.invalid/main'],

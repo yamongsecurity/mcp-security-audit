@@ -8531,6 +8531,13 @@ function parseContainerLaunch(runner, args, start) {
   };
 }
 var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
+function runsPythonTool(launch2, args, name) {
+  if (launch2.name !== name) return false;
+  if (launch2.packages) {
+    return launch2.packages.some((pkg) => pkg.ecosystem === "PyPI" && pkg.name === name) && (launch2.targetIndex === launch2.offset - 1 || args[launch2.offset - 1] === name);
+  }
+  return launch2.runner === name || launch2.runner === "uv" || pythonBin.test(launch2.runner);
+}
 var shellBins = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "ksh", "cmd", "powershell", "pwsh"]);
 var launchers = /* @__PURE__ */ new Set([
   "npx",
@@ -8992,11 +8999,23 @@ function isCredentialReference(value, layout) {
 function masked(value, layout) {
   return layout === "langflow" && value === "********";
 }
-function headerArgument(args, index, start = 0) {
-  return index >= start + 2 && args[index - 2] === "--headers";
+function proxyHeaders(args, launch2) {
+  if (!runsPythonTool(launch2, args, "mcp-proxy")) return;
+  const values = /* @__PURE__ */ new Set();
+  const separator = args.indexOf("--", launch2.offset);
+  const end = separator < 0 ? args.length : separator;
+  for (let i = launch2.offset; i + 2 < end; i++) {
+    if (args[i] !== "--headers" && args[i] !== "-H") continue;
+    values.add(i + 2);
+    i += 2;
+  }
+  return values;
 }
-function hasMaskedCredentials(server, layout) {
-  return layout === "langflow" && ([server.env, server.headers].some((values) => Object.values(values ?? {}).some((value) => masked(value, layout))) || server.args?.some((value, i, args) => headerArgument(args, i) && masked(value, layout)));
+function hasMaskedCredentials(server, launch2, layout) {
+  if (layout !== "langflow") return false;
+  const args = server.args ?? [];
+  const headers = proxyHeaders(args, launch2);
+  return [server.env, server.headers].some((values) => Object.values(values ?? {}).some((value) => masked(value, layout))) || args.some((value, i) => masked(value, layout) && (args[i - 2] === "--headers" || headers?.has(i)));
 }
 function literalHeader(key, value, layout) {
   if (masked(value, layout)) return false;
@@ -9190,7 +9209,7 @@ var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
 var inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i;
 function checkArguments(command2, args, add, launch2, layout) {
-  const proxy = layout === "langflow" && launch2.name === "mcp-proxy";
+  const headers = proxyHeaders(args, launch2);
   const argument = (value) => layout === "flowise" ? credentialValue(value, layout) : value;
   const expansion = "A credential reference may expand into process arguments. Use a credential provider outside argv.";
   let lastSecretIndex;
@@ -9198,7 +9217,7 @@ function checkArguments(command2, args, add, launch2, layout) {
     const arg = argument(i === -1 ? command2 : args[i]);
     if (!arg) continue;
     const at = i === -1 ? ".command" : ".args[" + i + "]";
-    const headerValue = proxy && headerArgument(args, i, launch2.offset) && literalHeader(args[i - 1], arg, layout);
+    const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout);
     const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, "");
     if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
       inspectRemoteUrl(url, at, add);
@@ -10248,13 +10267,13 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const policy = toolPolicy(entry, profile);
       if (policy?.invalid) invalid2++;
       const location = source + " " + prefix + "[" + (index + 1) + "]";
-      if (hasMaskedCredentials(server, layout)) incomplete2 = "REDACTED_VALUE";
       servers++;
       const before = findings.length;
       const lines = options.lines;
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate);
       const { launch: launch2 } = evidence;
+      if (hasMaskedCredentials(server, launch2, layout)) incomplete2 = "REDACTED_VALUE";
       if (options.observe && isMap2(entry)) {
         options.observe({
           server,

@@ -172,7 +172,6 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const policy = toolPolicy(entry, profile)
       if (policy?.invalid) invalid++
       const location = source + ' ' + prefix + '[' + (index + 1) + ']'
-      if (hasMaskedCredentials(server, layout)) incomplete = 'REDACTED_VALUE'
       servers++
       const before = findings.length
       // A JSON string occupies one physical value in the outer document.
@@ -181,6 +180,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         : serverLocator(lines, list, key, entry, codex, layout))
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate)
       const { launch } = evidence
+      if (hasMaskedCredentials(server, launch, layout)) incomplete = 'REDACTED_VALUE'
       if (options.observe && isMap(entry)) {
         options.observe({
           server, ...evidence, policy, raw: entry, location, locate, project, origin: { client, scope },

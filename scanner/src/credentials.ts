@@ -1,5 +1,5 @@
 import type { Layout } from './clients'
-import type { Launch } from './launch'
+import { runsPythonTool, type Launch } from './launch'
 import { isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
 
 const MASK = '<redacted>'
@@ -42,15 +42,27 @@ function masked(value: string, layout?: Layout) {
   return layout === 'langflow' && value === '********'
 }
 
-function headerArgument(args: string[], index: number, start = 0) {
-  return index >= start + 2 && args[index - 2] === '--headers'
+function proxyHeaders(args: string[], launch: Launch) {
+  if (!runsPythonTool(launch, args, 'mcp-proxy')) return
+  const values = new Set<number>()
+  // Each option consumes a name and a value. Arguments after -- belong to the child.
+  const separator = args.indexOf('--', launch.offset)
+  const end = separator < 0 ? args.length : separator
+  for (let i = launch.offset; i + 2 < end; i++) {
+    if (args[i] !== '--headers' && args[i] !== '-H') continue
+    values.add(i + 2)
+    i += 2
+  }
+  return values
 }
 
-export function hasMaskedCredentials(server: Server, layout?: Layout) {
-  return layout === 'langflow' && (
-    [server.env, server.headers].some(values => Object.values(values ?? {}).some(value => masked(value, layout))) ||
-    server.args?.some((value, i, args) => headerArgument(args, i) && masked(value, layout))
-  )
+export function hasMaskedCredentials(server: Server, launch: Launch, layout?: Layout) {
+  if (layout !== 'langflow') return false
+  const args = server.args ?? []
+  const headers = proxyHeaders(args, launch)
+  // Langflow masks --headers even when the command itself is unrecognized.
+  return [server.env, server.headers].some(values => Object.values(values ?? {}).some(value => masked(value, layout))) ||
+    args.some((value, i) => masked(value, layout) && (args[i - 2] === '--headers' || headers?.has(i)))
 }
 
 function literalHeader(key: string, value: string, layout?: Layout) {
@@ -246,7 +258,7 @@ const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVAT
 const inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i
 
 export function checkArguments(command: string, args: string[], add: Add, launch: Launch, layout?: Layout) {
-  const proxy = layout === 'langflow' && launch.name === 'mcp-proxy'
+  const headers = proxyHeaders(args, launch)
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
   const expansion = 'A credential reference may expand into process arguments. Use a credential provider outside argv.'
@@ -255,8 +267,7 @@ export function checkArguments(command: string, args: string[], add: Add, launch
     const arg = argument(i === -1 ? command : args[i])
     if (!arg) continue
     const at = i === -1 ? '.command' : '.args[' + i + ']'
-    // Langflow passes each header as three consecutive arguments.
-    const headerValue = proxy && headerArgument(args, i, launch.offset) && literalHeader(args[i - 1], arg, layout)
+    const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout)
     const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
     if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
       inspectRemoteUrl(url, at, add)
