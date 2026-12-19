@@ -9655,6 +9655,69 @@ function checkProxy(launchInfo, context, toolArgs, options, envLocation, add) {
   }
 }
 
+// scanner/src/shell.ts
+function stdoutDownload([command2, ...args]) {
+  if (!command2 || !args.some((arg) => /^https?:\/\//i.test(arg))) return false;
+  const bin = basename(command2).toLowerCase();
+  if (bin === "wget") {
+    return args.some((arg, i) => /^-[a-zA-Z]*O-$/.test(arg) || arg === "--output-document=-" || (/^-[a-zA-Z]*O$/.test(arg) || arg === "--output-document") && args[i + 1] === "-");
+  }
+  if (bin !== "curl") return false;
+  for (const [i, arg] of args.entries()) {
+    if (/^--(?:remote-name(?:-all)?|head)$/.test(arg)) return false;
+    if (arg.startsWith("--output=") && arg !== "--output=-") return false;
+    const short = /^-[a-zA-Z]*?([oOI])(.*)$/.exec(arg);
+    if (short && short[1] !== "o") return false;
+    if ((short || arg === "--output") && (short?.[2] || args[i + 1]) !== "-") return false;
+  }
+  return true;
+}
+function pythonReadsProgram([command2, ...args]) {
+  if (!command2 || !pythonBin.test(basename(command2).toLowerCase())) return false;
+  for (const arg of args) {
+    if (arg === "-") return true;
+    if (!/^-[bBdEiIOPqRsSuvx]+$/.test(arg)) return false;
+  }
+  return true;
+}
+function pythonPipe(script) {
+  let fromDownload = false;
+  let words = [];
+  let word;
+  let quote = "";
+  for (let i = 0; i <= script.length; i++) {
+    const c = script[i] ?? "\n";
+    if (c === "\\" && quote !== "'") {
+      const next = script[++i];
+      if (next !== "\n") word = (word ?? "") + next;
+    } else if (quote) {
+      if (c === quote) quote = "";
+      else word += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      word ??= "";
+    } else if (c === "#" && word === void 0) {
+      const end = script.indexOf("\n", i);
+      i = end < 0 ? script.length - 1 : end - 1;
+    } else if ("<>()`".includes(c)) {
+      return false;
+    } else if (" 	\r\n|;&".includes(c)) {
+      if (word !== void 0) words.push(word);
+      word = void 0;
+      if (" 	\r".includes(c)) continue;
+      if (fromDownload && pythonReadsProgram(words)) return true;
+      fromDownload = c === "|" && script[i + 1] !== "|" && stdoutDownload(words);
+      words = [];
+    } else word = (word ?? "") + c;
+  }
+  return false;
+}
+function remoteCodePipe(launch2, args, cmdIndex) {
+  const script = launch2.shellCommand ?? args.slice(cmdIndex + 1).join(" ");
+  const literal = launch2.shellIndex !== void 0 && /^(?:ba|z|da|k)?sh$/.test(launch2.runner) ? args[launch2.shellIndex] : script;
+  return literal && pythonPipe(literal) || /(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b[\s\S]*(?:\|\s*(?:ba|z|da|k)?sh\b|\|\s*(?:iex|invoke-expression)\b)/i.test(script) || /eval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(script);
+}
+
 // scanner/src/rules.ts
 function hostPathForRules(input) {
   return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
@@ -9752,10 +9815,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
   }
   const cmdIndex = runner === "cmd" ? args.findIndex((a) => a.toLowerCase() === "/c") : -1;
   if (shellCommand !== void 0 || cmdIndex !== -1) {
-    const script = shellCommand ?? args.slice(cmdIndex + 1).join(" ");
-    if (/(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b[\s\S]*(?:\|\s*(?:ba|z|da|k)?sh\b|\|\s*(?:iex|invoke-expression)\b)/i.test(
-      script
-    ) || /eval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(script)) {
+    if (remoteCodePipe(launchInfo, args, cmdIndex)) {
       add(
         "HIGH",
         "REMOTE_CODE_PIPE",
@@ -11288,7 +11348,8 @@ var help = [
   "  --client ID       Use the selected configuration layout for one --path file.",
   "  --path FILE       Inspect JSON, JSONC, TOML or YAML. Repeat for more files without --client.",
   "  --workspace DIR   Search for project configs up to five levels deep.",
-  "  --require-proxy   Warn about missing proxy settings on selected launchers.",
+  "  --require-proxy   Warn when selected Node tools or custom Node launches lack HTTP(S)_PROXY.",
+  "                    Direct Python scripts are outside this check. No network routes are tested.",
   "  --inventory       List all recognized servers, including those without findings.",
   "  --tools-list FILE  Review a saved tools/list JSON response instead of scanning settings.",
   "                    Repeat for up to " + maxLists + " lists to review name collisions. No servers are contacted.",

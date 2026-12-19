@@ -67,7 +67,7 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `TEMP_EXECUTABLE` | HIGH | 임시 폴더나 다운로드 폴더에서 프로그램 또는 시작 스크립트를 실행합니다. 파일을 검토한 뒤 보호되는 위치로 옮기세요. |
 | `INLINE_CODE` | WARN | `node -e`, `python -c` 등으로 코드를 직접 실행합니다. 검토와 버전 관리가 가능한 파일로 분리하세요. |
 | `SHELL_WRAPPER` | WARN | `sh -c`, `powershell -Command` 등이 실제 명령을 감쌉니다. 실행 파일은 `command`에, 인자는 `args`에 분리해 지정하세요. |
-| `REMOTE_CODE_PIPE` | HIGH | 다운로드한 내용을 바로 인터프리터에 전달합니다. 시작 과정에서 다운로드 단계를 제거하고 검증한 로컬 파일을 실행하세요. 이 경고는 `SHELL_WRAPPER`보다 우선합니다. |
+| `REMOTE_CODE_PIPE` | HIGH | 다운로드한 내용을 바로 인터프리터에 전달합니다. 시작 과정에서 다운로드 단계를 제거하고 검증한 로컬 파일을 실행하세요. 이 경고는 `SHELL_WRAPPER`보다 우선합니다. 직접 연결한 파이프에서 Python이 표준 입력을 코드로 실행하는 경우도 포함합니다. 파일·모듈·`-c`로 실행해 데이터를 읽는 경우에는 셸 경고를 유지합니다. |
 | `ENV_WRAPPER` | WARN | `env -S` 등으로 묶인 명령을 명확히 해석하기 어렵습니다. 실행 파일과 각 인자를 분리해 적으세요. |
 | `UNPINNED` | WARN | 패키지 버전이나 컨테이너 이미지가 고정되지 않았습니다. 검토한 정확한 버전 또는 이미지 다이제스트를 지정하세요. |
 
@@ -77,7 +77,7 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | --- | --- | --- |
 | `INSECURE_REMOTE_URL` | HIGH | 루프백 이외의 MCP 주소에 HTTP·WS를 사용하거나 [OAuth 승인·토큰 주소](../scanning.md#oauth-endpoints)에 비루프백 HTTP를 사용하면 경고합니다. Gemini CLI와 LibreChat의 승인·토큰 주소에는 HTTPS를, MCP 연결에는 HTTPS 또는 WSS를 사용하세요. URL에 평문 인증정보를 적으면 `REMOTE_SECRET`도 발생합니다. 로그인 콜백은 OAuth 주소 검사에서 제외합니다. |
 | `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY` 지정, `--insecure`, `--no-check-certificate`, mcp-proxy 원격 접속의 `--no-verify-ssl`·`--verify-ssl false`, Playwright MCP의 `--ignore-https-errors`, Docker·Podman에 명시적으로 전달한 관련 환경변수 등이 TLS 검증을 끕니다. 해당 설정을 제거하고 신뢰할 인증서를 구성하세요. |
-| `PROXY_REVIEW` | WARN | 지원하는 Node 실행에서 프록시가 없거나 `NO_PROXY`가 우회 설정된 경우 등을 검토합니다. 목록에 단독 `*`가 있으면 모든 주소를 우회하며, Node에서는 소문자 `no_proxy`가 우선합니다. `--enable-proxy`는 mcp-remote에만 인정합니다. 설정만으로 실제 통신 경로를 알 수 없습니다. |
+| `PROXY_REVIEW` | WARN | [`--require-proxy`의 환경변수 누락 검사](../scanning.md#proxy-checks)는 지정된 Node 도구와 사용자 정의 Node 실행에 적용합니다. Python 스크립트 직접 실행에서도 `NO_PROXY=*` 우회는 경고합니다. 목록에 단독 `*`가 있으면 모든 주소를 우회하며, Node에서는 소문자 `no_proxy`가 우선합니다. `--enable-proxy`는 mcp-remote에만 인정합니다. 설정만으로 실제 통신 경로를 알 수 없습니다. |
 | `WILDCARD_BIND` | WARN | [수신 모드](../scanning.md#listeners-bridges-and-tls-settings)의 mcp-proxy·mcpo·Playwright MCP·Supergateway가 `0.0.0.0` 또는 `::`로 모든 인터페이스에서 연결을 받도록 요청합니다. 로컬 연결만 필요하면 `127.0.0.1` 또는 `::1`을 사용하세요. 기존 기준선에는 수신 범위가 없을 수 있어 첫 비교에서 확대 경고가 나올 수 있습니다. 실제 외부 접속 가능 여부나 인증 상태는 판정하지 않습니다. |
 | `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
 | `DOCKER_HOST_NET` | WARN | 컨테이너가 호스트 네트워크를 사용합니다. 독립된 네트워크로 실행할 수 있는지 검토하세요. |

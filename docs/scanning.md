@@ -25,7 +25,7 @@ node scanner/check-mcp-posture.mjs
 | Include one local npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
 | Inspect a saved MCP tool list | `--tools-list ./tools.json` |
 | Compare a saved list to a reviewed copy | `--tools-list ./tools.json --previous-tools-list ./reviewed-tools.json` |
-| Review missing proxy settings for selected launchers | `--require-proxy` |
+| [Check for missing proxy variables](#proxy-checks) on selected Node launches | `--require-proxy` |
 | Produce a [versioned JSON report](../schemas/report-v1.json) | `--json` |
 | Export [SARIF 2.1.0](reporting.md#sarif-210) with redacted logical locations | `--sarif` |
 | Include repository files and line numbers in SARIF | `--path .mcp.json --sarif --repository-root .` |
@@ -34,6 +34,20 @@ node scanner/check-mcp-posture.mjs
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
 For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules. Other inputs use common server containers, with client-specific checks at recognized paths such as [OpenCode settings](#opencode-remote-credentials). It does not run configured commands, expand credential references or contact a server.
+
+## Proxy checks
+
+`--require-proxy` adds a `PROXY_REVIEW` warning when neither `HTTP_PROXY` nor `HTTPS_PROXY` has a nonblank value. Lowercase names also count. This offline check cannot confirm connectivity, TLS verification or the route a client actually takes.
+
+| Launch | With `--require-proxy` and no proxy variable | Proxy opt-in reminder, even without the flag |
+| --- | --- | --- |
+| `mcp-remote`, `supergateway`, `@sentry/mcp-server`, `@supabase/mcp-server-supabase`, `@stripe/mcp`, `@modelcontextprotocol/server-github`, `@modelcontextprotocol/server-slack` | WARN | When opt-in is missing, even without proxy variables |
+| A script or unrecognized package launched through `node`, `npm`, `npx`, `pnpm`, `pnpx`, `yarn`, `bun`, `bunx`, `tsx` or `ts-node` | WARN | When proxy variables are present and opt-in is missing |
+| Other recognized packages, direct Python scripts and other launchers | No missing-variable check | None |
+
+The scanner looks for Node opt-in through `NODE_USE_ENV_PROXY=1`, `--use-env-proxy` in `NODE_OPTIONS` or a recognized Node flag. It also accepts `--enable-proxy` on `mcp-remote` only. Opt-in cannot supply a missing proxy address. For example, with an empty environment, `node server.js` gains a WARN under `--require-proxy` and `python3 server.py` stays quiet.
+
+A wildcard bypass is a separate reason for a warning, even on Python. For the named targets and Node launchers above, any standalone `*` entry in a comma-separated list counts and nonempty `no_proxy` takes precedence over `NO_PROXY`. For other launchers and explicit container environment values, the whole value must be `*`. Only one proxy warning is reported per declaration. A bypass takes priority over a missing address, then a missing opt-in.
 
 ## Tool list snapshots
 

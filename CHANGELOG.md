@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report a direct HTTP(S) download piped into Python program input as `REMOTE_CODE_PIPE` (HIGH). This replaces `SHELL_WRAPPER` (WARN) and can change the default exit code from 0 to 1. Clarify [which launches require proxy settings](docs/scanning.md#proxy-checks) without changing proxy decisions.
+
 - Add an offline [benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) with 164 labeled cases, eight coverage controls and separate checks for combined risks and package identity. Preserve the original benchmark and scanner decisions.
 
 - Explain [combined risks](docs/rules.md#combined-risk-context) on existing approval, unpinned launch, cleartext endpoint and new target findings. JSON and SARIF include an optional `riskContext` field. Counts, severity, CI exit codes and baseline identities stay the same.

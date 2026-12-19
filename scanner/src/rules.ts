@@ -6,6 +6,7 @@ import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Serv
 import type { Locate } from './source-lines'
 import { known, retired } from './packages'
 import { checkProxy, checkTransport, networkLaunch } from './network'
+import { remoteCodePipe } from './shell'
 
 // Match macOS system aliases lexically, even when reviewing a config on another OS.
 function hostPathForRules(input: string) {
@@ -138,13 +139,7 @@ function inspectShellAndContainer(
   }
   const cmdIndex = runner === 'cmd' ? args.findIndex((a) => a.toLowerCase() === '/c') : -1
   if (shellCommand !== undefined || cmdIndex !== -1) {
-    const script = shellCommand ?? args.slice(cmdIndex + 1).join(' ')
-    if (
-      /(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b[\s\S]*(?:\|\s*(?:ba|z|da|k)?sh\b|\|\s*(?:iex|invoke-expression)\b)/i.test(
-        script,
-      ) ||
-      /eval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(script)
-    ) {
+    if (remoteCodePipe(launchInfo, args, cmdIndex)) {
       add(
         'HIGH',
         'REMOTE_CODE_PIPE',

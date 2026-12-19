@@ -53,7 +53,7 @@ node scanner/check-mcp-posture.mjs --inventory
 | 특정 JSON, JSONC, TOML 또는 YAML 파일 | `--path .mcp.json` 또는 `--path .codex/config.toml` |
 | 여러 설정 파일 | `--path .mcp.json --path .cursor/mcp.json` |
 | 프로젝트 하위의 알려진 설정 | `--workspace .` |
-| 프록시 설정이 없는 일부 실행 도구도 검토 | `--require-proxy` |
+| [일부 Node 실행에서 프록시 환경변수 누락 확인](../scanning.md#proxy-checks) | `--require-proxy` |
 
 ### 클라이언트별 준비 방법
 
