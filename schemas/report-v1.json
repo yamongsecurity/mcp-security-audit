@@ -178,6 +178,10 @@
         "rule": { "type": "string", "minLength": 1 },
         "location": { "type": "string" },
         "message": { "type": "string" },
+        "riskContext": {
+          "type": "string", "minLength": 1,
+          "description": "Additional evidence from the same declaration, explained in the finding message."
+        },
         "package": { "type": "string" },
         "advisory": { "$ref": "#/definitions/advisory" },
         "value": { "const": "<redacted>" },

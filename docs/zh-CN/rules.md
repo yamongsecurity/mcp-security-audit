@@ -2,7 +2,7 @@
 
 [English](../rules.md) · [한국어](../ko/rules.md) · [日本語](../ja/rules.md) · **简体中文** · [Español](../es/rules.md)
 
-[简体中文使用指南](README.md) · [MCP 工具列表](#mcp-工具列表) · [English reference](../rules.md)
+[简体中文使用指南](README.md) · [组合风险](#组合风险说明) · [MCP 工具列表](#mcp-工具列表) · [English reference](../rules.md)
 
 本页按规则 ID 说明触发条件和建议处理方式。扫描器读取本地配置或指定的工具列表，不启动服务器。实际行为仍需在可信环境中单独验证。
 

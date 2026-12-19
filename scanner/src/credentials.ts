@@ -51,11 +51,14 @@ export function hasMaskedCredentials(server: Server, network: NetworkLaunch, lay
     args.some((value, i) => masked(value, layout) && (args[i - 2] === '--headers' || headers?.has(i)))
 }
 
+function credentialHeader(key: string, value: string) {
+  return sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(value) || knownTokenLiteral.test(value)
+}
+
 function literalHeader(key: string, value: string, layout?: Layout) {
   if (masked(value, layout)) return false
   const v = credentialValue(value.trim(), layout)
-  return v && !isCredentialReference(v, layout) &&
-    (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v) || knownTokenLiteral.test(v))
+  return v && !isCredentialReference(v, layout) && credentialHeader(key, v)
 }
 
 // Inspect the stored value once per variable, even when many headers refer
@@ -125,23 +128,25 @@ function parseUrl(rawUrl: string) {
   }
 }
 
-function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout, kind: 'mcp' | 'oauth' = 'mcp') {
+function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout,
+  kind: 'mcp' | 'oauth' = 'mcp', credentialBinding = false) {
   const parsed = parseUrl(rawUrl)
-  if (!parsed) return
+  if (!parsed) return false
   const proto = parsed.protocol.toLowerCase()
   const hostnameReference = kind === 'oauth' && reference.test(parsed.hostname)
+  const embedded = literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)
+  const credential = embedded || credentialBinding
   if ((proto === 'http:' || (kind === 'mcp' && proto === 'ws:')) &&
     !isLoopbackHost(parsed.hostname) && !hostnameReference) {
-    add(
-      'HIGH',
-      'INSECURE_REMOTE_URL',
-      field,
-      kind === 'oauth'
-        ? 'OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange.'
-        : 'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.',
-    )
+    const message = kind === 'oauth'
+      ? 'OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange.'
+      : 'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.'
+    const evidence = embedded ? 'A credential in this URL' : 'A credential configured for this endpoint'
+    add('HIGH', 'INSECURE_REMOTE_URL', field,
+      credential ? message + ' ' + evidence + ' could travel in cleartext. Require TLS before sending credentials.' : message,
+      credential ? { riskContext: 'CLEARTEXT_CREDENTIAL' } : undefined)
   }
-  if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
+  if (embedded) {
     add(
       'HIGH',
       'REMOTE_SECRET',
@@ -150,6 +155,7 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layo
       { value: MASK },
     )
   }
+  return credential
 }
 
 // Match exact LibreChat placeholders. Unknown names can remain literal.
@@ -195,10 +201,20 @@ function checkHeaders(headers: Server['headers'], field: HeaderField, add: Add, 
 export function checkEndpoints(server: Server, options: Options, add: Add, auth?: RemoteAuth) {
   const codex = options.origin?.client === 'Codex'
   const { layout } = options
-  for (const urlField of ['url', 'serverUrl', 'httpUrl'] as const) {
-    if (typeof server[urlField] === 'string' && server[urlField].trim()) {
-      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), '.' + urlField, add, layout)
-    }
+  // A reference binds authentication to an endpoint without revealing a
+  // literal. Do not assign headers to one of several possible recipients.
+  const fields = (['url', 'serverUrl', 'httpUrl'] as const).filter(key => server[key]?.trim())
+  const direct = !server.command && fields.length === 1
+  const binding = direct && Boolean(auth?.bearerTokenEnvVar?.trim() ||
+    Object.entries(auth?.envHttpHeaders ?? {}).some(([key, value]) => sensitive.test(key) && value.trim()) ||
+    Object.entries(server.headers ?? {}).some(([key, value]) =>
+      value.trim() && !masked(value, layout) && credentialHeader(key, credentialValue(value.trim(), layout))) ||
+    (layout === 'continue' && server.url && server.apiKey?.trim()))
+  let remoteCredential = false
+  for (const field of fields) {
+    const url = credentialValue(server[field]!.trim(), layout)
+    const credential = inspectRemoteUrl(url, '.' + field, add, layout, 'mcp', binding)
+    remoteCredential = direct && credential
   }
 
   // Check each endpoint independently of the MCP transport and browser callback.
@@ -229,6 +245,7 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
     checkRagflowBindings(server.ragflowVariables, server.headers, add)
 
   checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
+  return remoteCredential
 }
 
 function argumentHeader(arg: string) {

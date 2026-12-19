@@ -31,6 +31,7 @@ export interface Launch {
   containerEnv?: Map<string, { index: number, value: string }>
   denoAllIndex?: number
   denoWriteIndex?: number
+  denoWrites?: boolean
   useEnvProxy?: boolean
   scriptIndex?: number
   inlineIndex?: number
@@ -182,6 +183,13 @@ function recognizedPackage(spec: PackageSpec) {
 // a public name alone does not establish which server's rules apply.
 export function serverName({ name, packages }: Launch) {
   return packages ? packages.find(recognizedPackage)?.name ?? '' : name
+}
+
+// An explicit --package can install one package and invoke a different binary.
+export function invokesPackage(launch: Launch, args: string[], name: string) {
+  if (!launch.packages || launch.targetIndex === launch.offset - 1) return true
+  const binary = args[launch.offset - 1]
+  return (binaries.get(binary) ?? binary) === name
 }
 
 // An explicit package source (uvx --from or pipx --spec) can expose a
@@ -364,12 +372,17 @@ export function launch(command: string, args: string[], start: number): Launch {
     let i = args[start] === 'run' ? start + 1 : start
     let denoAllIndex: number | undefined
     let denoWriteIndex: number | undefined
+    let scopedWrite = false, denyWrite = false
     // Deno passes arguments following the entry point through to the program.
     while (i < args.length && args[i].startsWith('-')) {
       const flag = args[i++]
       if (flag === '--') break
       if (flag === '-A' || flag === '--allow-all') denoAllIndex = i - 1
       if (flag === '--allow-write') denoWriteIndex = i - 1
+      // The capability rule only counts unrestricted long-form grants.
+      // For context also recognize scoped grants, declining mixed allow/deny sets.
+      if (flag === '-W' || /^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true
+      if (flag === '--deny-write' || flag.startsWith('--deny-write=')) denyWrite = true
       if (denoValueFlags.has(flag)) i++
     }
     const target = args[i] || ''
@@ -380,6 +393,7 @@ export function launch(command: string, args: string[], start: number): Launch {
       /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed.version)
     return {
       name: parsed.name || 'deno', runner, version: parsed.version, floating, offset: i + 1,
+      denoWrites: !denyWrite && (scopedWrite || denoWriteIndex !== undefined || denoAllIndex !== undefined),
       scriptIndex: i, targetIndex: i, denoAllIndex, denoWriteIndex, packages: spec ? [spec] : [],
     }
   }

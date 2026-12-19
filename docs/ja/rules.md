@@ -2,7 +2,7 @@
 
 [English](../rules.md) · [한국어](../ko/rules.md) · **日本語** · [简体中文](../zh-CN/rules.md) · [Español](../es/rules.md)
 
-[日本語ガイド](README.md) · [MCP ツール一覧](#mcp-ツール一覧) · [English reference](../rules.md)
+[日本語ガイド](README.md) · [複合リスク](#複合リスクの補足情報) · [MCP ツール一覧](#mcp-ツール一覧) · [English reference](../rules.md)
 
 各ルールは設定上の兆候を示します。実際のアクセス、実行結果、通信を証明するものではありません。修正後は同じ対象とオプションで再スキャンしてください。コマンド表示と診断文は英語です。
 

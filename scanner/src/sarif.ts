@@ -62,11 +62,13 @@ export function sarif(report: Report): Log {
   // Never copy snippets, aliases, environment keys or argv. Only explicit
   // repository scans have a point with a checked, relative artifact URI.
   const results: Result[] = findings.map(finding => {
-    const { rule, severity, location, message, advisory, point } = finding
+    const { rule, severity, location, message, advisory, point, riskContext } = finding
     const id = ruleId(finding)
     return {
       ruleId: id,
-      ...(point || advisory ? { properties: { ...(point && { rule }), ...(advisory && { advisory }) } } : {}),
+      ...(point || advisory || riskContext ? { properties: {
+        ...(point && { rule }), ...(advisory && { advisory }), ...(riskContext && { riskContext }),
+      } } : {}),
       ruleIndex: indexes.get(id),
       level: levels[severity],
       message: { text: message },

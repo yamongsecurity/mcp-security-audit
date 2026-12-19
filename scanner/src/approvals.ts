@@ -112,13 +112,31 @@ function approvalMessage(policy: ToolPolicy) {
   return policy.client + ' can skip confirmation for ' + scope + ' in a trusted folder. ' + action
 }
 
-export function checkApprovals(server: Server, policy: ToolPolicy | undefined, add: AddFinding) {
+// Only tools that read file content or modify files on the reference server.
+// https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md#L433-L450
+const readers = ['read_file', 'read_text_file', 'read_media_file', 'read_multiple_files']
+const writers = ['write_file', 'append_file', 'edit_file', 'move_file', 'copy_file', 'create_directory',
+  'delete_file', 'delete_directory']
+
+export function checkApprovals(server: Server, policy: ToolPolicy | undefined, add: AddFinding,
+  broadScope?: 'read' | 'write') {
+  let explained = false
+  function report(dangerous: boolean, source: ApprovalSource, message: string, approved: (name: string) => boolean) {
+    const combined = !explained && !policy?.invalid && broadScope &&
+      (readers.some(approved) || (broadScope === 'write' && writers.some(approved)))
+    if (combined) {
+      message += ' File operations can be approved automatically across a broad or sensitive path. Narrow the directory scope.'
+      explained = true
+    }
+    add(dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, message,
+      combined ? { riskContext: 'BROAD_FILE_APPROVAL' } : undefined, source.member)
+  }
   if (policy && (policy.broad || policy.approved.size)) {
     const entries = [...policy.approved]
     const dangerous = entries.find(([name]) => risky(name))
     const source = policy.broad ?? (dangerous ?? entries[0])[1]
-    add(policy.broad || dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, approvalMessage(policy),
-      undefined, source.member)
+    report(Boolean(policy.broad || dangerous), source, approvalMessage(policy),
+      name => policy.broad ? !policy.broad.except.has(name) : policy.approved.has(name))
     return
   }
   for (const field of approvalLists(policy)) {
@@ -127,14 +145,11 @@ export function checkApprovals(server: Server, policy: ToolPolicy | undefined, a
     const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
     if (!names.length) continue
     const dangerous = names.find(risky)
-    add(
-      dangerous ? 'HIGH' : 'WARN',
-      'AUTO_APPROVE',
-      '.' + field,
+    report(Boolean(dangerous), { field: '.' + field, member: list.indexOf(dangerous ?? names[0]) },
       dangerous
         ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
         : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
-      undefined, list.indexOf(dangerous ?? names[0]),
+      name => names.includes('*') || names.includes(name),
     )
   }
 }
