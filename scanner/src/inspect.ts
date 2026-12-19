@@ -52,8 +52,6 @@ function normalizeCodex(raw: unknown) {
   if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') return null
   if (raw.env_vars !== undefined &&
     (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null
-  if (raw.env_http_headers !== undefined && !isStringMap(raw.env_http_headers)) return null
-  if (raw.bearer_token_env_var !== undefined && typeof raw.bearer_token_env_var !== 'string') return null
   return {
     command: raw.command,
     args: raw.args,
@@ -72,6 +70,12 @@ function remoteAuth(raw: unknown, client: string | undefined, prefix: string): R
   if (client !== 'Codex' && !(typeof raw.url === 'string' && raw.url.trim()) &&
     !(client === 'Gemini CLI' && typeof raw.httpUrl === 'string' && raw.httpUrl.trim())) return
   const auth: RemoteAuth = { client }
+  if (client === 'Codex') {
+    if (typeof raw.bearer_token_env_var === 'string') auth.bearerTokenEnvVar = raw.bearer_token_env_var
+    else if (raw.bearer_token_env_var !== undefined) auth.invalid = true
+    if (isStringMap(raw.env_http_headers)) auth.envHttpHeaders = raw.env_http_headers
+    else if (raw.env_http_headers !== undefined) auth.invalid = true
+  }
   if (isMap(raw.oauth)) {
     const camelCase = client === 'Gemini CLI' || (client === 'OpenCode' && prefix === 'mcp')
     const secretKey = camelCase ? 'clientSecret' : 'client_secret'

@@ -1,5 +1,5 @@
-import { runsPythonTool, serverName, tlsVariables, type Context, type Launch } from './launch'
-import { binaries, direct, known } from './packages'
+import { invokesPackage, runsPythonTool, serverName, tlsVariables, type Context, type Launch } from './launch'
+import { direct, known } from './packages'
 import type { AddFinding as Add, Options } from './model'
 
 type Argument = { index: number, value: string }
@@ -88,10 +88,7 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   const gateway = name === 'supergateway'
   if (!proxy && !mcpo && !browser && !gateway) return {}
   const start = launch.offset
-  if ((browser || gateway) && launch.packages && launch.targetIndex !== start - 1) {
-    const binary = args[start - 1]
-    if ((binaries.get(binary) ?? binary) !== name) return {}
-  }
+  if ((browser || gateway) && !invokesPackage(launch, args, name)) return {}
   const separator = args.indexOf('--', start)
   const end = separator < 0 ? args.length : separator
   if (proxy) return pythonProxy(args, start, end)

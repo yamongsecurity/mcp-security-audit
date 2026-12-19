@@ -4,12 +4,70 @@
 // scanner/src/cli.ts
 import fs2 from "node:fs";
 import os from "node:os";
-import path6 from "node:path";
+import path5 from "node:path";
 import { pathToFileURL } from "node:url";
 
 // scanner/src/baseline.ts
 import { createHash, randomBytes } from "node:crypto";
-import path5 from "node:path";
+
+// scanner/src/filesystem.ts
+import path from "node:path";
+var maxGrants = 3e4;
+var maxAncestors = 1e5;
+function normalizePosixPath(input) {
+  return path.posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
+}
+function directoryPath(value) {
+  if (value.length > 4096) return;
+  const drive = /^[a-z]:(?=[\\/])/i.test(value) ? value.slice(0, 2).toUpperCase() : "";
+  const root = drive + normalizePosixPath(value.slice(drive.length)) || "/";
+  const parents = [];
+  for (let p = root; p !== ".." && path.posix.dirname(p) !== p; ) {
+    if (p === drive || !p.includes("/") && /^[~$%]/.test(p)) break;
+    if (parents.length >= 64) return;
+    p = path.posix.dirname(p);
+    parents.push(p);
+  }
+  return { root, parents };
+}
+function filesystemAccess(args, start) {
+  let options = true, readOnly = false, ancestors = 0;
+  const directories = [];
+  const roots = /* @__PURE__ */ new Map();
+  for (let i = start; i < args.length; i++) {
+    const arg = args[i];
+    const restricted = options && arg === "--read-only-dir";
+    if (restricted) {
+      if (!args[++i]) return "INVALID_PERMISSIONS";
+    } else if (options && arg === "--") {
+      options = false;
+      continue;
+    } else if (options && arg === "--read-only") {
+      readOnly = true;
+      continue;
+    } else if (options && arg === "--transport") {
+      i++;
+      continue;
+    } else if (options && arg.startsWith("-") && !arg.startsWith("--dir=")) continue;
+    const value = options && !restricted ? arg.replace(/^--dir=/, "") : args[i];
+    if (!value) continue;
+    const dir = directoryPath(value);
+    if (!dir || directories.length >= maxGrants || (ancestors += dir.parents.length) > maxAncestors)
+      return "COMPARISON_LIMIT";
+    directories.push({ ...dir, index: i, restricted });
+    roots.set(dir.root, restricted || roots.get(dir.root) === true);
+  }
+  const writable = /* @__PURE__ */ new Set();
+  const protectedRoots = /* @__PURE__ */ new Set();
+  for (const dir of directories) {
+    const { root, parents } = dir;
+    dir.restricted = readOnly || !!roots.get(root) || parents.some((p) => roots.get(p));
+    if (dir.restricted) {
+      if (!parents.some((p) => readOnly ? roots.has(p) : roots.get(p))) protectedRoots.add(root);
+    } else if (!parents.some((p) => roots.has(p))) writable.add(root);
+  }
+  return { directories, writable, protectedRoots };
+}
 
 // scanner/src/clients.ts
 function client(id, name, layout, paths, shared = false) {
@@ -268,17 +326,17 @@ function visit(node, visitor) {
 visit.BREAK = BREAK;
 visit.SKIP = SKIP;
 visit.REMOVE = REMOVE;
-function visit_(key, node, visitor, path7) {
-  const ctrl = callVisitor(key, node, visitor, path7);
+function visit_(key, node, visitor, path6) {
+  const ctrl = callVisitor(key, node, visitor, path6);
   if (isNode(ctrl) || isPair(ctrl)) {
-    replaceNode(key, path7, ctrl);
-    return visit_(key, ctrl, visitor, path7);
+    replaceNode(key, path6, ctrl);
+    return visit_(key, ctrl, visitor, path6);
   }
   if (typeof ctrl !== "symbol") {
     if (isCollection(node)) {
-      path7 = Object.freeze(path7.concat(node));
+      path6 = Object.freeze(path6.concat(node));
       for (let i = 0; i < node.items.length; ++i) {
-        const ci = visit_(i, node.items[i], visitor, path7);
+        const ci = visit_(i, node.items[i], visitor, path6);
         if (typeof ci === "number")
           i = ci - 1;
         else if (ci === BREAK)
@@ -289,13 +347,13 @@ function visit_(key, node, visitor, path7) {
         }
       }
     } else if (isPair(node)) {
-      path7 = Object.freeze(path7.concat(node));
-      const ck = visit_("key", node.key, visitor, path7);
+      path6 = Object.freeze(path6.concat(node));
+      const ck = visit_("key", node.key, visitor, path6);
       if (ck === BREAK)
         return BREAK;
       else if (ck === REMOVE)
         node.key = null;
-      const cv = visit_("value", node.value, visitor, path7);
+      const cv = visit_("value", node.value, visitor, path6);
       if (cv === BREAK)
         return BREAK;
       else if (cv === REMOVE)
@@ -316,17 +374,17 @@ async function visitAsync(node, visitor) {
 visitAsync.BREAK = BREAK;
 visitAsync.SKIP = SKIP;
 visitAsync.REMOVE = REMOVE;
-async function visitAsync_(key, node, visitor, path7) {
-  const ctrl = await callVisitor(key, node, visitor, path7);
+async function visitAsync_(key, node, visitor, path6) {
+  const ctrl = await callVisitor(key, node, visitor, path6);
   if (isNode(ctrl) || isPair(ctrl)) {
-    replaceNode(key, path7, ctrl);
-    return visitAsync_(key, ctrl, visitor, path7);
+    replaceNode(key, path6, ctrl);
+    return visitAsync_(key, ctrl, visitor, path6);
   }
   if (typeof ctrl !== "symbol") {
     if (isCollection(node)) {
-      path7 = Object.freeze(path7.concat(node));
+      path6 = Object.freeze(path6.concat(node));
       for (let i = 0; i < node.items.length; ++i) {
-        const ci = await visitAsync_(i, node.items[i], visitor, path7);
+        const ci = await visitAsync_(i, node.items[i], visitor, path6);
         if (typeof ci === "number")
           i = ci - 1;
         else if (ci === BREAK)
@@ -337,13 +395,13 @@ async function visitAsync_(key, node, visitor, path7) {
         }
       }
     } else if (isPair(node)) {
-      path7 = Object.freeze(path7.concat(node));
-      const ck = await visitAsync_("key", node.key, visitor, path7);
+      path6 = Object.freeze(path6.concat(node));
+      const ck = await visitAsync_("key", node.key, visitor, path6);
       if (ck === BREAK)
         return BREAK;
       else if (ck === REMOVE)
         node.key = null;
-      const cv = await visitAsync_("value", node.value, visitor, path7);
+      const cv = await visitAsync_("value", node.value, visitor, path6);
       if (cv === BREAK)
         return BREAK;
       else if (cv === REMOVE)
@@ -370,23 +428,23 @@ function initVisitor(visitor) {
   }
   return visitor;
 }
-function callVisitor(key, node, visitor, path7) {
+function callVisitor(key, node, visitor, path6) {
   if (typeof visitor === "function")
-    return visitor(key, node, path7);
+    return visitor(key, node, path6);
   if (isMap(node))
-    return visitor.Map?.(key, node, path7);
+    return visitor.Map?.(key, node, path6);
   if (isSeq(node))
-    return visitor.Seq?.(key, node, path7);
+    return visitor.Seq?.(key, node, path6);
   if (isPair(node))
-    return visitor.Pair?.(key, node, path7);
+    return visitor.Pair?.(key, node, path6);
   if (isScalar(node))
-    return visitor.Scalar?.(key, node, path7);
+    return visitor.Scalar?.(key, node, path6);
   if (isAlias(node))
-    return visitor.Alias?.(key, node, path7);
+    return visitor.Alias?.(key, node, path6);
   return void 0;
 }
-function replaceNode(key, path7, node) {
-  const parent = path7[path7.length - 1];
+function replaceNode(key, path6, node) {
+  const parent = path6[path6.length - 1];
   if (isCollection(parent)) {
     parent.items[key] = node;
   } else if (isPair(parent)) {
@@ -917,10 +975,10 @@ function createNode(value, tagName, ctx) {
 }
 
 // node_modules/yaml/browser/dist/nodes/Collection.js
-function collectionFromPath(schema4, path7, value) {
+function collectionFromPath(schema4, path6, value) {
   let v = value;
-  for (let i = path7.length - 1; i >= 0; --i) {
-    const k = path7[i];
+  for (let i = path6.length - 1; i >= 0; --i) {
+    const k = path6[i];
     if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
       const a = [];
       a[k] = v;
@@ -939,7 +997,7 @@ function collectionFromPath(schema4, path7, value) {
     sourceObjects: /* @__PURE__ */ new Map()
   });
 }
-var isEmptyPath = (path7) => path7 == null || typeof path7 === "object" && !!path7[Symbol.iterator]().next().done;
+var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
 var Collection = class extends NodeBase {
   constructor(type, schema4) {
     super(type);
@@ -969,11 +1027,11 @@ var Collection = class extends NodeBase {
    * be a Pair instance or a `{ key, value }` object, which may not have a key
    * that already exists in the map.
    */
-  addIn(path7, value) {
-    if (isEmptyPath(path7))
+  addIn(path6, value) {
+    if (isEmptyPath(path6))
       this.add(value);
     else {
-      const [key, ...rest] = path7;
+      const [key, ...rest] = path6;
       const node = this.get(key, true);
       if (isCollection(node))
         node.addIn(rest, value);
@@ -987,8 +1045,8 @@ var Collection = class extends NodeBase {
    * Removes a value from the collection.
    * @returns `true` if the item was found and removed.
    */
-  deleteIn(path7) {
-    const [key, ...rest] = path7;
+  deleteIn(path6) {
+    const [key, ...rest] = path6;
     if (rest.length === 0)
       return this.delete(key);
     const node = this.get(key, true);
@@ -1002,8 +1060,8 @@ var Collection = class extends NodeBase {
    * scalar values from their surrounding node; to disable set `keepScalar` to
    * `true` (collections are always returned intact).
    */
-  getIn(path7, keepScalar) {
-    const [key, ...rest] = path7;
+  getIn(path6, keepScalar) {
+    const [key, ...rest] = path6;
     const node = this.get(key, true);
     if (rest.length === 0)
       return !keepScalar && isScalar(node) ? node.value : node;
@@ -1021,8 +1079,8 @@ var Collection = class extends NodeBase {
   /**
    * Checks if the collection includes a value with the key `key`.
    */
-  hasIn(path7) {
-    const [key, ...rest] = path7;
+  hasIn(path6) {
+    const [key, ...rest] = path6;
     if (rest.length === 0)
       return this.has(key);
     const node = this.get(key, true);
@@ -1032,8 +1090,8 @@ var Collection = class extends NodeBase {
    * Sets a value in this collection. For `!!set`, `value` needs to be a
    * boolean to add/remove the item from the set.
    */
-  setIn(path7, value) {
-    const [key, ...rest] = path7;
+  setIn(path6, value) {
+    const [key, ...rest] = path6;
     if (rest.length === 0) {
       this.set(key, value);
     } else {
@@ -3172,9 +3230,9 @@ var Document = class _Document {
       this.contents.add(value);
   }
   /** Adds a value to the document. */
-  addIn(path7, value) {
+  addIn(path6, value) {
     if (assertCollection(this.contents))
-      this.contents.addIn(path7, value);
+      this.contents.addIn(path6, value);
   }
   /**
    * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3249,14 +3307,14 @@ var Document = class _Document {
    * Removes a value from the document.
    * @returns `true` if the item was found and removed.
    */
-  deleteIn(path7) {
-    if (isEmptyPath(path7)) {
+  deleteIn(path6) {
+    if (isEmptyPath(path6)) {
       if (this.contents == null)
         return false;
       this.contents = null;
       return true;
     }
-    return assertCollection(this.contents) ? this.contents.deleteIn(path7) : false;
+    return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
   }
   /**
    * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3271,10 +3329,10 @@ var Document = class _Document {
    * scalar values from their surrounding node; to disable set `keepScalar` to
    * `true` (collections are always returned intact).
    */
-  getIn(path7, keepScalar) {
-    if (isEmptyPath(path7))
+  getIn(path6, keepScalar) {
+    if (isEmptyPath(path6))
       return !keepScalar && isScalar(this.contents) ? this.contents.value : this.contents;
-    return isCollection(this.contents) ? this.contents.getIn(path7, keepScalar) : void 0;
+    return isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
   }
   /**
    * Checks if the document includes a value with the key `key`.
@@ -3285,10 +3343,10 @@ var Document = class _Document {
   /**
    * Checks if the document includes a value at `path`.
    */
-  hasIn(path7) {
-    if (isEmptyPath(path7))
+  hasIn(path6) {
+    if (isEmptyPath(path6))
       return this.contents !== void 0;
-    return isCollection(this.contents) ? this.contents.hasIn(path7) : false;
+    return isCollection(this.contents) ? this.contents.hasIn(path6) : false;
   }
   /**
    * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3305,13 +3363,13 @@ var Document = class _Document {
    * Sets a value in this document. For `!!set`, `value` needs to be a
    * boolean to add/remove the item from the set.
    */
-  setIn(path7, value) {
-    if (isEmptyPath(path7)) {
+  setIn(path6, value) {
+    if (isEmptyPath(path6)) {
       this.contents = value;
     } else if (this.contents == null) {
-      this.contents = collectionFromPath(this.schema, Array.from(path7), value);
+      this.contents = collectionFromPath(this.schema, Array.from(path6), value);
     } else if (assertCollection(this.contents)) {
-      this.contents.setIn(path7, value);
+      this.contents.setIn(path6, value);
     }
   }
   /**
@@ -4862,9 +4920,9 @@ function visit2(cst, visitor) {
 visit2.BREAK = BREAK2;
 visit2.SKIP = SKIP2;
 visit2.REMOVE = REMOVE2;
-visit2.itemAtPath = (cst, path7) => {
+visit2.itemAtPath = (cst, path6) => {
   let item = cst;
-  for (const [field, index] of path7) {
+  for (const [field, index] of path6) {
     const tok = item?.[field];
     if (tok && "items" in tok) {
       item = tok.items[index];
@@ -4873,23 +4931,23 @@ visit2.itemAtPath = (cst, path7) => {
   }
   return item;
 };
-visit2.parentCollection = (cst, path7) => {
-  const parent = visit2.itemAtPath(cst, path7.slice(0, -1));
-  const field = path7[path7.length - 1][0];
+visit2.parentCollection = (cst, path6) => {
+  const parent = visit2.itemAtPath(cst, path6.slice(0, -1));
+  const field = path6[path6.length - 1][0];
   const coll = parent?.[field];
   if (coll && "items" in coll)
     return coll;
   throw new Error("Parent collection not found");
 };
-function _visit(path7, item, visitor) {
-  let ctrl = visitor(item, path7);
+function _visit(path6, item, visitor) {
+  let ctrl = visitor(item, path6);
   if (typeof ctrl === "symbol")
     return ctrl;
   for (const field of ["key", "value"]) {
     const token = item[field];
     if (token && "items" in token) {
       for (let i = 0; i < token.items.length; ++i) {
-        const ci = _visit(Object.freeze(path7.concat([[field, i]])), token.items[i], visitor);
+        const ci = _visit(Object.freeze(path6.concat([[field, i]])), token.items[i], visitor);
         if (typeof ci === "number")
           i = ci - 1;
         else if (ci === BREAK2)
@@ -4900,10 +4958,10 @@ function _visit(path7, item, visitor) {
         }
       }
       if (typeof ctrl === "function" && field === "key")
-        ctrl = ctrl(item, path7);
+        ctrl = ctrl(item, path6);
     }
   }
-  return typeof ctrl === "function" ? ctrl(item, path7) : ctrl;
+  return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
 }
 
 // node_modules/yaml/browser/dist/parse/cst.js
@@ -6538,7 +6596,7 @@ function parseYaml(text, mark) {
 
 // scanner/src/inputs.ts
 import fs from "node:fs";
-import path2 from "node:path";
+import path3 from "node:path";
 
 // node_modules/smol-toml/dist/error.js
 function getLineColFromPtr(string2, ptr) {
@@ -7299,7 +7357,7 @@ function parse2(toml, options = {}) {
 var HAS_WELLFORMED = !!"".isWellFormed;
 
 // scanner/src/source-lines.ts
-import path from "node:path";
+import path2 from "node:path";
 
 // scanner/src/model.ts
 var isMap2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
@@ -7650,9 +7708,9 @@ var SourceLines = class {
   root;
   lines = /* @__PURE__ */ new WeakMap();
   relative(full) {
-    const relative = path.relative(this.root, full);
-    const parts = relative.split(path.sep);
-    if (path.isAbsolute(relative) || parts.some((part) => part === ".." || part.toLowerCase() === ".git" || /[\\:\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(part)))
+    const relative = path2.relative(this.root, full);
+    const parts = relative.split(path2.sep);
+    if (path2.isAbsolute(relative) || parts.some((part) => part === ".." || part.toLowerCase() === ".git" || /[\\:\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(part)))
       throw Object.assign(new Error(), { code: "OUTSIDE_REPOSITORY" });
     return parts.map(encodeURIComponent).join("/");
   }
@@ -7950,18 +8008,18 @@ function projectInputs(root, join) {
 }
 function explicitInput(source, file) {
   const client2 = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
-  const normalized = path2.resolve(file);
-  const name = path2.basename(normalized);
-  const directory = path2.dirname(normalized);
-  const parent = path2.basename(directory);
+  const normalized = path3.resolve(file);
+  const name = path3.basename(normalized);
+  const directory = path3.dirname(normalized);
+  const parent = path3.basename(directory);
   const project = name === ".mcp.json" || name === "mcp.json" && parent === ".github";
-  const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "settings.json" && parent === ".qwen" ? "Qwen Code" : name === "mcp.json" && parent === "settings" && path2.basename(path2.dirname(directory)) === ".kiro" ? "Kiro" : name === "librechat.yaml" ? "LibreChat" : void 0;
+  const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "settings.json" && parent === ".qwen" ? "Qwen Code" : name === "mcp.json" && parent === "settings" && path3.basename(path3.dirname(directory)) === ".kiro" ? "Kiro" : name === "librechat.yaml" ? "LibreChat" : void 0;
   const layout = project ? "shared-mcp" : name === "opencode.json" || name === "opencode.jsonc" ? "opencode" : void 0;
   return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout };
 }
 function candidates(platform, home, cwd, env) {
   const win = platform === "win32";
-  const paths = win ? path2.win32 : path2.posix;
+  const paths = win ? path3.win32 : path3.posix;
   const join = (base, ...parts) => /^[\\/]{2}/.test(base) ? base : paths.join(base, ...parts);
   const app = win ? env.APPDATA || join(home, "AppData", "Roaming") : platform === "darwin" ? join(home, "Library", "Application Support") : env.XDG_CONFIG_HOME || join(home, ".config");
   const xdg = win ? app : env.XDG_CONFIG_HOME || join(home, ".config");
@@ -8032,7 +8090,7 @@ function locations(platform, home, cwd, env = {}) {
   return candidates(platform, home, cwd, env).filter((input) => !input.directory).map(({ source, file }) => [source, file]);
 }
 function defaultLocations(platform, client2) {
-  const { join, sep } = platform === "win32" ? path2.win32 : path2.posix;
+  const { join, sep } = platform === "win32" ? path3.win32 : path3.posix;
   const patterns = {
     studio: "AndroidStudio[Preview]<version>/mcp.json",
     vscode: "<profile>/mcp.json",
@@ -8124,16 +8182,16 @@ function reportError(source, error, shared = false) {
 }
 function resolveLocalPath(target) {
   if (/^[\\/]{2}/.test(target)) inputError("UNSAFE_PATH");
-  const full = path2.resolve(target);
+  const full = path3.resolve(target);
   if (/^[\\/]{2}/.test(full)) inputError("UNSAFE_PATH");
   return full;
 }
 function assertSafeChain(full, expectDir = false) {
-  const root = path2.parse(full).root;
-  const parts = full.slice(root.length).split(path2.sep).filter(Boolean);
+  const root = path3.parse(full).root;
+  const parts = full.slice(root.length).split(path3.sep).filter(Boolean);
   let current = root;
   for (let idx = 0; idx < parts.length - 1; idx++) {
-    current = path2.join(current, parts[idx]);
+    current = path3.join(current, parts[idx]);
     if (process.platform === "darwin" && idx === 0 && ["tmp", "var", "etc"].includes(parts[0])) continue;
     if (fs.lstatSync(current).isSymbolicLink()) inputError("SYMLINK");
   }
@@ -8166,7 +8224,7 @@ function expandDirectory(input, onError, lines) {
       remaining -= entries.length;
       for (const entry of entries) {
         if (entry.name.startsWith(".") && entry.name !== ".mcp.json" || skippedWalkDirs.has(entry.name)) continue;
-        const file = path2.join(root, entry.name);
+        const file = path3.join(root, entry.name);
         if (entry.isSymbolicLink()) {
           onError(inputFailure("SYMLINK"));
         } else if (entry.isDirectory()) {
@@ -8203,21 +8261,21 @@ function expandDirectory(input, onError, lines) {
         origin: { client: profile.name, scope: origin.scope },
         layout: profile.layout,
         allowImport: true,
-        file: path2.join(dir, name)
+        file: path3.join(dir, name)
       });
       continue;
     }
     let file;
     if (input.directory === "studio" && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
-      file = path2.join(dir, name, "mcp.json");
+      file = path3.join(dir, name, "mcp.json");
     else if (input.directory === "vscode" && /^-?[0-9a-f]{1,8}$/.test(name))
-      file = path2.join(dir, name, "mcp.json");
+      file = path3.join(dir, name, "mcp.json");
     else if (input.directory === "archon" && /^[^.].*\.json$/.test(name))
-      file = path2.join(dir, name);
+      file = path3.join(dir, name);
     else if (input.directory === "qwenpaw" && /^[^.\\/:][^\\/:]*\.ya?ml$/i.test(name))
-      file = path2.join(dir, name);
+      file = path3.join(dir, name);
     else if (input.directory === "openakita" && /^[^.][^\\/:]*$/.test(name))
-      file = path2.join(dir, name, "SERVER_METADATA.json");
+      file = path3.join(dir, name, "SERVER_METADATA.json");
     else continue;
     found.push({ source: source + " #" + (found.length + 1), file, origin, layout });
   }
@@ -8226,9 +8284,9 @@ function expandDirectory(input, onError, lines) {
 function qwenPawDirectory(defaultRoot, home, override) {
   let root = defaultRoot;
   if (override) {
-    root = /^~(?:[\\/]|$)/.test(override) ? path2.join(resolveLocalPath(home), override.slice(2)) : override;
+    root = /^~(?:[\\/]|$)/.test(override) ? path3.join(resolveLocalPath(home), override.slice(2)) : override;
   } else {
-    const legacy = path2.join(resolveLocalPath(home), ".copaw");
+    const legacy = path3.join(resolveLocalPath(home), ".copaw");
     try {
       assertSafeChain(legacy, true);
       root = legacy;
@@ -8236,7 +8294,7 @@ function qwenPawDirectory(defaultRoot, home, override) {
       if (errorCode(error) !== "ENOENT") throw error;
     }
   }
-  return path2.join(resolveLocalPath(root), ...qwenPawCards);
+  return path3.join(resolveLocalPath(root), ...qwenPawCards);
 }
 function automaticInputs(platform, home, cwd, env, onError) {
   return candidates(platform, home, cwd, env).flatMap((input) => {
@@ -8254,7 +8312,7 @@ function automaticInputs(platform, home, cwd, env, onError) {
 function repositoryLines(root) {
   const full = resolveLocalPath(root);
   assertSafeChain(full, true);
-  if (path2.parse(full).root === full) inputError("OUTSIDE_REPOSITORY");
+  if (path3.parse(full).root === full) inputError("OUTSIDE_REPOSITORY");
   return new SourceLines(full);
 }
 function openLocal(full) {
@@ -8341,10 +8399,10 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
       return;
     }
     const names2 = new Set(entries.map((e) => e.name.toLowerCase()));
-    const inputs = Object.values(projectInputs(dir, path2.join));
-    if (names2.has(".mcp-security-audit")) inputs.push(exportsDirectory(dir, "project", path2.join));
+    const inputs = Object.values(projectInputs(dir, path3.join));
+    if (names2.has(".mcp-security-audit")) inputs.push(exportsDirectory(dir, "project", path3.join));
     for (const { input, parts } of projects) {
-      if (names2.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path2.join(dir, ...parts) });
+      if (names2.has(parts[0].toLowerCase())) inputs.push({ ...input, file: path3.join(dir, ...parts) });
     }
     function discoveryError(error) {
       const code = errorCode(error);
@@ -8366,8 +8424,8 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
-      if (entry.name.toLowerCase() === "clients" && path2.basename(dir).toLowerCase() === ".mcp-security-audit") continue;
-      if (entry.name.toLowerCase() === "mcpservers" && path2.basename(dir).toLowerCase() === ".continue") continue;
+      if (entry.name.toLowerCase() === "clients" && path3.basename(dir).toLowerCase() === ".mcp-security-audit") continue;
+      if (entry.name.toLowerCase() === "mcpservers" && path3.basename(dir).toLowerCase() === ".continue") continue;
       if (skippedWalkDirs.has(entry.name)) continue;
       if (depth === MAX_WALK_DEPTH) {
         limits.add("DEPTH_LIMIT");
@@ -8377,7 +8435,7 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
         limits.add("DIRECTORY_LIMIT");
         break;
       }
-      const child = path2.join(dir, entry.name);
+      const child = path3.join(dir, entry.name);
       try {
         lines?.relative(child);
       } catch (error) {
@@ -8392,7 +8450,7 @@ function discoverWorkspaceConfigs(rootDir, onError, lines, comparing = false) {
 }
 
 // scanner/src/launch.ts
-import path3 from "node:path";
+import path4 from "node:path";
 
 // scanner/src/packages.ts
 var retiredNpm = [
@@ -8445,7 +8503,7 @@ var binaries = /* @__PURE__ */ new Map([
 // scanner/src/launch.ts
 var tlsVariables = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"];
 var containerNetworkVariables = /* @__PURE__ */ new Set([...tlsVariables, "NO_PROXY", "no_proxy"]);
-var basename = (s) => path3.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
+var basename = (s) => path4.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
 var exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 function specOf(text) {
   const clean = text.replace(/^(?:npm|jsr):/, "");
@@ -8603,6 +8661,11 @@ function recognizedPackage(spec) {
 }
 function serverName({ name, packages }) {
   return packages ? packages.find(recognizedPackage)?.name ?? "" : name;
+}
+function invokesPackage(launch2, args, name) {
+  if (!launch2.packages || launch2.targetIndex === launch2.offset - 1) return true;
+  const binary2 = args[launch2.offset - 1];
+  return (binaries.get(binary2) ?? binary2) === name;
 }
 function runsPythonTool(launch2, args, name) {
   if (launch2.name !== name) return false;
@@ -8799,11 +8862,14 @@ function launch(command2, args, start) {
     let i2 = args[start] === "run" ? start + 1 : start;
     let denoAllIndex;
     let denoWriteIndex;
+    let scopedWrite = false, denyWrite = false;
     while (i2 < args.length && args[i2].startsWith("-")) {
       const flag = args[i2++];
       if (flag === "--") break;
       if (flag === "-A" || flag === "--allow-all") denoAllIndex = i2 - 1;
       if (flag === "--allow-write") denoWriteIndex = i2 - 1;
+      if (flag === "-W" || /^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true;
+      if (flag === "--deny-write" || flag.startsWith("--deny-write=")) denyWrite = true;
       if (denoValueFlags.has(flag)) i2++;
     }
     const target = args[i2] || "";
@@ -8817,6 +8883,7 @@ function launch(command2, args, start) {
       version: parsed2.version,
       floating: floating2,
       offset: i2 + 1,
+      denoWrites: !denyWrite && (scopedWrite || denoWriteIndex !== void 0 || denoAllIndex !== void 0),
       scriptIndex: i2,
       targetIndex: i2,
       denoAllIndex,
@@ -8934,9 +9001,6 @@ function inventoryEntry(server, launch2, location, origin, findingCount) {
   };
 }
 
-// scanner/src/rules.ts
-import path4 from "node:path";
-
 // scanner/src/approvals.ts
 var modes = /* @__PURE__ */ new Set(["approve", "prompt", "auto", "writes"]);
 var invalidMode = (value) => value !== void 0 && (typeof value !== "string" || !modes.has(value));
@@ -9026,18 +9090,43 @@ function approvalMessage(policy) {
   const action = policy.client === "Kiro" ? "Review autoApprove and remove unnecessary approvals." : "Set trust to false.";
   return policy.client + " can skip confirmation for " + scope + " in a trusted folder. " + action;
 }
-function checkApprovals(server, policy, add) {
+var readers = ["read_file", "read_text_file", "read_media_file", "read_multiple_files"];
+var writers = [
+  "write_file",
+  "append_file",
+  "edit_file",
+  "move_file",
+  "copy_file",
+  "create_directory",
+  "delete_file",
+  "delete_directory"
+];
+function checkApprovals(server, policy, add, broadScope) {
+  let explained = false;
+  function report(dangerous, source, message, approved) {
+    const combined = !explained && !policy?.invalid && broadScope && (readers.some(approved) || broadScope === "write" && writers.some(approved));
+    if (combined) {
+      message += " File operations can be approved automatically across a broad or sensitive path. Narrow the directory scope.";
+      explained = true;
+    }
+    add(
+      dangerous ? "HIGH" : "WARN",
+      "AUTO_APPROVE",
+      source.field,
+      message,
+      combined ? { riskContext: "BROAD_FILE_APPROVAL" } : void 0,
+      source.member
+    );
+  }
   if (policy && (policy.broad || policy.approved.size)) {
     const entries = [...policy.approved];
     const dangerous = entries.find(([name]) => risky(name));
     const source = policy.broad ?? (dangerous ?? entries[0])[1];
-    add(
-      policy.broad || dangerous ? "HIGH" : "WARN",
-      "AUTO_APPROVE",
-      source.field,
+    report(
+      Boolean(policy.broad || dangerous),
+      source,
       approvalMessage(policy),
-      void 0,
-      source.member
+      (name) => policy.broad ? !policy.broad.except.has(name) : policy.approved.has(name)
     );
     return;
   }
@@ -9047,13 +9136,11 @@ function checkApprovals(server, policy, add) {
     const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
     if (!names2.length) continue;
     const dangerous = names2.find(risky);
-    add(
-      dangerous ? "HIGH" : "WARN",
-      "AUTO_APPROVE",
-      "." + field,
+    report(
+      Boolean(dangerous),
+      { field: "." + field, member: list.indexOf(dangerous ?? names2[0]) },
       dangerous ? "Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation." : "A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.",
-      void 0,
-      list.indexOf(dangerous ?? names2[0])
+      (name) => names2.includes("*") || names2.includes(name)
     );
   }
 }
@@ -9090,10 +9177,13 @@ function hasMaskedCredentials(server, network, layout) {
   const headers = network.headerValues;
   return [server.env, server.headers].some((values) => Object.values(values ?? {}).some((value) => masked(value, layout))) || args.some((value, i) => masked(value, layout) && (args[i - 2] === "--headers" || headers?.has(i)));
 }
+function credentialHeader(key, value) {
+  return sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(value) || knownTokenLiteral.test(value);
+}
 function literalHeader(key, value, layout) {
   if (masked(value, layout)) return false;
   const v = credentialValue(value.trim(), layout);
-  return v && !isCredentialReference(v, layout) && (sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(v) || knownTokenLiteral.test(v));
+  return v && !isCredentialReference(v, layout) && credentialHeader(key, v);
 }
 function checkRagflowBindings(variables, headers, add) {
   const token = variables.authorization_token;
@@ -9113,9 +9203,9 @@ function checkRagflowBindings(variables, headers, add) {
     if (["type", "url", "tools", "headers", "authorization_token"].includes(name) || !Object.hasOwn(variables, name)) continue;
     bindings.set(name, Boolean(match[1]) || sensitive.test(key) || bindings.get(name) === true);
   }
-  for (const [name, credentialHeader] of bindings) {
+  for (const [name, credentialHeader2] of bindings) {
     const value = variables[name];
-    if (typeof value === "string" && literalHeader(credentialHeader ? "Authorization" : name, value)) {
+    if (typeof value === "string" && literalHeader(credentialHeader2 ? "Authorization" : name, value)) {
       add(
         "HIGH",
         "REMOTE_SECRET",
@@ -9157,20 +9247,25 @@ function parseUrl(rawUrl) {
     return void 0;
   }
 }
-function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp") {
+function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp", credentialBinding = false) {
   const parsed = parseUrl(rawUrl);
-  if (!parsed) return;
+  if (!parsed) return false;
   const proto = parsed.protocol.toLowerCase();
   const hostnameReference = kind === "oauth" && reference.test(parsed.hostname);
+  const embedded = literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout);
+  const credential2 = embedded || credentialBinding;
   if ((proto === "http:" || kind === "mcp" && proto === "ws:") && !isLoopbackHost(parsed.hostname) && !hostnameReference) {
+    const message = kind === "oauth" ? "OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange." : "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.";
+    const evidence = embedded ? "A credential in this URL" : "A credential configured for this endpoint";
     add(
       "HIGH",
       "INSECURE_REMOTE_URL",
       field,
-      kind === "oauth" ? "OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange." : "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts."
+      credential2 ? message + " " + evidence + " could travel in cleartext. Require TLS before sending credentials." : message,
+      credential2 ? { riskContext: "CLEARTEXT_CREDENTIAL" } : void 0
     );
   }
-  if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
+  if (embedded) {
     add(
       "HIGH",
       "REMOTE_SECRET",
@@ -9179,6 +9274,7 @@ function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp") {
       { value: MASK }
     );
   }
+  return credential2;
 }
 var libreChatUserFields = /* @__PURE__ */ new Set([
   "ID",
@@ -9236,10 +9332,14 @@ function checkHeaders(headers, field, add, layout, auth) {
 function checkEndpoints(server, options, add, auth) {
   const codex = options.origin?.client === "Codex";
   const { layout } = options;
-  for (const urlField of ["url", "serverUrl", "httpUrl"]) {
-    if (typeof server[urlField] === "string" && server[urlField].trim()) {
-      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add, layout);
-    }
+  const fields = ["url", "serverUrl", "httpUrl"].filter((key2) => server[key2]?.trim());
+  const direct2 = !server.command && fields.length === 1;
+  const binding = direct2 && Boolean(auth?.bearerTokenEnvVar?.trim() || Object.entries(auth?.envHttpHeaders ?? {}).some(([key2, value]) => sensitive.test(key2) && value.trim()) || Object.entries(server.headers ?? {}).some(([key2, value]) => value.trim() && !masked(value, layout) && credentialHeader(key2, credentialValue(value.trim(), layout))) || layout === "continue" && server.url && server.apiKey?.trim());
+  let remoteCredential = false;
+  for (const field of fields) {
+    const url = credentialValue(server[field].trim(), layout);
+    const credential2 = inspectRemoteUrl(url, "." + field, add, layout, "mcp", binding);
+    remoteCredential = direct2 && credential2;
   }
   for (const { key: key2, value } of auth?.endpoints ?? [])
     inspectRemoteUrl(credentialValue(value.trim(), layout), ".oauth." + key2, add, layout, "oauth");
@@ -9262,6 +9362,7 @@ function checkEndpoints(server, options, add, auth) {
   if (layout === "ragflow" && server.ragflowVariables)
     checkRagflowBindings(server.ragflowVariables, server.headers, add);
   checkHeaders(server.headers, codex ? ".http_headers" : ".headers", add, layout, auth);
+  return remoteCredential;
 }
 function argumentHeader(arg) {
   const header = arg.replace(/^(?:--header=|-H=?)/, "");
@@ -9445,10 +9546,7 @@ function networkLaunch(launch2, args) {
   const gateway = name === "supergateway";
   if (!proxy && !mcpo && !browser && !gateway) return {};
   const start = launch2.offset;
-  if ((browser || gateway) && launch2.packages && launch2.targetIndex !== start - 1) {
-    const binary2 = args[start - 1];
-    if ((binaries.get(binary2) ?? binary2) !== name) return {};
-  }
+  if ((browser || gateway) && !invokesPackage(launch2, args, name)) return {};
   const separator = args.indexOf("--", start);
   const end = separator < 0 ? args.length : separator;
   if (proxy) return pythonProxy(args, start, end);
@@ -9558,9 +9656,6 @@ function checkProxy(launchInfo, context, toolArgs, options, envLocation, add) {
 }
 
 // scanner/src/rules.ts
-function normalizePosixPath(input) {
-  return path4.posix.normalize(input.replaceAll("\\", "/")).replace(/\/+$/, "");
-}
 function hostPathForRules(input) {
   return normalizePosixPath(input).toLowerCase().replace(/^\/private(?=\/(?:etc|tmp|var)(?:\/|$))/, "");
 }
@@ -9793,18 +9888,21 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
   if (name === "@notionhq/notion-mcp-server")
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
-  checkEndpoints(server, options, add, auth);
+  const remoteCredential = checkEndpoints(server, options, add, auth);
   if (command2) {
     inspectShellAndContainer(command2, args, launchInfo, context, home, add);
   }
   const network = networkLaunch(launchInfo, args);
   checkArguments(command2, args, add, network, options.layout);
   const unsafeScope = (value) => broadDirectory(value, home) || sensitiveHostPath(value, home) || env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME));
+  const filesystem = name === "@modelcontextprotocol/server-filesystem" && !launchInfo.containerOptions ? filesystemAccess(args, offset) : void 0;
+  const broadPaths = /* @__PURE__ */ new Set();
   if (runner !== "docker" && runner !== "podman") {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, "");
       if (!a || a.startsWith("-") || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return;
       if (unsafeScope(a)) {
+        if (filesystem) broadPaths.add(offset + i);
         add(
           "HIGH",
           "FILESYSTEM_SCOPE",
@@ -9870,9 +9968,30 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       unrestricted !== -1 ? "Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access." : "Broad network or write capability. Restrict access to the required destinations or directories."
     );
   }
-  checkApprovals(server, policy, add);
+  let broadScope;
+  let writeAccess;
+  if (typeof filesystem === "object" && launchInfo.shellCommand === void 0 && invokesPackage(launchInfo, args, name)) {
+    for (const dir of filesystem.directories) {
+      if (broadPaths.has(dir.index) && broadScope !== "write") broadScope = dir.restricted ? "read" : "write";
+    }
+    if (filesystem.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
+      writeAccess = "a filesystem directory without a read-only restriction";
+  }
+  checkApprovals(server, policy, add, broadScope);
   checkProxy(launchInfo, context, toolArgs, options, envLocation, add);
-  if (floating) add("WARN", "UNPINNED", ".args", "Pin the runner package or image to an exact version.");
+  if (floating) {
+    if (launchInfo.denoWrites) writeAccess = "Deno write permission";
+    if (launchInfo.containerOptions?.some((o) => o.kind === "mount" && !o.readOnly && /[\\/]/.test(o.source)))
+      writeAccess = "a host bind mount without a read-only restriction";
+    const message = "Pin the runner package or image to an exact version.";
+    add(
+      "WARN",
+      "UNPINNED",
+      ".args",
+      writeAccess ? message + " This launch also requests " + writeAccess + ". Limit writes to required paths." : message,
+      writeAccess ? { riskContext: "UNPINNED_WRITE" } : void 0
+    );
+  }
   if (name === "mcp-server-fetch" && !toolArgs.includes("--no-readability-js"))
     add(
       "WARN",
@@ -9881,12 +10000,11 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
   checkEnvironment(configured, env, args, command2, add, options.layout);
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network };
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential };
 }
 
 // scanner/src/baseline.ts
 var maxServers = 1e4;
-var maxGrants = 3e4;
 var allExcept = { allExcept: true };
 var sorted = (items) => [...new Set(items)].sort();
 var digest = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -9977,35 +10095,14 @@ function deviceGrants(value) {
   return [...match[2] ?? "rwm"].map((right) => ["device", match[1], right]);
 }
 var readOnlyGrant = (key, ordinal = 0) => ["read-only", key, ordinal];
-function filesystemWrites(args, start, ancestors, directory, protect) {
-  let options = true, readOnly = false;
-  const directories = /* @__PURE__ */ new Map();
-  for (let i = start; i < args.length; i++) {
-    const arg = args[i];
-    const restricted = options && arg === "--read-only-dir";
-    if (restricted) {
-      if (!args[++i]) inputError("INVALID_PERMISSIONS");
-    } else if (options && arg === "--") {
-      options = false;
-      continue;
-    } else if (options && arg === "--read-only") {
-      readOnly = true;
-      continue;
-    } else if (options && arg === "--transport") {
-      i++;
-      continue;
-    } else if (options && arg.startsWith("-") && !arg.startsWith("--dir=")) continue;
-    const value = options && !restricted ? arg.replace(/^--dir=/, "") : args[i];
-    const key = directory(value, i);
-    if (key) directories.set(key, restricted || directories.get(key) === true);
-  }
+function filesystemWrites(access, ancestors, directory, protect) {
+  if (typeof access === "string") inputError(access);
   const writable = /* @__PURE__ */ new Map();
-  const protectedRoots = [];
-  for (const [key, restricted] of directories) {
-    const parents = ancestors.get(key);
-    if (readOnly || restricted) {
-      if (!parents.some((p) => readOnly ? directories.has(p) : directories.get(p))) protectedRoots.push(key);
-    } else if (!parents.some((p) => directories.has(p))) writable.set(key, []);
+  const protectedRoots = /* @__PURE__ */ new Set();
+  for (const dir of access.directories) {
+    const key = directory(dir, dir.index);
+    if (access.writable.has(dir.root)) writable.set(key, []);
+    if (access.protectedRoots.has(dir.root)) protectedRoots.add(key);
   }
   const counts = /* @__PURE__ */ new Map();
   for (const key of protectedRoots) {
@@ -10086,30 +10183,26 @@ var Capture = class {
       });
     }
     const roots = [];
-    const directory = (value, point, mode = "scope") => {
-      if (!value) return;
-      if (value.length > 4096) inputError("COMPARISON_LIMIT");
-      const drive = /^[a-z]:(?=[\\/])/i.test(value) ? value.slice(0, 2).toUpperCase() : "";
-      const root = drive + normalizePosixPath(value.slice(drive.length)) || "/";
+    const recordPath = ({ root, parents }, point, mode = "scope") => {
       const key = grant("DIRECTORY", [mode, root], point);
       roots.push(key);
-      const parents = [];
-      for (let p = root; p !== ".." && path5.posix.dirname(p) !== p; ) {
-        if (p === drive || !p.includes("/") && /^[~$%]/.test(p)) break;
-        if (parents.length >= 64 || ++this.ancestors > 1e5) inputError("COMPARISON_LIMIT");
-        p = path5.posix.dirname(p);
-        parents.push(digest(salt, "DIRECTORY", [mode, p]));
-      }
-      ancestors.set(key, parents);
+      this.ancestors += parents.length;
+      if (this.ancestors > maxAncestors) inputError("COMPARISON_LIMIT");
+      ancestors.set(key, parents.map((p) => digest(salt, "DIRECTORY", [mode, p])));
       return key;
     };
+    const directory = (value, point, mode) => {
+      if (!value) return;
+      const dir = directoryPath(value);
+      if (!dir) inputError("COMPARISON_LIMIT");
+      recordPath(dir, point, mode);
+    };
     let writable;
-    if (serverName(launch2) === "@modelcontextprotocol/server-filesystem" && !launch2.containerOptions) {
+    if (entry.filesystem) {
       writable = filesystemWrites(
-        server.args ?? [],
-        launch2.offset,
+        entry.filesystem,
         ancestors,
-        (value, i) => directory(value, locate?.(".args", i)),
+        (dir, i) => recordPath(dir, locate?.(".args", i)),
         (key, n, source) => roots.push(grant("DIRECTORY", readOnlyGrant(key, n), points.get(source)))
       );
     }
@@ -10152,7 +10245,7 @@ var Capture = class {
       roots: sorted(roots),
       capabilities: sorted(capabilities)
     };
-    this.current.push({ state, toolPermission, location, ancestors, writable, points });
+    this.current.push({ state, remoteCredential: entry.remoteCredential, toolPermission, location, ancestors, writable, points });
   }
 };
 
@@ -10290,6 +10383,10 @@ function compare(scan, baseline, current, policy) {
     const severity = policy.rules[rule] ?? "WARN";
     const point = points.get(grants.values().next().value ?? "server") ?? points.get("server");
     const finding = { severity, rule, location, message, ...point && { point } };
+    if (rule === "NEW_SERVER" && item.remoteCredential) {
+      finding.riskContext = "NEW_TARGET_CREDENTIAL";
+      finding.message += " This endpoint has a credential configured. Verify the destination and credential audience before accepting it.";
+    }
     scan.findings.push(finding);
     scan.counts[severity]++;
     const entry = inventory.get(location);
@@ -10501,8 +10598,6 @@ function normalizeCodex(raw) {
   if (!isMap2(raw) || raw.command === void 0 === (raw.url === void 0)) return null;
   if (raw.enabled !== void 0 && typeof raw.enabled !== "boolean") return null;
   if (raw.env_vars !== void 0 && (!Array.isArray(raw.env_vars) || !raw.env_vars.every(isForwardedVariable))) return null;
-  if (raw.env_http_headers !== void 0 && !isStringMap(raw.env_http_headers)) return null;
-  if (raw.bearer_token_env_var !== void 0 && typeof raw.bearer_token_env_var !== "string") return null;
   return {
     command: raw.command,
     args: raw.args,
@@ -10517,6 +10612,12 @@ function remoteAuth(raw, client2, prefix) {
   if (client2 === "OpenCode" && (raw.type !== "remote" || raw.oauth === false)) return;
   if (client2 !== "Codex" && !(typeof raw.url === "string" && raw.url.trim()) && !(client2 === "Gemini CLI" && typeof raw.httpUrl === "string" && raw.httpUrl.trim())) return;
   const auth = { client: client2 };
+  if (client2 === "Codex") {
+    if (typeof raw.bearer_token_env_var === "string") auth.bearerTokenEnvVar = raw.bearer_token_env_var;
+    else if (raw.bearer_token_env_var !== void 0) auth.invalid = true;
+    if (isStringMap(raw.env_http_headers)) auth.envHttpHeaders = raw.env_http_headers;
+    else if (raw.env_http_headers !== void 0) auth.invalid = true;
+  }
   if (isMap2(raw.oauth)) {
     const camelCase = client2 === "Gemini CLI" || client2 === "OpenCode" && prefix === "mcp";
     const secretKey = camelCase ? "clientSecret" : "client_secret";
@@ -10918,11 +11019,15 @@ function sarif(report) {
   const rules = ids.map((id) => descriptor(byId.get(id)));
   const code = exitCode(report);
   const results = findings.map((finding) => {
-    const { rule, severity, location, message, advisory, point } = finding;
+    const { rule, severity, location, message, advisory, point, riskContext } = finding;
     const id = ruleId(finding);
     return {
       ruleId: id,
-      ...point || advisory ? { properties: { ...point && { rule }, ...advisory && { advisory } } } : {},
+      ...point || advisory || riskContext ? { properties: {
+        ...point && { rule },
+        ...advisory && { advisory },
+        ...riskContext && { riskContext }
+      } } : {},
       ruleIndex: indexes.get(id),
       level: levels[severity],
       message: { text: message },
@@ -11377,7 +11482,7 @@ function main(argv) {
       full = resolveLocalPath(file);
       if (seen.has(full)) continue;
       const doc = configuredJson ? readLocalJson(full) : readLocal(full, lines);
-      const relative = capture && workspaces.length ? path6.relative(resolveLocalPath(workspaces[0]), full).split(path6.sep).join("/") : "";
+      const relative = capture && workspaces.length ? path5.relative(resolveLocalPath(workspaces[0]), full).split(path5.sep).join("/") : "";
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy,
         inventory,

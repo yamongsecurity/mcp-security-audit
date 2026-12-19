@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Explain [combined risks](docs/rules.md#combined-risk-context) on existing approval, unpinned launch, cleartext endpoint and new target findings. JSON and SARIF include an optional `riskContext` field. Counts, severity, CI exit codes and baseline identities stay the same.
 - Inspect user-selected MCP `tools/list` JSON snapshots offline. Add four opt-in WARN rules for suspicious instruction patterns, duplicate tool names, sensitive schema fields mapped to HTTP headers and differences from a reviewed complete list. Snapshot findings do not establish effective permissions or malicious intent. The existing configuration baseline remains separate.
 - Report explicit all-interface listeners with `WILDCARD_BIND` (WARN). Recognize more TLS and proxy settings and avoid HTTP warnings for `localhost.` and IPv4 loopback addresses mapped to IPv6. Compare WebSocket and selected bridge destinations and listener access in v1 baselines. Review [first comparison warnings](docs/policy.md#how-changes-are-matched) after upgrading.
 - Detect weakened Docker and Podman security profiles, host device and IPC access, selected added capabilities, Podman API socket mounts and environment forwarding. Ignore container option values when checking ordinary server flags. Track the new declared permissions in baseline comparisons.

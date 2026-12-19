@@ -2692,6 +2692,103 @@ test('container access checks distinguish host options from server arguments', (
   }
 })
 
+test('file approval context follows the declared roots and effective tool selection on one server', () => {
+  const files = { command: 'mcp-server-filesystem', args: ['/'], autoApprove: ['read_file'] }
+  const scan = (servers, client) => inspect({ [client === 'Codex' ? 'mcp_servers' : 'mcpServers']: servers },
+    'Test', {}, '', { origin: { client, scope: 'user' } }).findings.filter(f => f.riskContext)
+  for (const [overrides, expected, client] of [
+    [{ alwaysAllow: ['*'], args: ['/', '~'] }, true],
+    [{ args: ['--read-only', '/'] }, true],
+    [{ args: ['--read-only', '/'], autoApprove: ['write_file'] }, false],
+    [{ args: ['--read-only-dir', '~', '/work'], autoApprove: ['delete_file'] }, false],
+    [{ args: ['--read-only-dir', '/work', '~'], autoApprove: ['edit_file'] }, true],
+    [{ args: ['--transport', '/'] }, false],
+    [{ args: ['/work'] }, false],
+    [{ args: ['/work'], env: { ALLOWED_DIRECTORIES: '/' } }, false],
+    [{ args: ['/', '--read-only-dir'] }, false],
+    [{ autoApprove: ['list_allowed_directories'] }, false],
+    [{ command: 'other' }, false],
+    [{ autoApprove: ['read_file', 'other'], disabledTools: ['read_file'] }, false, 'Kiro'],
+    [{ trust: true, includeTools: ['other', 'write_file'], excludeTools: ['write_file'] }, false, 'Gemini CLI'],
+    [{ trust: true, includeTools: ['read_text_file(path)'] }, true, 'Qwen Code'],
+    [{ default_tools_approval_mode: 'approve', enabled_tools: ['edit_file'] }, true, 'Codex'],
+    [{ default_tools_approval_mode: 'approve', enabled_tools: ['edit_file', 'other'],
+      tools: { edit_file: { approval_mode: 'prompt' } } }, false, 'Codex'],
+    [{ default_tools_approval_mode: 'approve', args: ['--read-only', '/'],
+      disabled_tools: ['read_text_file', 'read_file', 'read_multiple_files', 'read_media_file'] }, false, 'Codex'],
+  ]) {
+    const result = scan({ files: { ...files, ...overrides } }, client)
+    assert.deepEqual(result.map(f => [f.rule, f.riskContext]),
+      expected ? [['AUTO_APPROVE', 'BROAD_FILE_APPROVAL']] : [], JSON.stringify(overrides))
+  }
+  assert.deepEqual(scan({ files: { ...files, autoApprove: [] }, other: { ...files, args: ['/work'] } }), [])
+})
+
+test('unpinned write context requires write access on the same launch', () => {
+  const pkg = '@modelcontextprotocol/server-filesystem'
+  for (const [command, args, expected] of [
+    ['npx', ['-y', pkg, '/work'], true],
+    ['npx', [pkg, '--read-only-dir', '/work/docs', '/work'], true],
+    ['npx', [pkg, '--read-only', '/work'], false],
+    ['npx', [pkg, '/work/src', '--read-only-dir', '/work'], false],
+    ['npx', [pkg, '--read-only-dir', 'D:\\work', 'd:/work/src'], false],
+    ['npx', [pkg, '--transport', 'stdio'], false],
+    ['npx', ['--package', pkg, 'other', '/work'], false],
+    ['npx', ['--package', pkg + '@2.0.0', '--package', 'other', 'mcp-server-filesystem', '/work'], false],
+    ['npx', ['other', '--allow-write', '/work'], false],
+    ['deno', ['run', '--allow-write', 'npm:demo'], true],
+    ['deno', ['run', '--allow-write=./docs', 'npm:demo'], true],
+    ['deno', ['run', '-W', 'npm:demo'], true],
+    ['deno', ['run', '--allow-write', '--deny-write', 'npm:demo'], false],
+    ['deno', ['run', '--config', '--allow-write', 'npm:demo'], false],
+    ['deno', ['run', '-A', 'npm:demo'], true],
+    ['deno', ['run', 'npm:demo', '--allow-write'], false],
+    ['docker', ['run', '-v', '/work:/app', 'demo'], true],
+    ['docker', ['run', '-v', 'cache:/app', 'demo'], false],
+    ['docker', ['run', '-v', '/work:/app:ro', 'demo'], false],
+    ['podman', ['run', '--mount', 'type=bind,src=/work,dst=/app', 'demo'], true],
+    ['podman', ['run', '--mount', 'type=bind,src=/work,dst=/app,readonly', 'demo'], false],
+    ['podman', ['run', 'demo', '-v', '/work:/app'], false],
+  ]) {
+    const { findings } = inspect({ servers: { demo: { command, args } } }, 'Test')
+    const f = findings.find(f => f.rule === 'UNPINNED')
+    assert.equal(f?.severity, 'WARN', args.join(' '))
+    assert.equal(f.riskContext, expected ? 'UNPINNED_WRITE' : undefined, args.join(' '))
+  }
+})
+
+test('cleartext context keeps embedded credentials, direct bindings and OAuth recipients separate', () => {
+  const url = 'http://DEMO_HOST_PRIVATE.invalid'
+  const headers = { Authorization: 'Bearer ${DEMO_TOKEN_PRIVATE}' }
+  for (const [server, expected, client] of [
+    [{ url, headers }, ['.url']],
+    [{ serverUrl: url, headers: { 'X-API-Key': 'DEMO_VALUE_PRIVATE' } }, ['.serverUrl']],
+    [{ httpUrl: url, headers: { Accept: 'text/plain' } }, []],
+    [{ url, headers: { Authorization: ' ' } }, []],
+    [{ url: 'ws://server.invalid?token=DEMO_TOKEN_PRIVATE' }, ['.url']],
+    [{ url: 'http://127.0.0.1', headers }, []],
+    [{ url: 'https://server.invalid', headers }, []],
+    [{ url, httpUrl: 'https://example.invalid', headers }, []],
+    [{ url, command: 'other', headers }, []],
+    [{ url, bearer_token_env_var: 'DEMO_NAME_PRIVATE' }, ['.url'], 'Codex'],
+    [{ url, env_http_headers: { Authorization: 'DEMO_NAME_PRIVATE' } }, ['.url'], 'Codex'],
+    [{ url, bearer_token_env_var: 'DEMO_NAME_PRIVATE' }, []],
+    [{ url, oauth_headers: headers, oauth: { client_secret: 'DEMO_SECRET_PRIVATE' } }, [], 'LibreChat'],
+    [{ httpUrl: url, headers, oauth: { tokenUrl: url + '/token' } }, ['.httpUrl'], 'Gemini CLI'],
+    [{ url, oauth: { tokenUrl: url + '?token=DEMO_SECRET_PRIVATE' } }, ['.oauth.tokenUrl'], 'Gemini CLI'],
+    [{ command: 'other', args: [url, '--token', 'DEMO_ARG_PRIVATE'] }, []],
+    [{ command: 'other', args: [url + '?token=DEMO_SECRET_PRIVATE'] }, ['.args[0]']],
+  ]) {
+    const doc = { [client === 'Codex' ? 'mcp_servers' : 'mcpServers']: { DEMO_ALIAS_PRIVATE: server } }
+    const report = inspect(doc, 'Test', {}, '', { origin: { client, scope: 'user' } })
+    assert.doesNotMatch(JSON.stringify(report), /DEMO_\w+_PRIVATE/)
+    assert.equal(report.servers, 1)
+    const contexts = report.findings.filter(f => f.riskContext)
+    assert.deepEqual(contexts.map(f => [f.rule, f.riskContext, f.location.split('[1]')[1]]),
+      expected.map(field => ['INSECURE_REMOTE_URL', 'CLEARTEXT_CREDENTIAL', field]), JSON.stringify(server))
+  }
+})
+
 test('auto-approval distinguishes destructive tool tokens from partial name matches', () => {
   for (const [tool, severity] of [
     ['*', 'HIGH'], ['writeFile', 'HIGH'], ['executeSQL', 'HIGH'], ['db/deleteRow', 'HIGH'],
@@ -3070,6 +3167,63 @@ function comparisonFixture(t, input = ['--path', '.mcp.json']) {
   }
   return { dir, write, servers, emit, args, run }
 }
+
+test('new target context preserves exceptions and does not put credential evidence into baseline identity', t => {
+  const { servers, emit, run, write } = comparisonFixture(t)
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/DEMO_PATH_PRIVATE'
+  const headers = { Authorization: 'Bearer ${DEMO_TOKEN_PRIVATE}' }
+  servers({ old: { url } })
+  emit()
+  servers({ renamed: { url, headers } })
+  assert.deepEqual(run().comparison.changes, [])
+  const next = url + '/new'
+  servers({ old: { url: next } })
+  const plain = run()
+  assert.equal(plain.findings[0].riskContext, undefined)
+  servers({ old: { url: next, headers } })
+  const updated = run(['--inventory'])
+  assert.deepEqual(updated.comparison, plain.comparison)
+  assert.equal(updated.inventory[0].findingCount, 1)
+  assert.deepEqual(updated.findings.map(f => [f.rule, f.riskContext]), [['NEW_SERVER', 'NEW_TARGET_CREDENTIAL']])
+  const { rule, changeId } = plain.comparison.changes.find(c => c.rule === 'NEW_SERVER')
+  write('policy', { policyVersion: 1, rules: { NEW_SERVER: 'HIGH' }, exceptions: [
+    { rule, changeId, reason: 'DEMO_REASON_PRIVATE', expires: '9999-12-31' },
+  ] })
+  const allowed = run(['--policy', 'policy', '--inventory'])
+  assert.equal(allowed.comparison.exceptionsApplied, 1)
+  assert.equal(allowed.inventory[0].findingCount, 0)
+  assert.deepEqual(allowed.findings, [])
+})
+
+test('combined context enriches the same CLI, inventory and SARIF findings, including partial scans', t => {
+  const { dir, servers, emit, run, args } = comparisonFixture(t)
+  servers({})
+  emit()
+  const remote = { url: 'http://DEMO_HOST_PRIVATE.invalid', headers: { Authorization: 'Bearer ${DEMO_AUTH_PRIVATE}' } }
+  const files = { command: 'npx', args: ['@modelcontextprotocol/server-filesystem', '/'], autoApprove: ['read_file'] }
+  servers({ DEMO_ALIAS_PRIVATE: remote, files })
+  const report = run(['--inventory'], 1)
+  assert.deepEqual(report.counts, { HIGH: 2, WARN: 4, INFO: 0 })
+  assert.deepEqual(report.inventory.map(e => e.findingCount), [2, 4])
+  const findings = report.findings.filter(f => f.riskContext)
+  const cli = execute(args, dir)
+  assert.equal(cli.status, 1)
+  for (const f of findings) assert.ok(cli.stdout.includes(f.message))
+  const sarif = execute([...args, ...repoArgs], dir)
+  assert.equal(sarif.status, 1)
+  const results = JSON.parse(sarif.stdout).runs[0].results.filter(r => r.properties.riskContext)
+  assert.deepEqual(results.map(r => r.message.text), findings.map(f => f.message))
+  assert.deepEqual(results.map(r => [r.ruleId, r.properties.riskContext, point(r)[2]]), [
+    ['INSECURE_REMOTE_URL/HIGH', 'CLEARTEXT_CREDENTIAL', 4],
+    ['AUTO_APPROVE/WARN', 'BROAD_FILE_APPROVAL', 16],
+    ['UNPINNED/WARN', 'UNPINNED_WRITE', 12],
+    ['NEW_SERVER/WARN', 'NEW_TARGET_CREDENTIAL', 4],
+  ])
+  servers({ bad: { args: 0 }, remote })
+  const partial = run([], 2)
+  assert.equal(partial.comparison.status, 'INCOMPLETE')
+  assert.deepEqual(partial.findings.map(f => f.riskContext), ['CLEARTEXT_CREDENTIAL'])
+})
 
 test('private baselines ignore aliases, project order, credentials and registry version changes', t => {
   const { dir, write, emit, run } = comparisonFixture(t)

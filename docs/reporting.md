@@ -18,6 +18,7 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 - [`--supply-chain`](supply-chain.md) adds `supplyChain.snapshot` and `supplyChain.entries`. `coverage.status` describes configuration inspection. Consult the separate snapshot and per-source statuses for package coverage.
 - [`--tools-list`](#tool-list-reports) selects a separate offline review of saved tool definitions. Check `toolLists.tools` for its scope.
 - `findings` can include recognized public package names and credential variable names. Review reports before sharing. Values are masked. The schema describes structure and cannot verify redaction.
+- A finding may include the optional `riskContext` string for [combined risks](rules.md#combined-risk-context) within one declaration. It adds explanatory context without changing rule IDs or counts. SARIF may expose the same value in `result.properties.riskContext`. Consumers should ignore unknown optional fields.
 
 | CLI exit | Scan output | CI interpretation |
 | --- | --- | --- |

@@ -172,6 +172,10 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
     const severity = policy.rules[rule] ?? 'WARN'
     const point = points.get(grants.values().next().value ?? 'server') ?? points.get('server')
     const finding: Finding = { severity, rule, location, message, ...(point && { point }) }
+    if (rule === 'NEW_SERVER' && item.remoteCredential) {
+      finding.riskContext = 'NEW_TARGET_CREDENTIAL'
+      finding.message += ' This endpoint has a credential configured. Verify the destination and credential audience before accepting it.'
+    }
     scan.findings.push(finding)
     scan.counts[severity]++
     const entry = inventory.get(location)

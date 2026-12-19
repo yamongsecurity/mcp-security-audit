@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto'
-import path from 'node:path'
+import { directoryPath, maxAncestors, maxGrants, type FilesystemAccess } from './filesystem'
 import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
 import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import type { NetworkLaunch } from './network'
-import { normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
+import { scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
 import { approvalLists, type ToolPolicy } from './approvals'
 
@@ -21,6 +21,8 @@ interface Observation {
   container: string
   project?: string
   capabilities: number[]
+  filesystem?: FilesystemAccess
+  remoteCredential: boolean
   unrestrictedGit: boolean
   locate?: Locate
 }
@@ -48,6 +50,7 @@ type ToolPermission = 'CODEX_TOOLS' | 'MCP_TOOLS'
 export type Permission = 'ENABLEMENT' | 'AUTO_APPROVE' | ToolPermission | 'FORWARDED_ENV' | 'DIRECTORY' | 'CAPABILITY'
 export interface Current {
   state: State
+  remoteCredential: boolean
   toolPermission?: ToolPermission
   location: string
   ancestors: Map<string, string[]>
@@ -56,7 +59,6 @@ export interface Current {
 }
 
 const maxServers = 10_000
-const maxGrants = 30_000
 // Existing v1 approval names are strings. A structured marker unambiguously
 // identifies a list of exclusions, even if a tool shares the marker's name.
 export const allExcept = { allExcept: true } as const
@@ -168,41 +170,17 @@ function deviceGrants(value: string) {
 export const readOnlyGrant = (key: string, ordinal = 0) => ['read-only', key, ordinal]
 
 function filesystemWrites(
-  args: string[], start: number, ancestors: Map<string, string[]>,
-  directory: (value: string, index: number) => string | undefined,
+  access: FilesystemAccess, ancestors: Map<string, string[]>,
+  directory: (path: { root: string, parents: string[] }, index: number) => string,
   protect: (key: string, ordinal: number, source: string) => void,
 ) {
-  let options = true, readOnly = false
-  const directories = new Map<string, boolean>()
-  for (let i = start; i < args.length; i++) {
-    const arg = args[i]
-    const restricted = options && arg === '--read-only-dir'
-    if (restricted) {
-      if (!args[++i]) inputError('INVALID_PERMISSIONS')
-    } else if (options && arg === '--') {
-      options = false
-      continue
-    } else if (options && arg === '--read-only') {
-      readOnly = true
-      continue
-    } else if (options && arg === '--transport') {
-      i++
-      continue
-    } else if (options && arg.startsWith('-') && !arg.startsWith('--dir=')) continue
-    const value = options && !restricted ? arg.replace(/^--dir=/, '') : args[i]
-    const key = directory(value, i)
-    if (key) directories.set(key, restricted || directories.get(key) === true)
-  }
-
-  // A protected parent also protects every explicitly listed child, in
-  // either argument order. Only the outermost boundaries affect access.
+  if (typeof access === 'string') inputError(access)
   const writable = new Map<string, string[]>()
-  const protectedRoots: string[] = []
-  for (const [key, restricted] of directories) {
-    const parents = ancestors.get(key)!
-    if (readOnly || restricted) {
-      if (!parents.some(p => readOnly ? directories.has(p) : directories.get(p))) protectedRoots.push(key)
-    } else if (!parents.some(p => directories.has(p))) writable.set(key, [])
+  const protectedRoots = new Set<string>()
+  for (const dir of access.directories) {
+    const key = directory(dir, dir.index)
+    if (access.writable.has(dir.root)) writable.set(key, [])
+    if (access.protectedRoots.has(dir.root)) protectedRoots.add(key)
   }
   const counts = new Map<string, number>()
   for (const key of protectedRoots) {
@@ -287,30 +265,24 @@ export class Capture {
     }
 
     const roots: string[] = []
-    const directory = (value: string, point?: Point, mode = 'scope') => {
-      if (!value) return
-      if (value.length > 4096) inputError('COMPARISON_LIMIT')
-      // Keep absolute drive paths anchored even when the scanner runs on Unix.
-      const drive = /^[a-z]:(?=[\\/])/i.test(value) ? value.slice(0, 2).toUpperCase() : ''
-      const root = drive + normalizePosixPath(value.slice(drive.length)) || '/'
+    const recordPath = ({ root, parents }: { root: string, parents: string[] }, point?: Point, mode = 'scope') => {
       const key = grant('DIRECTORY', [mode, root], point)
       roots.push(key)
-      const parents: string[] = []
-      // Treat a lexical subdirectory as a narrower grant. Never resolve host paths.
-      for (let p = root; p !== '..' && path.posix.dirname(p) !== p;) {
-        // A drive, home or variable reference is not a child of the working directory.
-        if (p === drive || (!p.includes('/') && /^[~$%]/.test(p))) break
-        if (parents.length >= 64 || ++this.ancestors > 100_000) inputError('COMPARISON_LIMIT')
-        p = path.posix.dirname(p)
-        parents.push(digest(salt, 'DIRECTORY', [mode, p]))
-      }
-      ancestors.set(key, parents)
+      this.ancestors += parents.length
+      if (this.ancestors > maxAncestors) inputError('COMPARISON_LIMIT')
+      ancestors.set(key, parents.map(p => digest(salt, 'DIRECTORY', [mode, p])))
       return key
     }
+    const directory = (value: string, point?: Point, mode?: string) => {
+      if (!value) return
+      const dir = directoryPath(value)
+      if (!dir) inputError('COMPARISON_LIMIT')
+      recordPath(dir, point, mode)
+    }
     let writable: Current['writable']
-    if (serverName(launch) === '@modelcontextprotocol/server-filesystem' && !launch.containerOptions) {
-      writable = filesystemWrites(server.args ?? [], launch.offset, ancestors,
-        (value, i) => directory(value, locate?.('.args', i)),
+    if (entry.filesystem) {
+      writable = filesystemWrites(entry.filesystem, ancestors,
+        (dir, i) => recordPath(dir, locate?.('.args', i)),
         (key, n, source) => roots.push(grant('DIRECTORY', readOnlyGrant(key, n), points.get(source))))
     }
     for (const [key, value] of Object.entries(context.env)) {
@@ -348,6 +320,6 @@ export class Capture {
       tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
-    this.current.push({ state, toolPermission, location, ancestors, writable, points })
+    this.current.push({ state, remoteCredential: entry.remoteCredential, toolPermission, location, ancestors, writable, points })
   }
 }

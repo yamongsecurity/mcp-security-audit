@@ -1,15 +1,11 @@
-import path from 'node:path'
-import { launch, serverName, unwrapEnv, type Context, type Launch } from './launch'
+import { invokesPackage, launch, serverName, unwrapEnv, type Context, type Launch } from './launch'
+import { filesystemAccess, normalizePosixPath } from './filesystem'
 import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
 import { known, retired } from './packages'
 import { checkProxy, checkTransport, networkLaunch } from './network'
-
-export function normalizePosixPath(input: string) {
-  return path.posix.normalize(input.replaceAll('\\', '/')).replace(/\/+$/, '')
-}
 
 // Match macOS system aliases lexically, even when reviewing a config on another OS.
 function hostPathForRules(input: string) {
@@ -261,7 +257,7 @@ export function checkServer(
   if (name === '@notionhq/notion-mcp-server')
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  checkEndpoints(server, options, add, auth)
+  const remoteCredential = checkEndpoints(server, options, add, auth)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add)
   }
@@ -272,11 +268,15 @@ export function checkServer(
   const unsafeScope = (value: string) =>
     broadDirectory(value, home) || sensitiveHostPath(value, home) ||
     (env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME)))
+  const filesystem = name === '@modelcontextprotocol/server-filesystem' && !launchInfo.containerOptions
+    ? filesystemAccess(args, offset) : undefined
+  const broadPaths = new Set<number>()
   if (runner !== 'docker' && runner !== 'podman') {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, '')
       if (!a || a.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return
       if (unsafeScope(a)) {
+        if (filesystem) broadPaths.add(offset + i)
         add(
           'HIGH',
           'FILESYSTEM_SCOPE',
@@ -352,10 +352,28 @@ export function checkServer(
     )
   }
 
-  checkApprovals(server, policy, add)
+  let broadScope: 'read' | 'write' | undefined
+  let writeAccess: string | undefined
+  if (typeof filesystem === 'object' && launchInfo.shellCommand === undefined &&
+    invokesPackage(launchInfo, args, name)) {
+    for (const dir of filesystem.directories) {
+      if (broadPaths.has(dir.index) && broadScope !== 'write') broadScope = dir.restricted ? 'read' : 'write'
+    }
+    if (filesystem.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
+      writeAccess = 'a filesystem directory without a read-only restriction'
+  }
+  checkApprovals(server, policy, add, broadScope)
 
   checkProxy(launchInfo, context, toolArgs, options, envLocation, add)
-  if (floating) add('WARN', 'UNPINNED', '.args', 'Pin the runner package or image to an exact version.')
+  if (floating) {
+    if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
+    if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly && /[\\/]/.test(o.source)))
+      writeAccess = 'a host bind mount without a read-only restriction'
+    const message = 'Pin the runner package or image to an exact version.'
+    add('WARN', 'UNPINNED', '.args',
+      writeAccess ? message + ' This launch also requests ' + writeAccess + '. Limit writes to required paths.' : message,
+      writeAccess ? { riskContext: 'UNPINNED_WRITE' } : undefined)
+  }
   if (name === 'mcp-server-fetch' && !toolArgs.includes('--no-readability-js'))
     add(
       'WARN',
@@ -365,5 +383,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add, options.layout)
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network }
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential }
 }

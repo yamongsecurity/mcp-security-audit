@@ -154,7 +154,8 @@ runs:
            else empty end),
           "",
           (.invocations[0].toolExecutionNotifications[:20][] | "- \(.descriptor.id) · \(.message.text)"),
-          (.results[:20][] | "- \(.level) · \(.ruleId) · \(.locations[0].logicalLocations[0].fullyQualifiedName)"),
+          (.results[:20][] | "- \(.level) · \(.ruleId) · \(.locations[0].logicalLocations[0].fullyQualifiedName)" +
+            (if .properties.riskContext then " · " + .message.text else "" end)),
           (if (.results | length) > 20 then "See the SARIF file for additional findings." else empty end)
         ' "$report" >> "$GITHUB_STEP_SUMMARY"
 
