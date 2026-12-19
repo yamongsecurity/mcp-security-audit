@@ -4,8 +4,6 @@ How often does the scanner report the expected rule at the expected severity? Th
 
 [Evaluation cases](evaluation.json) · [Regression cases](regression.json) · [Coverage controls](coverage.json) · [Machine-readable results](reference.json) · [Scoring code](score.mjs)
 
-The published v1 benchmark covers MCP client configuration scans. It does not score the optional `tools/list` snapshot checks. Those checks use a separate, version-controlled regression corpus.
-
 ## Reproduce the results
 
 Run from the repository root with Node.js 18+ and no package installation. The commands below run the same benchmark with different reporting options.
@@ -35,7 +33,7 @@ Measured on 2026-12-17 with the [scanner at `6fb969f`](https://github.com/yamong
 - **Regression** reuses six [existing fixtures](../tests/fixtures/) with known behavior. The supply chain case includes the npm lockfile fixture. Their scores stay separate from the evaluation.
 - **Coverage** tests six additional inputs. An empty workspace, empty server list, unrecognized document, mixed valid and invalid entries, broken JSON and broken TOML must produce their expected statuses, server counts, error codes and exits. All six passed. These cases are excluded from detection scores.
 
-The 68 evaluation cases exercise the 28 rule IDs available when v1 was frozen. The [five newer container rules and `WILDCARD_BIND`](../docs/rules.md#connections-and-containers) are outside this benchmark. **17 rules have only one positive example.** These numbers describe agreement with a small, deliberately constructed sample. They cannot estimate production detection rates or establish which vulnerabilities a running server exposes. The cases share the project's rule definitions, and the published set can now influence future development. Fresh independent evaluation requires new pre-labeled cases.
+The 68 evaluation cases exercise the 28 rule IDs available when v1 was frozen. The [five newer container rules and `WILDCARD_BIND`](../docs/rules.md#connections-and-containers) and the [four tool list rules](../docs/rules.md#mcp-tool-lists) are outside this benchmark. **17 rules have only one positive example.** These numbers describe agreement with a small, deliberately constructed sample. They cannot estimate production detection rates or establish which vulnerabilities a running server exposes. The cases share the project's rule definitions, and the published set can now influence future development. Fresh independent evaluation requires new pre-labeled cases.
 
 ### Scoring
 

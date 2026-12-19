@@ -20,7 +20,7 @@ MCP Security Audit reads Model Context Protocol (MCP) settings before you start 
 
 ### Quickstart
 
-Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required. The scan reads local configuration files only.
+Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required. The default scan reads local configuration files only.
 
 **[Try v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** on a test project. Download `check-mcp-posture.mjs` and `LICENSE`, [verify the download](docs/reporting.md#verify-a-github-release) and run `node check-mcp-posture.mjs --help`. This is a pre-release. The npm registry is not used.
 
@@ -60,6 +60,7 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 | [Search a project](docs/scanning.md#auto-discovered-client-locations) and export JSON | `--workspace . --json` |
 | [Compare permissions](docs/policy.md) with a trusted private baseline | `--path .mcp.json --baseline .mcp-baseline.json` |
 | [Check selected package versions](docs/supply-chain.md) and an npm lockfile | `--path .mcp.json --supply-chain --lockfile package-lock.json` |
+| [Inspect a saved tool list](docs/scanning.md#tool-list-snapshots) | `--tools-list tests/fixtures/tools-list.json` |
 | [Export SARIF](docs/reporting.md#sarif-210) with logical locations | `--path .mcp.json --sarif` |
 
 ### Server inventory
@@ -76,7 +77,7 @@ The catalog and input guidance are available on `main` and were added after v1.0
 
 ## Scanner rules
 
-The scanner on `main` has [38 rules](docs/rules.md). The default scan checks 30. An explicit `--tools-list` adds four MCP tool-definition checks, `--supply-chain` adds one package check, and a baseline comparison adds three. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings, package risks and selected signals in tool definitions. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
+The scanner on `main` has [38 rules](docs/rules.md). The default scan checks 30. `--supply-chain` adds one package check and a baseline comparison adds three. A separate tool list mode provides four checks, including one for changes against a trusted list. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings, package risks and selected signals in tool definitions. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
 
 To review a tool list you saved from a trusted client or Inspector, use `--tools-list FILE`. The scanner reads the file offline and never contacts the MCP server. [Tool-list input and comparison limits](docs/scanning.md#tool-list-snapshots) explain how to save and review a complete list.
 

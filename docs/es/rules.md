@@ -27,7 +27,7 @@ Estas cuatro reglas WARN solo se ejecutan cuando selecciona explícitamente una 
 | `TOOL_INSTRUCTION` · WARN | Detecta patrones seleccionados en inglés y coreano en títulos, descripciones y títulos o descripciones anidados de esquemas de entrada y salida. Revise la definición en un servidor y cliente de confianza. El patrón no prueba intención maliciosa ni seguridad. El informe omite el texto coincidente. |
 | `TOOL_NAME_COLLISION` · WARN | Un nombre aparece exactamente más de una vez en una lista seleccionada o entre varias. Averigüe qué servidor invocará el cliente. Se distingue entre mayúsculas y minúsculas; la regla no determina el destino real de la llamada. |
 | `TOOL_HEADER_EXPOSURE` · WARN | Un campo sensible de autenticación en la entrada declara `x-mcp-header`, que puede enviar su valor en una cabecera HTTP. Revise si es necesario. No se determina si había un valor ni si el cliente lo transmitió. |
-| `TOOL_DEFINITION_CHANGE` · WARN | Una lista anterior de confianza muestra una herramienta agregada, eliminada o modificada con el mismo nombre. Compare listas completas del mismo servidor y alcance de autorización. Revise el cambio antes de aceptar la lista. El cambio no prueba intención maliciosa ni permisos efectivos. |
+| `TOOL_DEFINITION_CHANGE` · WARN | Se ha añadido o eliminado una herramienta, o ha cambiado la definición de una herramienta del mismo nombre. Compare listas completas del mismo servidor y alcance de autorización. Revise el cambio antes de aceptar la lista. El cambio no prueba intención maliciosa ni permisos efectivos. |
 
 ## Cadena de suministro
 
