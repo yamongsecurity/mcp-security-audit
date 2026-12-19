@@ -24,9 +24,9 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `DB_PASSWORD` | HIGH | 引数中の PostgreSQL などの接続 URI にパスワードが含まれています。引数から除き、利用可能なら認証情報プロバイダーを使用します。 |
+| `DB_PASSWORD` | HIGH | 起動引数または環境変数に含まれるデータベースやメッセージブローカーの接続 URI に平文パスワードがあります。環境変数名に関係なく検査します。パスワードを取り除き、対応する資格情報プロバイダーを使用します。同じ環境変数を `ENV_CREDENTIALS` として重複集計しません。 |
 | `ARG_SECRET` | HIGH | `--token` や [Langflow の `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) に渡す秘密値はプロセス一覧に表示される恐れがあります。プロセス一覧に露出しない認証方法を使用します。秘密フラグに環境変数参照を渡す場合も展開後の引数に残る可能性があります。 |
-| `REMOTE_SECRET` | HIGH | URL やヘッダーの資格情報、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダー参照変数](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、LibreChat の `oauth.client_secret`・`oauth_headers`・管理者指定 `apiKey.key` の平文を検出します。実値を削除してください。LibreChat の通常のヘッダーでは、`customUserVars` で宣言した `{{TOKEN}}` などの変数と、[OpenID および Microsoft Graph のトークン参照](../scanning.md#librechat-token-references)を認識します。トークンの送信先が信頼できるか確認してください。不明な参照を安全とはみなしません。値の解決は行いません。 |
+| `REMOTE_SECRET` | HIGH | URL やヘッダーの資格情報、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダー参照変数](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、OpenCode のリモート設定にある `oauth.clientSecret`・`oauth.client_secret`、LibreChat の `oauth.client_secret`・`oauth_headers`・管理者指定 `apiKey.key` の平文を検出します。実値を削除してください。OpenCode の `{env:NAME}` と `{file:PATH}` の完全な参照はヘッダーと OAuth 秘密フィールドで参照として扱います。LibreChat の通常のヘッダーでは、`customUserVars` で宣言した `{{TOKEN}}` などの変数と、[OpenID および Microsoft Graph のトークン参照](../scanning.md#librechat-token-references)を認識します。トークンの送信先が信頼できるか確認してください。不明な参照を安全とはみなしません。値の解決は行いません。 |
 | `ENV_CREDENTIALS` | INFO | `API_KEY=demo` など、認証情報らしい環境変数名と値を検出します。値は評価しません。クライアントが対応する秘密参照を使い、レポートに残るキー名を確認します。 |
 
 ## アクセス範囲と承認

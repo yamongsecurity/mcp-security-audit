@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect literal database passwords in server environment connection strings as `DB_PASSWORD` (HIGH), regardless of the variable name. Check OpenCode remote OAuth secrets and recognize its complete `{env:NAME}` and `{file:PATH}` references without reading referenced values.
 - Fix false `REMOTE_SECRET` findings for [LibreChat OpenID and Microsoft Graph token references](docs/scanning.md#librechat-token-references) in MCP headers. A literal key in a later header now points to the correct line in repository SARIF.
 - Report a non-loopback HTTP [OAuth token endpoint](docs/scanning.md#oauth-token-endpoints) in Gemini CLI or LibreChat as `INSECURE_REMOTE_URL` (HIGH), even when the MCP server URL uses HTTPS.
 - Check [Gemini CLI trust and Codex tool approvals](docs/scanning.md#tool-approval-settings) in scans and v1 baseline comparisons. Existing baselines can surface previously unrecorded approvals on the first comparison.

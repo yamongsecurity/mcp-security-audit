@@ -97,7 +97,8 @@ export function explicitInput(source: string, file: string): Input {
   // inventory label or the identity used by existing file baselines.
   const clientHint = name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
     name === 'librechat.yaml' ? 'LibreChat' : undefined
-  return { source, file, origin: { client, scope: 'unknown', clientHint }, layout: project ? 'shared-mcp' : undefined }
+  const layout = project ? 'shared-mcp' : name === 'opencode.json' || name === 'opencode.jsonc' ? 'opencode' : undefined
+  return { source, file, origin: { client, scope: 'unknown', clientHint }, layout }
 }
 
 function candidates(platform: string, home: string, cwd: string, env: Environment): Candidate[] {

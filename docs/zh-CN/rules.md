@@ -18,9 +18,9 @@
 
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
-| `DB_PASSWORD` | HIGH | 数据库或消息服务 URI 在命令行中包含密码。改用凭据提供程序。 |
+| `DB_PASSWORD` | HIGH | 启动参数或环境变量中的数据库或消息服务 URI 含有明文密码。无论环境变量名称如何，都会检查连接字符串。请移除密码并使用服务支持的凭据提供程序。同一环境变量不会重复计入 `ENV_CREDENTIALS`。 |
 | `ARG_SECRET` | HIGH | 命令参数中的令牌、密钥或授权头可能出现在进程列表中，包括 [Langflow 的 `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) 后面的密钥。不要通过命令参数传递秘密。 |
-| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`，或 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。在 LibreChat 的普通请求头中，扫描器可识别在 `customUserVars` 中声明的变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
+| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、OpenCode 远程配置中的 `oauth.clientSecret` 或 `oauth.client_secret`，或 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。OpenCode 请求头和 OAuth 秘密字段中的完整 `{env:NAME}` 或 `{file:PATH}` 会按引用处理。LibreChat 普通请求头中的 `customUserVars` 变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)也会被识别。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
 | `AUTO_APPROVE` | HIGH / WARN | 检查 `autoApprove`、`alwaysAllow`、Gemini CLI 的 `trust: true` 和 Codex 的 `approve`。全局批准或批准 `writeFile` 等高风险操作时为 HIGH，仅批准普通工具时为 WARN。请检查[排除列表和单个工具的设置](../scanning.md#tool-approval-settings)，取消不必要的自动批准。 |
 | `FILESYSTEM_SCOPE` | HIGH | 路径覆盖根目录、整个用户目录、SSH 密钥等广泛范围。只授予必要的项目子目录。 |

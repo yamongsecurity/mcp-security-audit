@@ -1036,9 +1036,60 @@ test('client selection rejects ambiguous inputs and skips unrelated shared setti
   assert.equal(refs.counts.HIGH, 0)
   assert.equal(refs.findings[0].literalCount, 0)
   write({ mcpServers: { remote } })
+  assert.equal(run(...file).counts.HIGH, 1)
   assert.equal(run('--client', 'cursor', ...file).counts.HIGH, 1)
   write({ mcp: { servers: {} } })
   assert.equal(run(...profile, ...file).coverage.status, 'NO_SERVERS')
+})
+
+test('OpenCode checks the OAuth field for each remote layout and keeps file references private', t => {
+  const dir = temp(t)
+  const remote = { type: 'remote', url: 'https://host.invalid/mcp' }
+  const secret = 'DEMO_SECRET_PRIVATE'
+  const file = '{file:~/.secrets/DEMO_PATH_PRIVATE}'
+  const env = '{env:DEMO_VAR_PRIVATE}'
+  for (const [name, prefix, key, other] of [
+    ['opencode.json', 'mcp', 'clientSecret', 'client_secret'],
+    ['opencode.jsonc', 'mcp.servers', 'client_secret', 'clientSecret'],
+  ]) {
+    const write = servers => fs.writeFileSync(path.join(dir, name),
+      JSON.stringify({ mcp: prefix === 'mcp' ? servers : { servers } }))
+    const scan = (args, status) => {
+      const p = execute([...args, '--inventory', '--json'], dir)
+      assert.equal(p.status, status, name + ' ' + args.join(' '))
+      const report = JSON.parse(p.stdout)
+      assert.equal(report.coverage.status, status === 2 ? 'PARTIAL' : 'COMPLETE')
+      return report
+    }
+    const selected = ['--path', name]
+    write({
+      DEMO_ALIAS_PRIVATE: { ...remote, oauth: { [key]: secret } },
+      mixed: { ...remote, headers: { Authorization: 'Bearer ' + file + secret } },
+    })
+    for (const args of [[], selected, ['--client', 'opencode', ...selected]]) {
+      const report = scan(args, 1)
+      assert.equal(report.inventory[0].client, args === selected ? null : 'OpenCode')
+      assert.deepEqual(report.findings.map(f => [f.rule, f.severity, f.value, f.location.split(' ').at(-1)]), [
+        ['REMOTE_SECRET', 'HIGH', '<redacted>', prefix + '[1].oauth.' + key],
+        ['REMOTE_SECRET', 'HIGH', '<redacted>', prefix + '[2].headers'],
+      ])
+    }
+    write({
+      viaFile: { ...remote, oauth: { [key]: file }, headers: { Authorization: 'Bearer ' + file } },
+      viaEnv: { ...remote, oauth: { [key]: env }, headers: { 'X-Api-Key': env } },
+      query: { ...remote, url: remote.url + '?access_token=' + file },
+      disabled: { ...remote, oauth: false },
+      unrelated: { ...remote, oauth: { client_id: 'public', clientId: 'public', [other]: secret } },
+      local: { type: 'local', command: ['node'], oauth: { [key]: secret },
+        environment: { DATABASE_URI: 'postgres://user:' + file + '@db.invalid' } },
+    })
+    assert.deepEqual(scan(selected, 0).findings, [])
+    write({ bad: { ...remote, oauth: { [key]: [] }, headers: { Authorization: '{file:}' } } })
+    const partial = scan(selected, 2)
+    assert.deepEqual(partial.errors.map(e => e.code), ['INVALID_ENTRY'])
+    assert.deepEqual(partial.findings.map(f => f.rule), ['REMOTE_SECRET'])
+    fs.unlinkSync(path.join(dir, name))
+  }
 })
 
 test('bounded YAML rejects ambiguous documents without echoing values or error snippets', t => {
@@ -1644,6 +1695,14 @@ test('client adapters preserve physical credential, launch and package evidence 
       '  env:', '    public:', '      NODE_TLS_REJECT_UNAUTHORIZED: "0"', '    secret_refs:',
       '      API_KEY: DEMO_REF_PRIVATE'], [['TLS_DISABLED', 8], ['ENV_CREDENTIALS', 10]]],
     ['opencode', 'jsonc', [
+      '{"mcp":{"servers":{"remote":{"type":"remote","url":"https://host.invalid","oauth":{',
+      '"client_secret":"DEMO_SECRET_PRIVATE"}},',
+      '"local":{"type":"local","command":["node"],"environment":{',
+      '"LOG_LEVEL":"debug",',
+      '"DATABASE_URI":"postgres://user:DEMO_PASSWORD_PRIVATE@db.invalid/main"',
+      '}}}}}',
+    ], [['REMOTE_SECRET', 2], ['DB_PASSWORD', 5]]],
+    ['opencode', 'jsonc', [
       '{"mcp":{"servers":{"DEMO_ALIAS_PRIVATE":{"type":"local","command":[',
       '"npx",',
       '"mcp-remote@0.1.15"',
@@ -1954,6 +2013,36 @@ test('detect database passwords, bearer headers, separate or joined flags and ra
   ])
     assert.deepEqual(rules('local', args), ['ARG_SECRET'])
 })
+test('database passwords in configured environment values are distinct from name-based hints', () => {
+  for (const [key, uri] of [
+    ['DATABASE_URI', 'postgresql://user:p%40ss@db.invalid/main'],
+    ['MDB_MCP_CONNECTION_STRING', 'mongodb+srv://user:pass@db.invalid/main'],
+    ['REDIS_URL', 'redis://:pass@cache.invalid'],
+    ['DATABASE_URL', 'postgres://db.invalid/main?mode=readonly&password=pass'],
+    ['APP_DSN', 'mysql://user@db.invalid/main?passwd=pass'],
+    ['OTHER', 'postgres://${env:USER}:prefix-${env:PASS}@db.invalid/main'],
+    ['CONNECTION', 'postgres://user:${PASS}@db.invalid/main?password=pass'],
+  ]) assert.deepEqual(rules('node', [], { [key]: uri }), ['DB_PASSWORD'], key)
+  for (const uri of [
+    'postgres://user@db.invalid/main', 'postgres://user:@db.invalid', 'mongodb://db.invalid/main',
+    '${DATABASE_URI}', 'postgres://user:${env:PASS}@db.invalid', 'postgres://user:%24%7BPASS%7D@db.invalid',
+    'postgres://db.invalid/main?password=${PASS}', 'postgres://db.invalid/main?password=',
+    'postgres://${env:USER}:${env:PASS}@db.invalid', 'postgres://${env:USER}@db.invalid',
+    'https://db.invalid/?password=pass', 'note postgres://user:pass@db.invalid',
+  ]) assert.deepEqual(rules('node', [], { DATABASE_URI: uri }), [], uri)
+  const uri = 'postgres://user:DEMO_PASS_PRIVATE@db.invalid'
+  assert.deepEqual(rules('node', [], {}, { DATABASE_URI: uri }), [])
+  const env = { DATABASE_URL: uri, DEMO_KEY_PRIVATE: uri, API_KEY: '${TOKEN}', OTHER_SECRET: 'demo' }
+  const { findings } = inspect({ servers: { demo: { command: 'node', env } } }, 'Test')
+  assert.deepEqual(findings.map(f => [f.rule, f.severity, f.location, f.value]), [
+    ['DB_PASSWORD', 'HIGH', 'Test servers[1].env', '<redacted>'],
+    ['ENV_CREDENTIALS', 'INFO', 'Test servers[1].env', '<redacted>'],
+  ])
+  assert.deepEqual(findings[1].keys, ['API_KEY', 'OTHER_SECRET'])
+  assert.equal(findings[1].literalCount, 1)
+  assert.doesNotMatch(JSON.stringify(findings), /DEMO_|db\.invalid/)
+})
+
 test('credential references and literal arguments yield distinct, redacted evidence', () => {
   for (const args of [
     ['--token', '${env:DEMO_TOKEN_PRIVATE}'], ['--token=${input:DEMO_TOKEN_PRIVATE}'],

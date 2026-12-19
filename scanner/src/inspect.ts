@@ -66,16 +66,19 @@ function normalizeCodex(raw: unknown) {
 
 // Read only fields owned by this client. Never trust normalized field names
 // supplied by the configuration or infer the client from a shared container.
-function remoteAuth(raw: unknown, client?: string): RemoteAuth | undefined {
-  if (!isMap(raw) || (client !== 'Codex' && client !== 'Gemini CLI' && client !== 'LibreChat')) return
+function remoteAuth(raw: unknown, client: string | undefined, prefix: string): RemoteAuth | undefined {
+  if (!isMap(raw) || (client !== 'Codex' && client !== 'Gemini CLI' && client !== 'LibreChat' && client !== 'OpenCode')) return
+  if (client === 'OpenCode' && (raw.type !== 'remote' || raw.oauth === false)) return
   if (client !== 'Codex' && !(typeof raw.url === 'string' && raw.url.trim()) &&
     !(client === 'Gemini CLI' && typeof raw.httpUrl === 'string' && raw.httpUrl.trim())) return
   const auth: RemoteAuth = { client }
   if (isMap(raw.oauth)) {
-    const secret = client === 'Gemini CLI' ? raw.oauth.clientSecret : raw.oauth.client_secret
-    if (typeof secret === 'string') auth.clientSecret = secret
+    const camelCase = client === 'Gemini CLI' || (client === 'OpenCode' && prefix === 'mcp')
+    const secretKey = camelCase ? 'clientSecret' : 'client_secret'
+    const secret = raw.oauth[secretKey]
+    if (typeof secret === 'string') auth.clientSecret = { key: secretKey, value: secret }
     else if (secret !== undefined) auth.invalid = true
-    if (client !== 'Codex') {
+    if (client === 'Gemini CLI' || client === 'LibreChat') {
       const key = client === 'Gemini CLI' ? 'tokenUrl' : 'token_url'
       const value = raw.oauth[key]
       if (typeof value === 'string') auth.tokenEndpoint = { key, value }
@@ -123,7 +126,9 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const continueImport = options.layout === 'continue'
   const sharedMcp = options.layout === 'shared-mcp'
-  const selection = options.layout === 'standard' || continueImport || sharedMcp ? undefined : options.layout
+  // Keep common containers readable for --path when only the filename suggests OpenCode.
+  const commonFile = options.layout === 'opencode' && !origin.client && isMap(doc) && !Object.hasOwn(doc, 'mcp')
+  const selection = options.layout === 'standard' || continueImport || sharedMcp || commonFile ? undefined : options.layout
   const client = selection === 'llama-server' ? llamaServer : origin.client
   const codex = client === 'Codex'
 
@@ -157,7 +162,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         return
       }
       const profile = codex || prefix === 'mcpServers' ? client ?? origin.clientHint : undefined
-      const auth = remoteAuth(entry, profile)
+      const auth = remoteAuth(entry, layout === 'opencode' ? 'OpenCode' : profile, prefix)
       if (auth?.invalid) {
         invalid++
         // Preserve Codex's strict entry validation. Newly inspected optional
