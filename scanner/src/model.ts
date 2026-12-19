@@ -8,7 +8,7 @@ export const isMap = (value: unknown): value is Record<string, unknown> =>
 
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
-export type Origin = { client: string | null, scope: Scope, clientHint?: 'Gemini CLI' | 'LibreChat' }
+export type Origin = { client: string | null, scope: Scope, clientHint?: 'Gemini CLI' | 'LibreChat' | 'Qwen Code' | 'Kiro' }
 export interface Options {
   requireProxy?: boolean
   inventory?: boolean

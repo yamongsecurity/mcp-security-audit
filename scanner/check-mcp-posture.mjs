@@ -7944,9 +7944,10 @@ function explicitInput(source, file) {
   const client2 = file.toLowerCase().endsWith(".toml") ? "Codex" : null;
   const normalized = path2.resolve(file);
   const name = path2.basename(normalized);
-  const parent = path2.basename(path2.dirname(normalized));
+  const directory = path2.dirname(normalized);
+  const parent = path2.basename(directory);
   const project = name === ".mcp.json" || name === "mcp.json" && parent === ".github";
-  const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "librechat.yaml" ? "LibreChat" : void 0;
+  const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "settings.json" && parent === ".qwen" ? "Qwen Code" : name === "mcp.json" && parent === "settings" && path2.basename(path2.dirname(directory)) === ".kiro" ? "Kiro" : name === "librechat.yaml" ? "LibreChat" : void 0;
   const layout = project ? "shared-mcp" : name === "opencode.json" || name === "opencode.jsonc" ? "opencode" : void 0;
   return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout };
 }
@@ -8848,36 +8849,51 @@ import path4 from "node:path";
 var modes = /* @__PURE__ */ new Set(["approve", "prompt", "auto", "writes"]);
 var invalidMode = (value) => value !== void 0 && (typeof value !== "string" || !modes.has(value));
 function toolPolicy(raw, client2) {
-  if (!isMap2(raw)) return;
-  const gemini = client2 === "Gemini CLI" && raw.trust === true;
-  if (!gemini && client2 !== "Codex") return;
-  const policy = { invalid: false, approved: /* @__PURE__ */ new Map() };
+  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "Qwen Code" && client2 !== "Kiro") return;
+  let invalid2 = false;
   function names2(values, signatures = false) {
     const result = /* @__PURE__ */ new Map();
     if (!Array.isArray(values)) {
-      if (values !== void 0) policy.invalid = true;
+      if (values !== void 0) invalid2 = true;
       return result;
     }
     values.forEach((value, index) => {
       if (typeof value !== "string" || !value.trim()) {
-        policy.invalid = true;
+        invalid2 = true;
         return;
       }
       const name = signatures ? value.split("(", 1)[0] : value;
-      if (!result.has(name)) result.set(name, index);
+      if (!name.trim()) invalid2 = true;
+      else if (!result.has(name)) result.set(name, index);
     });
     return result;
   }
-  const enabled = gemini ? raw.includeTools : raw.enabled_tools;
-  const denied = names2(gemini ? raw.excludeTools : raw.disabled_tools);
-  const allowed = enabled === void 0 ? void 0 : names2(enabled, gemini);
+  const codex = client2 === "Codex";
+  const allowField = codex ? "enabled_tools" : "includeTools";
+  const denyField = codex ? "disabled_tools" : client2 === "Kiro" ? "disabledTools" : "excludeTools";
+  const enabled = client2 === "Kiro" ? void 0 : raw[allowField];
+  const denied = names2(raw[denyField]);
+  const allowed = enabled === void 0 ? void 0 : names2(enabled, !codex);
   if (allowed) for (const name of denied.keys()) allowed.delete(name);
-  const field = gemini ? ".trust" : ".default_tools_approval_mode";
-  const defaultApprove = gemini || raw.default_tools_approval_mode === "approve";
-  if (!gemini) {
-    policy.codex = { restricted: allowed !== void 0, names: allowed ?? denied };
-    if (invalidMode(raw.default_tools_approval_mode)) policy.invalid = true;
+  const auto = client2 === "Kiro" ? names2(raw.autoApprove) : void 0;
+  const policy = {
+    client: client2,
+    invalid: invalid2,
+    approved: /* @__PURE__ */ new Map(),
+    tools: { restricted: allowed !== void 0, field: "." + (allowed ? allowField : denyField), names: allowed ?? denied }
+  };
+  if (auto) {
+    const field2 = ".autoApprove";
+    const wildcard = auto.get("*");
+    if (wildcard !== void 0) policy.broad = { field: field2, member: wildcard, except: new Set(denied.keys()) };
+    else for (const [name, member] of auto) {
+      if (!denied.has(name)) policy.approved.set(name, { field: field2, member });
+    }
+    return policy;
   }
+  const field = codex ? ".default_tools_approval_mode" : ".trust";
+  const defaultApprove = codex ? raw.default_tools_approval_mode === "approve" : raw.trust === true;
+  if (codex && invalidMode(raw.default_tools_approval_mode)) policy.invalid = true;
   if (defaultApprove) {
     if (allowed) {
       for (const name of allowed.keys()) policy.approved.set(name, { field });
@@ -8885,7 +8901,7 @@ function toolPolicy(raw, client2) {
       policy.broad = { field, except: new Set(denied.keys()) };
     }
   }
-  if (gemini || raw.tools === void 0) return policy;
+  if (!codex || raw.tools === void 0) return policy;
   if (!isMap2(raw.tools)) return { ...policy, invalid: true };
   let ordinal = 0;
   for (const [name, spec] of Object.entries(raw.tools)) {
@@ -8909,27 +8925,31 @@ function risky(name) {
   const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
   return words === "*" || destructiveToolName.test(words);
 }
+function approvalLists(policy) {
+  return policy?.client === "Kiro" ? ["alwaysAllow"] : ["autoApprove", "alwaysAllow"];
+}
+function approvalMessage(policy) {
+  if (policy.client === "Codex") return policy.broad ? "Codex can skip confirmation by default for this server. Set the default approval mode to prompt." : "Codex can skip confirmation for selected tools. Set their approval mode to prompt.";
+  const scope = policy.broad ? "this server" : "selected tools";
+  const action = policy.client === "Kiro" ? "Review autoApprove and remove unnecessary approvals." : "Set trust to false.";
+  return policy.client + " can skip confirmation for " + scope + " in a trusted folder. " + action;
+}
 function checkApprovals(server, policy, add) {
-  if (policy?.broad) {
-    const { field } = policy.broad;
-    add("HIGH", "AUTO_APPROVE", field, field === ".trust" ? "Gemini CLI can skip confirmation for this server in a trusted folder. Remove trust or set it to false." : "Codex can skip confirmation by default for this server. Set the default approval mode to prompt.");
-    return;
-  }
-  if (policy?.approved.size) {
+  if (policy && (policy.broad || policy.approved.size)) {
     const entries = [...policy.approved];
     const dangerous = entries.find(([name]) => risky(name));
-    const [, source] = dangerous ?? entries[0];
+    const source = policy.broad ?? (dangerous ?? entries[0])[1];
     add(
-      dangerous ? "HIGH" : "WARN",
+      policy.broad || dangerous ? "HIGH" : "WARN",
       "AUTO_APPROVE",
       source.field,
-      source.field === ".trust" ? "Gemini CLI can skip confirmation for selected tools in a trusted folder. Set trust to false." : "Codex can skip confirmation for selected tools. Set their approval mode to prompt.",
+      approvalMessage(policy),
       void 0,
       source.member
     );
     return;
   }
-  for (const field of ["autoApprove", "alwaysAllow"]) {
+  for (const field of approvalLists(policy)) {
     const list = server[field];
     if (!Array.isArray(list)) continue;
     const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
@@ -9724,25 +9744,26 @@ var Capture = class {
     const approvals = [];
     const toolName = (name) => name === "*" ? [name] : name;
     if (policy?.broad) {
-      const { field, except } = policy.broad;
-      const point = locate?.(field);
+      const { field, member, except } = policy.broad;
+      const point = locate?.(field, member);
       approvals.push(grant("AUTO_APPROVE", except.size ? allExcept : "*", point));
       for (const name of except) approvals.push(grant("AUTO_APPROVE", toolName(name), point));
     } else if (policy?.approved.size) {
       for (const [name, source] of policy.approved)
         approvals.push(grant("AUTO_APPROVE", toolName(name), locate?.(source.field, source.member)));
     } else {
-      for (const field of ["autoApprove", "alwaysAllow"])
+      for (const field of approvalLists(policy))
         names(server[field]).forEach((name, i) => approvals.push(grant("AUTO_APPROVE", name, locate?.("." + field, i))));
     }
     const codex = origin.client === "Codex";
-    const restricted = policy?.codex?.restricted ?? false;
+    const restricted = policy?.tools.restricted ?? false;
+    const toolPermission = policy ? codex ? "CODEX_TOOLS" : "MCP_TOOLS" : void 0;
     const tools = [];
-    if (policy?.codex) {
-      const field = restricted ? ".enabled_tools" : ".disabled_tools";
-      for (const [name, i] of policy.codex.names) tools.push(grant("CODEX_TOOLS", name, locate?.(field, i)));
+    if (policy && toolPermission) {
+      const { field, names: names2 } = policy.tools;
+      for (const [name, i] of names2) tools.push(grant(toolPermission, name, locate?.(field, i)));
+      mark(toolPermission, locate?.(field));
     }
-    mark("CODEX_TOOLS", locate?.(".disabled_tools"));
     const forwarded = [];
     if (codex && Array.isArray(raw.env_vars)) {
       raw.env_vars.forEach((value, i) => {
@@ -9807,7 +9828,7 @@ var Capture = class {
       roots: sorted(roots),
       capabilities: sorted(capabilities)
     };
-    this.current.push({ state, location, ancestors, points });
+    this.current.push({ state, toolPermission, location, ancestors, points });
   }
 };
 
@@ -9857,7 +9878,7 @@ function wider(before, openBefore, after, openAfter, fallback) {
   const old = new Set(before);
   return after.find((k) => openBefore ? old.has(k) : !old.has(k));
 }
-function expansions(previous, { state, ancestors }, salt) {
+function expansions(previous, { state, ancestors, toolPermission }, salt) {
   const changes = /* @__PURE__ */ new Map();
   if (!previous.enabled && state.enabled) changes.set("ENABLEMENT", "ENABLEMENT");
   function added(kind, before, after) {
@@ -9881,8 +9902,10 @@ function expansions(previous, { state, ancestors }, salt) {
   added("FORWARDED_ENV", previous.forwarded, state.forwarded);
   added("DIRECTORY", previous.roots, state.roots);
   added("CAPABILITY", previous.capabilities, state.capabilities);
-  const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, "CODEX_TOOLS");
-  if (tool) changes.set("CODEX_TOOLS", tool);
+  if (toolPermission) {
+    const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission);
+    if (tool) changes.set(toolPermission, tool);
+  }
   return changes;
 }
 function compare(scan, baseline, current, policy) {

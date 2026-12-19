@@ -83,7 +83,7 @@ function wider(before: string[], openBefore: boolean, after: string[], openAfter
   return after.find(k => openBefore ? old.has(k) : !old.has(k))
 }
 
-function expansions(previous: State, { state, ancestors }: Current, salt: string) {
+function expansions(previous: State, { state, ancestors, toolPermission }: Current, salt: string) {
   const changes = new Map<Permission, string>()
   if (!previous.enabled && state.enabled) changes.set('ENABLEMENT', 'ENABLEMENT')
   function added(kind: Permission, before: string[], after: string[]) {
@@ -104,8 +104,10 @@ function expansions(previous: State, { state, ancestors }: Current, salt: string
   added('DIRECTORY', previous.roots, state.roots)
   added('CAPABILITY', previous.capabilities, state.capabilities)
 
-  const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, 'CODEX_TOOLS')
-  if (tool) changes.set('CODEX_TOOLS', tool)
+  if (toolPermission) {
+    const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission)
+    if (tool) changes.set(toolPermission, tool)
+  }
   return changes
 }
 
