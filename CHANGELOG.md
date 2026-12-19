@@ -4,7 +4,8 @@
 
 - Report a direct HTTP(S) download piped into Python program input as `REMOTE_CODE_PIPE` (HIGH). This replaces `SHELL_WRAPPER` (WARN) and can change the default exit code from 0 to 1. Clarify [which launches require proxy settings](docs/scanning.md#proxy-checks) without changing proxy decisions.
 
-- Add an offline [benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) with 164 labeled cases, eight coverage controls and separate checks for combined risks and package identity. Preserve the original benchmark and scanner decisions.
+- Add a [63-case supplement](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) for sparsely sampled rules, combined risks and proxy scope. Keep prior labels fixed and report the updated v2 measurement separately.
+- Add an offline [benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) with 164 labeled cases, eight coverage controls and separate checks for combined risks and package identity. Preserve the original benchmark.
 
 - Explain [combined risks](docs/rules.md#combined-risk-context) on existing approval, unpinned launch, cleartext endpoint and new target findings. JSON and SARIF include an optional `riskContext` field. Counts, severity, CI exit codes and baseline identities stay the same.
 - Inspect user-selected MCP `tools/list` JSON snapshots offline. Add four opt-in WARN rules for suspicious instruction patterns, duplicate tool names, sensitive schema fields mapped to HTTP headers and differences from a reviewed complete list. Snapshot findings do not establish effective permissions or malicious intent. The existing configuration baseline remains separate.
