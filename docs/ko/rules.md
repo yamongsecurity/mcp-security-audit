@@ -11,7 +11,7 @@
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 실행 인자 또는 환경변수에 들어 있는 DB·메시지 브로커 연결 문자열에 평문 비밀번호가 있습니다. 변수 이름과 관계없이 연결 문자열을 검사합니다. 비밀번호를 제거하고 서버가 지원하는 인증정보 제공 방식을 사용하세요. 같은 환경변수는 `ENV_CREDENTIALS`로 중복 집계하지 않습니다. |
-| `ARG_SECRET` | HIGH | `--token` 인자나 [Langflow의 `mcp-proxy --headers x-api-key`](../scanning.md#flowise-and-langflow) 뒤에 전달한 키가 프로세스 목록에 노출될 수 있습니다. 변수 참조도 실행 시 실제 값으로 바뀔 수 있으므로 명령행 밖에서 전달하세요. |
+| `ARG_SECRET` | HIGH | `--token` 인자, 인증 헤더, 토큰 할당값은 프로세스 목록에 노출될 수 있습니다. `mcp-proxy`의 `--headers NAME VALUE`와 `-H NAME VALUE`도 검사합니다. 헤더의 변수 참조는 평문으로 세지 않습니다. `--token` 같은 옵션의 참조는 실행 시 실제 값으로 바뀔 수 있으므로 명령행 밖에서 전달하세요. |
 | `REMOTE_SECRET` | HIGH | 원격 URL, HTTP 헤더, Continue의 `apiKey`, [RAGFlow의 `authorization_token`이나 헤더가 참조하는 변수](../scanning.md#ragflow-and-weknora), Codex `oauth.client_secret`, Gemini CLI `oauth.clientSecret`, OpenCode 원격 설정의 `oauth.clientSecret`·`oauth.client_secret`, LibreChat의 `oauth.client_secret`·`oauth_headers`·관리자 제공 `apiKey.key`에 평문 인증정보가 있습니다. 값을 제거하고 클라이언트가 지원하는 비밀 참조를 사용하세요. OpenCode의 `{env:NAME}`·`{file:PATH}` 전체 참조는 헤더와 OAuth 비밀 필드에서 참조로 처리합니다. LibreChat 일반 헤더에서는 `customUserVars`에 선언한 `{{TOKEN}}` 같은 변수와 [OpenID·Microsoft Graph 토큰 참조](../scanning.md#librechat-token-references)를 평문으로 보고하지 않습니다. 토큰을 받는 서버를 신뢰할 수 있는지 확인하세요. 스캐너는 참조 값을 조회하지 않으며 알 수 없는 이름에는 계속 경고합니다. |
 | `ENV_CREDENTIALS` | INFO | 인증정보를 담을 가능성이 있는 환경변수입니다. `literalCount`를 확인하고 직접 적은 값이 있다면 안전한 참조 방식으로 바꾸세요. 변수 이름은 보고서에 남을 수 있습니다. |
 

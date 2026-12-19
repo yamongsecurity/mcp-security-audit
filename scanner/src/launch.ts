@@ -119,6 +119,18 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
 }
 
 const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
+
+// An explicit package source (uvx --from or pipx --spec) can expose a
+// different executable. Check the invoked tool as well as the package.
+export function runsPythonTool(launch: Launch, args: string[], name: string) {
+  if (launch.name !== name) return false
+  if (launch.packages) {
+    return launch.packages.some(pkg => pkg.ecosystem === 'PyPI' && pkg.name === name) &&
+      (launch.targetIndex === launch.offset - 1 || args[launch.offset - 1] === name)
+  }
+  return launch.runner === name || launch.runner === 'uv' || pythonBin.test(launch.runner)
+}
+
 const shellBins = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'cmd', 'powershell', 'pwsh'])
 const launchers = new Set([
   'npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'node', 'python', 'python3',

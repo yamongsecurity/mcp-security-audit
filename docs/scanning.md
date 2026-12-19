@@ -195,6 +195,10 @@ node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
 
 **Sim.** Supply [Edit JSON](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx#L27-L45) with a direct `url` and optional `headers`, or a named `mcpServers` map. The scanner reviews every declared URL. The editor imports only the first map entry. Command configurations are unsupported. A saved secret reference like `Bearer {{MCP_TOKEN}}` stays unresolved. The report does not cover workspace membership, organization policy or OAuth state.
 
+### `mcp-proxy` command-line headers
+
+For a recognized `mcp-proxy` launch, including direct and `uvx` commands, the scanner checks [`--headers NAME VALUE` and `-H NAME VALUE`](https://github.com/sparfenyuk/mcp-proxy/blob/b669f07818d45166004a62f4dd0854ca44d945c5/README.md#L443-L450) across client profiles. A literal credential in a [split authorization header](https://github.com/sparfenyuk/mcp-proxy/blob/b669f07818d45166004a62f4dd0854ca44d945c5/README.md#L498-L504) triggers `ARG_SECRET` (HIGH). A supported placeholder such as `Bearer ${env:TOKEN}` stays a reference. This check stops at the `--` separator and does not infer header syntax for unrelated programs.
+
 ### Flowise and Langflow
 
 Use a private file with just the settings you want to review. Flow exports can include plaintext tokens and unrelated workspace data. Neither profile discovers or queries a database, signs in or contacts a server.
@@ -211,7 +215,7 @@ node scanner/check-mcp-posture.mjs --client langflow --path ./servers.json --inv
 
 **Langflow 1.14.1.** Save the JSON you would enter in the [MCP server dialog](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/frontend/src/utils/mcpUtils.ts#L25-L94). Use a named `mcpServers` map, a bare map of server names to settings, or one object with `command` or `url`. The scanner checks these shapes in that order. In a bare map, it selects only objects with `command` or `url`. A malformed server produces `INVALID_ENTRY` and leaves the other findings available.
 
-The scanner checks literal credentials in [`mcp-proxy --headers NAME VALUE` arguments](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/api/utils/mcp/config_utils.py#L573-L589) as `ARG_SECRET`. Correct the configuration before sharing a command or checking it into a repository.
+Langflow can [pass headers to `mcp-proxy`](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/api/utils/mcp/config_utils.py#L573-L589) as separate arguments. Review any `ARG_SECRET` findings before sharing a command or checking it into a repository.
 
 Langflow can [mask values](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/services/auth/mcp_encryption.py#L170-L186) in `env`, `headers` and split header arguments as `********`. The scanner reports `REDACTED_VALUE`, retains findings for visible settings and exits 2 with `PARTIAL`. Review the original private input to assess those values. The JSON cannot establish the contents of a user's [saved server list](https://github.com/langflow-ai/langflow/blob/0557add260c75c95c4b89b17ae367b56eb24bbf2/src/backend/base/langflow/api/v2/mcp.py#L191-L216).
 

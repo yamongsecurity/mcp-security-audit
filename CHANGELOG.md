@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect literal credentials in [split headers for `mcp-proxy`](docs/scanning.md#mcp-proxy-command-line-headers) across client profiles. Both `--headers` and `-H` can now trigger `ARG_SECRET` (HIGH).
 - Check Qwen Code trust and Kiro MCP tool approvals, and apply each client's exclusions before reporting automatic approval. Track available MCP tool changes for Gemini CLI, Qwen Code and Kiro as a separate `MCP_TOOLS` permission in v1 baseline comparisons. Older baselines lack these restrictions.
 - Detect literal database passwords in server environment connection strings as `DB_PASSWORD` (HIGH), regardless of the variable name. Check OpenCode remote OAuth secrets and recognize its complete `{env:NAME}` and `{file:PATH}` references without reading referenced values.
 - Fix false `REMOTE_SECRET` findings for [LibreChat OpenID and Microsoft Graph token references](docs/scanning.md#librechat-token-references) in MCP headers. A literal key in a later header now points to the correct line in repository SARIF.
@@ -15,7 +16,7 @@
 - Retire `--cherry-snapshot`, `--deepchat-snapshot` and `--chatwise-snapshot` on `main`. These options were added after v1.0.0-rc.1 and will not be in the next release. The three client profiles continue to inspect selected MCP JSON. DeepChat JSON also checks `customHeaders`.
 - Add `--client-info ID` to print static input guidance for one profile without scanning. `--list-clients` keeps its existing three-column output and client counts.
 
-- Inspect [Flowise flow exports and Langflow JSON imports](docs/scanning.md#flowise-and-langflow). Flowise variable references no longer count as literal credentials. Langflow checks split `mcp-proxy` header arguments. Registered Flowise server IDs and masked Langflow values report incomplete coverage and exit 2.
+- Inspect [Flowise flow exports and Langflow JSON imports](docs/scanning.md#flowise-and-langflow). Flowise variable references no longer count as literal credentials. Registered Flowise server IDs and masked Langflow values report incomplete coverage and exit 2.
 
 - Detect credentials in Gemini CLI OAuth settings and LibreChat OAuth/API-key settings, including `oauth_headers`. Recognize declared LibreChat `customUserVars` references in ordinary headers.
 
