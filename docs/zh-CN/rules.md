@@ -14,6 +14,19 @@
 | `PERMISSION_EXPANSION` | WARN | 已识别服务器获得更大的目录范围、文件系统服务器取消只读限制、新增可用的 MCP 工具（`MCP_TOOLS`）、环境变量或能力。旧版 v1 基线不记录只读限制。请从已审核的配置重新创建基线。 |
 | `AMBIGUOUS_SERVER` | WARN | 目标无法安全匹配，或多个实例存在多种匹配方式。逐项人工检查。策略例外不能关闭此规则。 |
 
+## 组合风险说明
+
+同一服务器声明中的多项设置形成有意义的组合时，现有发现可能附带 `riskContext`。它只为现有发现补充证据和建议，不改变发现数量、规则 ID、级别、位置、CI 结果或基线标识。
+
+| 说明 | 一起考虑的证据 | 建议措施 |
+| --- | --- | --- |
+| `BROAD_FILE_APPROVAL` | 已识别的 MCP 文件系统服务器使用宽泛或敏感路径，并自动批准读取或修改文件的工具。会考虑客户端排除项和服务器声明的只读模式。 | 缩小路径和自动批准范围。请查阅官方[文件系统服务器访问选项](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md)。 |
+| `UNPINNED_WRITE` | 未固定版本的启动配置同时声明文件系统服务器可写目录、Deno 写权限或可写的主机 bind 挂载。 | 固定代码或镜像，并将写入限制在专用目录。 |
+| `CLEARTEXT_CREDENTIAL` | 非本机 HTTP 或 WS MCP 地址，以及该 URL 或同一直接连接声明的认证头中的凭据。变量引用也算已声明绑定，但不会读取其值。 | 使用 HTTPS 或 WSS，并核实凭据接收方。请参阅 [OAuth bearer token 传输要求](https://www.rfc-editor.org/rfc/rfc6750#section-5.2)和 [MCP 授权规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)。 |
+| `NEW_TARGET_CREDENTIAL` | 基线比较发现新的直接目标或额外实例，并声明了认证信息。HTTPS 目标也包括在内。 | 接受基线变化前核实目标和凭据的用途范围。 |
+
+这些说明只描述配置声明。扫描器不会启动服务器或解析秘密变量，也无法证明凭据确实发送给某个接收方或文件访问实际有效。不会按别名关联服务器声明。现有基线例外和严重级别策略继续适用。
+
 ## MCP 工具列表
 
 以下四条 WARN 规则仅在通过 `--tools-list` 明确选择已保存列表时运行。请阅读[输入、比较与隐私限制](../scanning.md#tool-list-snapshots)。

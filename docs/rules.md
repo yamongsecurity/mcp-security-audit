@@ -30,6 +30,19 @@ These rules describe changes relative to a trusted baseline. They complement the
 
 Removed targets are recorded as `SERVER_REMOVED` changes and do not create a finding by themselves. New baselines use a new salt, so comparison digests and exception IDs change. See [baseline and policy guidance](policy.md) for generation, policy severity and exception handling.
 
+## Combined risk context
+
+Some existing findings include a `riskContext` when separate facts in one server declaration form a useful combination. This adds explanation and a recommended action to the existing finding. It does not create another finding or change its rule, severity, location, CI result, or baseline identity.
+
+| Context | Evidence considered together | Review action |
+| --- | --- | --- |
+| `BROAD_FILE_APPROVAL` | A recognized MCP filesystem server has a broad or sensitive path and automatic approval applies to file-reading or file-changing tools. Client exclusions and the server's declared read-only mode are considered. | Narrow the directory and approval scope. Review the official [filesystem server access options](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md). |
+| `UNPINNED_WRITE` | An unpinned launch is paired in the same declaration with a writable filesystem-server directory, Deno write permission, or a writable host bind mount. | Pin the code or image and narrow write access to a dedicated directory. |
+| `CLEARTEXT_CREDENTIAL` | A non-loopback HTTP or WS MCP endpoint also has a credential in that URL or an authentication header declared for that same direct endpoint. References count as configured bindings; their values are not resolved. | Use HTTPS or WSS and verify the endpoint's audience. See [OAuth bearer-token transport requirements](https://www.rfc-editor.org/rfc/rfc6750#section-5.2) and the [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). |
+| `NEW_TARGET_CREDENTIAL` | A baseline comparison reports a new direct target or additional instance with declared authentication, including HTTPS targets. | Verify the target and its credential audience before accepting the baseline change. |
+
+These combinations describe declarations only. The scanner does not start servers, resolve secret references, infer that a credential reaches a particular recipient, or establish effective file access. Server aliases are not used to join findings across declarations. Existing baseline exceptions and severity policy continue to apply.
+
 ## MCP tool lists
 
 These four WARN rules run only when you explicitly select a saved tool list with `--tools-list`. See [input, comparison and privacy limits](scanning.md#tool-list-snapshots).

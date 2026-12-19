@@ -18,6 +18,19 @@ Estas reglas requieren una línea base y complementan los hallazgos de configura
 
 Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría no es un hallazgo por sí sola. Una inspección incompleta no permite inferir eliminaciones. Las excepciones de política deben aprobar un único identificador de cambio y vencen en la fecha indicada. Consulte la [guía de línea base](../policy.md).
 
+## Contexto de riesgo combinado
+
+Cuando varios ajustes de una misma declaración de servidor forman una combinación relevante, el hallazgo existente puede incluir `riskContext`. Añade evidencia y una recomendación al hallazgo actual. No cambia el número de hallazgos, el ID de regla, la gravedad, la ubicación, el resultado de CI ni la identidad de línea base.
+
+| Contexto | Evidencias consideradas juntas | Acción recomendada |
+| --- | --- | --- |
+| `BROAD_FILE_APPROVAL` | Una ruta amplia o sensible de un servidor MCP de archivos reconocido y la aprobación automática de herramientas de lectura o modificación. Se consideran las exclusiones del cliente y el modo de solo lectura declarado por el servidor. | Restrinja la ruta y las aprobaciones. Consulte las [opciones oficiales de acceso del servidor de archivos](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md). |
+| `UNPINNED_WRITE` | Un lanzamiento sin versión fijada y, en esa declaración, un directorio escribible del servidor de archivos, permisos de escritura de Deno o un montaje bind del host con escritura. | Fije el código o la imagen y limite la escritura a un directorio dedicado. |
+| `CLEARTEXT_CREDENTIAL` | Una URL MCP HTTP o WS no local y una credencial en esa URL o en una cabecera de autenticación declarada para ese mismo destino directo. Las referencias cuentan como vínculos declarados; sus valores no se resuelven. | Use HTTPS o WSS y compruebe el destinatario. Consulte los [requisitos de transporte de bearer tokens OAuth](https://www.rfc-editor.org/rfc/rfc6750#section-5.2) y la [especificación de autorización MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization). |
+| `NEW_TARGET_CREDENTIAL` | La comparación con la línea base identifica un nuevo destino directo o una instancia adicional con autenticación declarada, incluso mediante HTTPS. | Verifique el destino y a quién se dirige la credencial antes de aceptar el cambio de línea base. |
+
+Estos contextos describen declaraciones. El escáner no inicia servidores ni resuelve referencias secretas, y no demuestra que una credencial llegue a un destinatario concreto ni que exista acceso efectivo a archivos. No relaciona declaraciones por alias. Siguen vigentes las excepciones y reglas de gravedad existentes.
+
 ## Listas de herramientas MCP
 
 Estas cuatro reglas WARN solo se ejecutan cuando selecciona explícitamente una lista guardada con `--tools-list`. Consulte los [límites de entrada, comparación y privacidad](../scanning.md#tool-list-snapshots).
