@@ -51,8 +51,17 @@
 
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
-| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力或敏感主机挂载。只读挂载 Git 凭据文件或其父目录也包括在内。删除广泛权限，只挂载所需目录。 |
+| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力、敏感主机挂载或 Podman API 套接字挂载（例如 `/run/podman/podman.sock`）。只读挂载 Git 凭据文件或其父目录也包括在内。不要向 MCP 服务器暴露容器引擎 API 套接字。 |
 | `DOCKER_HOST_NET` | WARN | 容器使用主机网络。优先使用隔离网络，并确认其满足服务需求。 |
+| `DOCKER_SECURITY_PROFILE` | HIGH | 检测 `seccomp=unconfined`、`apparmor=unconfined` 或 `label=disable`。保持容器隔离配置启用；如需例外，请审查范围受限的配置。扫描器不检查主机上的实际配置。 |
+| `DOCKER_DEVICE` | WARN | `--device` 请求访问主机设备。无需时删除映射；需要时限制设备和访问模式。扫描器不检查硬件或实际权限。 |
+| `DOCKER_HOST_IPC` | WARN | `--ipc=host` 共享主机 IPC 命名空间。除非有明确需求，否则使用默认的私有 IPC 命名空间。 |
+| `DOCKER_CAPABILITY` | WARN | 检测通过 `--cap-add` 添加的 `NET_ADMIN`、`SYS_PTRACE`、`SYS_MODULE`、`SYS_RAWIO` 或 `DAC_READ_SEARCH`。仅授予必要权限。已有的 `ALL` 和 `SYS_ADMIN` 仍为 HIGH。 |
+| `DOCKER_ENV_PASSTHROUGH` | INFO / WARN | 声明 `--env-file` 为 INFO；Podman 的 `--env-host` 或 `--env '*'` 转发整个主机环境，为 WARN。此规则不会打开文件或查询主机环境变量的值。仅传递所需变量。单个 `--env KEY=value` 不触发此规则。 |
+
+容器规则检查镜像之前选定的 Docker 和 Podman `run` 选项，并将独立的选项值与对应选项关联。镜像之后的参数属于服务器参数，选项值不会作为服务器标志扫描。
+
+权限基线按主机路径和请求的权限（默认为 `rwm`）比较 Unix 设备。其他设备标识符和环境文件引用按声明值比较。权限信息以加盐摘要保存。Podman 的 `--env-host` 与 `--env '*'` 表示同一主机环境权限。旧 v1 基线不包含这些权限。替换前应审查可信配置及权限扩展警告。详见[变更策略](../policy.md)。
 
 ## 包状态与已知风险
 

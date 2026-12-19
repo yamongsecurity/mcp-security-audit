@@ -62,8 +62,17 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount を検出します。Git 認証情報のファイルとその親ディレクトリは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
+| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount、Podman API ソケット（例 `/run/podman/podman.sock`）を検出します。Git 認証情報のファイルとその親ディレクトリは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
 | `DOCKER_HOST_NET` | WARN | ホストのネットワーク名前空間を共有する設定を検出します。用途に合う場合は分離されたネットワークを使います。 |
+| `DOCKER_SECURITY_PROFILE` | HIGH | `seccomp=unconfined`、`apparmor=unconfined`、`label=disable` を検出します。隔離を維持し、例外が必要な場合は範囲を限定したプロファイルを確認してください。ホストでの実際の適用状態は確認しません。 |
+| `DOCKER_DEVICE` | WARN | `--device` によるホストデバイスの接続を検出します。不要なら削除し、必要なら対象とアクセスモードを限定してください。デバイスや実効アクセス権は調査しません。 |
+| `DOCKER_HOST_IPC` | WARN | `--ipc=host` によるホスト IPC 名前空間の共有を検出します。必要がなければ標準のプライベート名前空間を使用してください。 |
+| `DOCKER_CAPABILITY` | WARN | `--cap-add` による `NET_ADMIN`、`SYS_PTRACE`、`SYS_MODULE`、`SYS_RAWIO`、`DAC_READ_SEARCH` の追加を検出します。必要最小限を付与してください。既存の `ALL` と `SYS_ADMIN` は HIGH です。 |
+| `DOCKER_ENV_PASSTHROUGH` | INFO / WARN | `--env-file` は INFO、Podman の `--env-host` または `--env '*'` によるホスト環境全体の転送は WARN です。このルールはファイルの内容やホスト環境変数を読みません。必要な変数だけを渡してください。単一の `--env KEY=value` は対象外です。 |
+
+Docker / Podman の認識対象となる `run` オプションはイメージより前で確認します。別引数の値をサーバーフラグとして扱わず、イメージの後の引数はサーバーへの引数とします。
+
+Unix デバイスはホストパスと要求された r/w/m ビットで比較し、省略されたビットは rwm とみなします。その他のデバイス識別子と環境ファイル参照は宣言された文字列で比較します。権限情報はソルト付きハッシュとして保存します。Podman の `--env-host` と `--env '*'` は同じホスト環境権限を表します。旧 v1 ベースラインにはこれらの権限がないため、更新前に信頼できる設定と権限拡大を確認してください。[変更ポリシー](../policy.md)を参照してください。
 
 ## パッケージ固有の確認
 
@@ -76,7 +85,7 @@
 
 ## 解釈上の注意
 
-この一覧は28個のルール ID を説明します。ルールの対象や同梱勧告はスキャナーのバージョンに依存します。`ENV_CREDENTIALS` は情報提供で、実際の秘密値を検証しません。ネットワーク経路や実効権限など、実行時の挙動を知るには別途計測してください。
+この一覧は33個のルール ID を説明します。ルールの対象や同梱勧告はスキャナーのバージョンに依存します。`ENV_CREDENTIALS` は情報提供で、実際の秘密値を検証しません。ネットワーク経路や実効権限など、実行時の挙動を知るには別途計測してください。
 
 スキャナーは `npx`・`npm exec`・`npm x` の `--workspace` や `uvx`・`uv tool run` の `--index` など、[起動オプション](../supply-chain.md#two-sources-of-evidence)の値をパッケージ名と区別します。インベントリとルール判定では PyPI パッケージ名の大文字・小文字と区切り文字（`-`、`_`、`.`）を正規化します。たとえば `mcp-server-sqlite` の `RETIRED` 警告は PyPI パッケージに適用され、同名の npm パッケージには適用されません。
 

@@ -2,10 +2,13 @@ import path from 'node:path'
 import { binaries, known } from './packages'
 import type { Environment } from './model'
 
-interface ContainerOption {
+type ContainerAccess =
+  | { kind: 'privileged' | 'host-pid' | 'host-network' | 'host-ipc' | 'host-env' }
+  | { kind: 'device' | 'profile' | 'cap' | 'env-file', value: string }
+  | { kind: 'mount', source: string, readOnly: boolean }
+
+type ContainerOption = ContainerAccess & {
   index: number
-  key: string
-  value: string
   valueIndex: number
 }
 
@@ -74,6 +77,40 @@ const containerValueFlags = new Set([
   '--label-file', '-l', '--network-alias', '--volumes-from', '--stop-signal', '--stop-timeout',
 ])
 
+function mountSource(key: string, spec: string) {
+  if (key === '--mount') {
+    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
+    if (type && type !== 'bind') return ''
+    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? ''
+  }
+  // The drive letter or variable prefix can have its own colon.
+  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? ''
+  const separator = spec.indexOf(':', prefix.length)
+  return separator < 0 ? '' : spec.slice(0, separator)
+}
+
+// Findings and baseline grants share this interpretation of host options.
+// Keep only the evidence needed for review. Never resolve a file or device.
+function containerAccess(runner: string, key: string, value: string): ContainerAccess | undefined {
+  const enabled = /^(?:true|1|t)$/i.test(value)
+  if (key === '--privileged' && enabled) return { kind: 'privileged' }
+  if (key === '--pid' && value.toLowerCase() === 'host') return { kind: 'host-pid' }
+  if (key === '--ipc' && value.toLowerCase() === 'host') return { kind: 'host-ipc' }
+  if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') return { kind: 'host-network' }
+  if (key === '--cap-add') return { kind: 'cap', value: value.toUpperCase().replace(/^CAP_/, '') }
+  if (key === '--security-opt' && ['seccomp=unconfined', 'apparmor=unconfined', 'label=disable'].includes(value))
+    return { kind: 'profile', value }
+  if (key === '--device' && value.trim()) return { kind: 'device', value }
+  if (key === '--env-file' && value.trim()) return { kind: 'env-file', value }
+  if (runner === 'podman' && ((key === '--env-host' && enabled) ||
+    ((key === '-e' || key === '--env') && value === '*'))) return { kind: 'host-env' }
+  if (key === '--mount' || key === '--volume' || key === '-v') {
+    const readOnly = key === '--mount' ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value)
+      : /(?:^|,)ro(?:,|$)/.test(value.split(':').at(-1)!)
+    return { kind: 'mount', source: mountSource(key, value), readOnly }
+  }
+}
+
 function parseContainerLaunch(runner: string, args: string[], start: number): Launch {
   if (args[start] !== 'run') {
     return { name: runner, runner, floating: false, offset: start }
@@ -90,14 +127,15 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     if (!a.startsWith('-')) break
     const index = i
     const eq = a.indexOf('=')
-    const attachedVolume = a.startsWith('-v') && a.length > 2 && eq !== 2
-    const key = attachedVolume ? '-v' : eq === -1 ? a : a.slice(0, eq)
+    const attached = (a.startsWith('-v') || a.startsWith('-e')) && a.length > 2 && eq !== 2
+    const key = attached ? a.slice(0, 2) : eq === -1 ? a : a.slice(0, eq)
     let value = ''
-    if (attachedVolume) value = a.slice(2)
+    if (attached) value = a.slice(2)
     else if (eq !== -1) value = a.slice(eq + 1)
+    else if (key === '--privileged' || key === '--env-host') value = 'true'
     else if (containerValueFlags.has(key)) value = args[++i] ?? ''
-    if (['--privileged', '--pid', '--cap-add', '--net', '--network', '--mount', '-v', '--volume'].includes(key))
-      containerOptions.push({ index, key, value, valueIndex: i })
+    const access = containerAccess(runner, key, value)
+    if (access) containerOptions.push({ ...access, index, valueIndex: i })
   }
   const image = args[i] || ''
   const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image)

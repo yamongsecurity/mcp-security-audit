@@ -100,13 +100,7 @@ export function splitScopePaths(value: string): string[] {
   return paths.filter(Boolean)
 }
 
-export function containerAccess(key: string, value: string) {
-  if (key === '--privileged' && /^(?:true|1|t)?$/i.test(value)) return 'privileged'
-  if (key === '--pid' && value.toLowerCase() === 'host') return 'host-pid'
-  if (key === '--cap-add' && /^(?:all|(?:cap_)?sys_admin)$/i.test(value)) return 'admin'
-  if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') return 'host-network'
-  return null
-}
+const reviewCapabilities = new Set(['NET_ADMIN', 'SYS_PTRACE', 'SYS_MODULE', 'SYS_RAWIO', 'DAC_READ_SEARCH'])
 
 function inspectShellAndContainer(
   command: string, args: string[], launchInfo: Launch, context: Context, home: string, add: Add,
@@ -172,35 +166,43 @@ function inspectShellAndContainer(
     }
   }
 
-  for (const { index, key, value, valueIndex } of launchInfo.containerOptions ?? []) {
-    const access = containerAccess(key, value)
-    if (access && access !== 'host-network') {
-      add('HIGH', 'DOCKER_PRIVILEGED', '.args[' + index + ']',
+  for (const option of launchInfo.containerOptions ?? []) {
+    const flag = '.args[' + option.index + ']'
+    const value = '.args[' + option.valueIndex + ']'
+    if (option.kind === 'privileged' || option.kind === 'host-pid' ||
+      (option.kind === 'cap' && (option.value === 'ALL' || option.value === 'SYS_ADMIN'))) {
+      add('HIGH', 'DOCKER_PRIVILEGED', flag,
         'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.')
-    } else if (access === 'host-network') {
-      add('WARN', 'DOCKER_HOST_NET', '.args[' + index + ']',
+    } else if (option.kind === 'host-network') {
+      add('WARN', 'DOCKER_HOST_NET', flag,
         'The container shares the host network. Use an isolated network if possible.')
-    } else if (key === '--mount' || key === '--volume' || key === '-v') {
-      const source = mountSource(key, value)
+    } else if (option.kind === 'host-ipc') {
+      add('WARN', 'DOCKER_HOST_IPC', value,
+        'The container requests host shared memory and IPC resources. Use a private IPC namespace.')
+    } else if (option.kind === 'profile') {
+      add('HIGH', 'DOCKER_SECURITY_PROFILE', value,
+        'A container security option disables confinement. Keep the default protection or use a reviewed profile.')
+    } else if (option.kind === 'cap' && reviewCapabilities.has(option.value)) {
+      add('WARN', 'DOCKER_CAPABILITY', value,
+        'The container requests ' + option.value + '. Remove this capability unless the server needs it.')
+    } else if (option.kind === 'device') {
+      add('WARN', 'DOCKER_DEVICE', value,
+        'The container requests device access. Review the device and restrict the requested permissions.')
+    } else if (option.kind === 'env-file') {
+      add('INFO', 'DOCKER_ENV_PASSTHROUGH', value,
+        'An environment file is passed to the container. Review its variables separately. The scanner does not read it.')
+    } else if (option.kind === 'host-env') {
+      add('WARN', 'DOCKER_ENV_PASSTHROUGH', value,
+        'Podman requests the entire host environment. Pass only the variables required by the server.')
+    } else if (option.kind === 'mount') {
+      const { source } = option
       if (broadDirectory(source, home) ||
-        (/[\\/]/.test(source) && (/(?:^|[\\/])docker\.sock$/i.test(source) || sensitiveHostPath(source, home)))) {
-        add('HIGH', 'DOCKER_PRIVILEGED', '.args[' + valueIndex + ']',
+        (/[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home)))) {
+        add('HIGH', 'DOCKER_PRIVILEGED', value,
           'A bind mount exposes a sensitive host path. Mount only a dedicated project directory.')
       }
     }
   }
-}
-
-export function mountSource(key: string, spec: string) {
-  if (key === '--mount') {
-    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
-    if (type && type !== 'bind') return ''
-    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? ''
-  }
-  // The drive letter or variable prefix can have its own colon.
-  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? ''
-  const separator = spec.indexOf(':', prefix.length)
-  return separator < 0 ? '' : spec.slice(0, separator)
 }
 
 // Only constants, ordinal locations and conservative variable names can reach a report.
@@ -319,8 +321,9 @@ export function checkServer(
       'Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory.',
     )
 
-  // Keep the original argument indexes, including any env wrapper.
-  const tlsIndex = args.findIndex(a => a === '--insecure' || a === '--no-check-certificate')
+  // Host option values can look like server flags. Keep the original argument indexes.
+  const serverFlagStart = launchInfo.containerOptions ? offset : 0
+  const tlsIndex = args.findIndex((a, i) => i >= serverFlagStart && (a === '--insecure' || a === '--no-check-certificate'))
   const tlsKey = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY'].find(
     (key) => key === 'GIT_SSL_NO_VERIFY' ? /^(?:1|true)$/i.test(env[key] || '') : env[key] === '0',
   )
@@ -338,6 +341,7 @@ export function checkServer(
   let broad = launchInfo.denoWriteIndex ?? -1
   const capabilities: number[] = []
   args.forEach((arg, i) => {
+    if (i < serverFlagStart) return
     const flag = arg.toLowerCase()
     if (i === launchInfo.denoAllIndex || ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(flag)) {
       if (unrestricted < 0) unrestricted = i

@@ -45,8 +45,17 @@
 | `INSECURE_REMOTE_URL` | HIGH | MCP 주소에 HTTP·WS를 사용하거나 [OAuth 토큰 주소](../scanning.md#oauth-token-endpoints)에 HTTP를 사용하면 경고합니다. 루프백 주소와 로그인 콜백은 제외합니다. Gemini CLI의 `oauth.tokenUrl`과 LibreChat의 `oauth.token_url`에는 HTTPS를, MCP 연결에는 HTTPS 또는 WSS를 사용하세요. 인증서 검증은 켜 두세요. |
 | `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0` 또는 `--insecure`처럼 인증서 검증을 끄는 설정입니다. 해당 옵션을 제거하고 신뢰할 인증서를 구성하세요. |
 | `PROXY_REVIEW` | WARN | `NO_PROXY=*`, 실행 도구의 프록시 적용 옵션 누락 등을 검토하세요. 서버가 실제로 상속하는 환경과 통신 경로는 별도 확인이 필요합니다. |
-| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한 또는 민감한 호스트 경로를 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
+| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
 | `DOCKER_HOST_NET` | WARN | 컨테이너가 호스트 네트워크를 사용합니다. 독립된 네트워크로 실행할 수 있는지 검토하세요. |
+| `DOCKER_SECURITY_PROFILE` | HIGH | `--security-opt`에서 `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`을 찾습니다. 격리를 유지하고 필요한 경우 범위를 제한한 프로필을 검토하세요. 호스트의 실제 프로필 적용 상태는 확인하지 않습니다. |
+| `DOCKER_DEVICE` | WARN | `--device`로 호스트 장치 연결을 요청합니다. 불필요하면 제거하고, 필요하면 장치와 접근 모드를 제한하세요. 실제 장치나 접근 가능 여부는 검사하지 않습니다. |
+| `DOCKER_HOST_IPC` | WARN | `--ipc=host`로 호스트 IPC 공간을 공유합니다. 기본 사설 IPC 공간을 유지하세요. |
+| `DOCKER_CAPABILITY` | WARN | `--cap-add`로 `NET_ADMIN`, `SYS_PTRACE`, `SYS_MODULE`, `SYS_RAWIO`, `DAC_READ_SEARCH` 중 하나를 추가합니다. 필요한 권한만 부여하세요. 기존 `ALL`과 `SYS_ADMIN`은 HIGH입니다. |
+| `DOCKER_ENV_PASSTHROUGH` | INFO / WARN | `--env-file`은 INFO, Podman의 `--env-host` 또는 `--env '*'` 전체 전달은 WARN입니다. 이 규칙은 파일을 열거나 환경변수 값을 조회하지 않습니다. 필요한 변수만 전달하세요. 단일 `--env KEY=value`는 이 규칙에 해당하지 않습니다. |
+
+Docker·Podman의 `run` 명령에서 이미지 이름 앞에 오는 옵션을 검사합니다. 옵션 값은 서버 플래그로 해석하지 않습니다. 이미지 이름 뒤의 인자는 서버에 전달되는 값으로 봅니다.
+
+[기준선](../policy.md#how-changes-are-matched)은 Unix 장치의 호스트 경로와 요청 권한(`r`, `w`, `m`, 기본값 `rwm`)을 비교합니다. 그 밖의 장치 식별자와 환경 파일 경로는 입력한 문자열을 기준으로 비교합니다. Podman의 `--env-host`와 `--env '*'`는 같은 권한입니다. 권한 정보는 솔트를 적용한 해시로 저장합니다. 이전 v1 기준선에 없던 권한은 설정을 바꾸지 않아도 확대 경고가 나올 수 있으므로, 설정을 검토한 후 기준선을 갱신하세요.
 
 ## 패키지와 공급망
 

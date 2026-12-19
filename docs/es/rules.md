@@ -4,7 +4,7 @@
 
 [Guía en español](README.md) · [English reference](../rules.md)
 
-Este catálogo resume las 28 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
+Este catálogo resume las 33 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
 
 ## Cambios de configuración
 
@@ -65,8 +65,17 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `INSECURE_REMOTE_URL` | HIGH si una dirección MCP fuera del bucle local usa HTTP o WS, o si un [endpoint de tokens OAuth](../scanning.md#oauth-token-endpoints) fuera del bucle local usa HTTP. | Use HTTPS en `oauth.tokenUrl` de Gemini CLI y `oauth.token_url` de LibreChat. Para MCP, use HTTPS o WSS. Mantenga activa la verificación de certificados. La comprobación del endpoint de tokens excluye la URL de retorno del inicio de sesión. |
 | `TLS_DISABLED` | HIGH si variables u opciones como `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY=1` o `--insecure` desactivan la validación. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
 | `PROXY_REVIEW` | WARN si hay variables de proxy que requieren revisión, falta el proxy con `--require-proxy` o un lanzador conocido carece de la opción de activación esperada. | Revise el entorno heredado y el cliente utilizado. Solo medir conexiones reales confirma la ruta. Consulte el estudio de red antes de sacar conclusiones. |
-| `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, o montajes sensibles. También se detectan montajes de solo lectura de archivos de credenciales Git o de su directorio contenedor. | Elimine privilegios y monte solo el directorio necesario. Se analizan opciones antes de la imagen. |
+| `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, montajes sensibles o un socket de API de Podman como `/run/podman/podman.sock`. También se detectan montajes de solo lectura de archivos de credenciales Git o de su directorio contenedor. | Elimine privilegios y monte solo el directorio necesario. No exponga el socket de API del motor al servidor MCP. |
 | `DOCKER_HOST_NET` | WARN para `--network=host` o `--net host`. | Use una red aislada si es compatible. Solo se revisan opciones de inicio del contenedor. |
+| `DOCKER_SECURITY_PROFILE` | HIGH para `--security-opt seccomp=unconfined`, `apparmor=unconfined` o `label=disable`. | Mantenga activas las protecciones del contenedor. Revise un perfil limitado si la aplicación necesita una excepción. No se inspecciona la configuración del host. |
+| `DOCKER_DEVICE` | WARN cuando `--device` solicita acceso a un dispositivo del host. | Elimine el mapeo si no es necesario. De lo contrario, limite el dispositivo y el modo de acceso. No se inspeccionan dispositivos ni permisos efectivos. |
+| `DOCKER_HOST_IPC` | WARN para `--ipc=host`, que comparte el espacio IPC del host. | Use el espacio IPC privado predeterminado salvo que necesite compartirlo. |
+| `DOCKER_CAPABILITY` | WARN si `--cap-add` añade `NET_ADMIN`, `SYS_PTRACE`, `SYS_MODULE`, `SYS_RAWIO` o `DAC_READ_SEARCH`. `ALL` y `SYS_ADMIN` existentes siguen siendo HIGH. | Retire capacidades innecesarias y conceda solo las requeridas. |
+| `DOCKER_ENV_PASSTHROUGH` | INFO para un `--env-file` declarado y WARN para `--env-host` o `--env '*'` de Podman, que reenvían el entorno del host. | Revise el archivo por separado y pase solo las variables necesarias. Esta regla no abre el archivo ni consulta los valores de las variables del host. `--env KEY=value` individual no activa esta regla. |
+
+Las reglas de contenedor reconocen opciones de `docker run` y `podman run` antes de la imagen. Los valores de estas opciones no se interpretan como opciones del servidor. Los argumentos posteriores a la imagen corresponden al servidor.
+
+La [línea base](../policy.md#how-changes-are-matched) compara la ruta del dispositivo Unix en el host y los permisos solicitados (`rwm` por defecto). Otros identificadores de dispositivo y las referencias a archivos de entorno se comparan tal como se declaran. Los permisos se guardan como hashes con sal. La comparación considera equivalentes las opciones de Podman `--env-host` y `--env '*'`. Las líneas base v1 anteriores pueden dar avisos de ampliación de permisos sin cambios de configuración. Revise la configuración antes de actualizarlas.
 
 ## Paquetes y mantenimiento
 

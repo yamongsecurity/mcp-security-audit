@@ -2547,6 +2547,42 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
   assert.deepEqual(rules('deno', ['run', '--config', 'deno.json', 'npm:demo']), ['UNPINNED'])
   assert.deepEqual(rules('node', ['server.js', '--allow-private-ips']), ['UNSAFE_CAPABILITY'])
 })
+
+test('container access checks distinguish host options from server arguments', () => {
+  for (const runner of ['docker', 'podman']) {
+    const check = (flags, args = []) => {
+      const server = { command: runner, args: ['run', ...flags, 'demo:1', ...args] }
+      const { findings } = inspect({ servers: { demo: server } }, 'Test')
+      assert.doesNotMatch(JSON.stringify(findings), /DEMO_\w+_PRIVATE/)
+      return findings.map(f => [f.rule, f.severity])
+    }
+    for (const [flags, rule, severity] of [
+      [['--security-opt', 'seccomp=unconfined'], 'DOCKER_SECURITY_PROFILE', 'HIGH'],
+      [['--security-opt=apparmor=unconfined'], 'DOCKER_SECURITY_PROFILE', 'HIGH'],
+      [['--security-opt', 'label=disable'], 'DOCKER_SECURITY_PROFILE', 'HIGH'],
+      [['--device', '/dev/DEMO_DEVICE_PRIVATE:/dev/demo:r'], 'DOCKER_DEVICE', 'WARN'],
+      [['--ipc=host'], 'DOCKER_HOST_IPC', 'WARN'],
+      [['--env-file', './DEMO_FILE_PRIVATE'], 'DOCKER_ENV_PASSTHROUGH', 'INFO'],
+      [['-v', '/run/podman/podman.sock:/sock:ro'], 'DOCKER_PRIVILEGED', 'HIGH'],
+      [['--mount=type=bind,src=/run/user/1000/podman/podman.sock,dst=/sock'], 'DOCKER_PRIVILEGED', 'HIGH'],
+    ]) {
+      assert.deepEqual(check(flags), [[rule, severity]], runner + ' ' + flags[0])
+      assert.deepEqual(check([], flags), [], 'server arguments ' + flags[0])
+    }
+    for (const cap of ['CAP_NET_ADMIN', 'sys_ptrace', 'SYS_MODULE', 'SYS_RAWIO', 'DAC_READ_SEARCH'])
+      assert.deepEqual(check(['--cap-add', cap]), [['DOCKER_CAPABILITY', 'WARN']])
+    assert.deepEqual(check(['--security-opt=seccomp=./profile.json', '--security-opt', 'no-new-privileges',
+      '--security-opt=apparmor=demo', '--ipc', 'private', '--cap-drop=ALL', '--cap-add=CHOWN',
+      '--device=', '--env-file=', '-v', 'podman.sock:/data', '-v', '/tmp/podman.sock.bak:/data']), [])
+    assert.deepEqual(check(['--label', '--no-sandbox', '--env', '--unsafe', '--label', '--insecure']), [])
+    assert.deepEqual(check(['--label', '--unsafe'], ['--no-check-certificate', '--no-sandbox']),
+      [['TLS_DISABLED', 'HIGH'], ['UNSAFE_CAPABILITY', 'HIGH']])
+    assert.deepEqual(check(['--env-host=false', '--env-host=', '-e', 'NAME=*', '--env=NAME', '--env', 'NAME*']), [])
+    for (const flags of [['--env-host'], ['--env-host=true'], ['--env', '*'], ['-e', '*'], ['--env=*'], ['-e*']])
+      assert.deepEqual(check(flags), runner === 'podman' ? [['DOCKER_ENV_PASSTHROUGH', 'WARN']] : [])
+  }
+})
+
 test('auto-approval distinguishes destructive tool tokens from partial name matches', () => {
   for (const [tool, severity] of [
     ['*', 'HIGH'], ['writeFile', 'HIGH'], ['executeSQL', 'HIGH'], ['db/deleteRow', 'HIGH'],
@@ -3015,6 +3051,48 @@ test('permission comparisons distinguish narrower roots, new tools, enablement a
   emit(1)
   servers({ a: docker('--pid=host', '--privileged'), b: { command: 'custom', args: ['--no-sandbox', '--unsafe'] } })
   assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['CAPABILITY'], ['CAPABILITY']])
+})
+
+test('container baselines distinguish isolation, device grants and environment sources without reading files', t => {
+  const { dir, servers, emit, run, args } = comparisonFixture(t)
+  const save = (...flags) => servers({ demo: { command: 'env', args: ['podman', 'run', ...flags, 'demo:1'] } })
+  const dev = '/dev/DEMO_DEVICE_PRIVATE'
+  const file = './DEMO_FILE_PRIVATE'
+  const changes = (exit = 0) => run([], exit).comparison.changes.map(c => c.permissions)
+  save()
+  emit()
+  for (const flags of [['--ipc', 'host'], ['--device=' + dev], ['--cap-add=CAP_SYS_PTRACE']]) {
+    save(...flags)
+    assert.deepEqual(changes(), [['CAPABILITY']])
+  }
+  save('--label', '--unsafe', '--env', '--no-sandbox')
+  assert.deepEqual(changes(), [])
+  save('--security-opt', 'seccomp=unconfined')
+  assert.deepEqual(changes(1), [['CAPABILITY']])
+  emit(1)
+  save('--security-opt=apparmor=unconfined')
+  assert.deepEqual(changes(1), [['CAPABILITY']])
+  save('--security-opt=no-new-privileges')
+  assert.deepEqual(changes(), [])
+  save('--device', dev + ':/dev/demo:rw', '--env-file=' + file)
+  emit()
+  save('--env-file', file, '--device=' + dev + ':/dev/demo:r')
+  assert.deepEqual(changes(), [])
+  save('--device', dev, '--env-file', './DEMO_OTHER_PRIVATE')
+  assert.deepEqual(changes(), [['FORWARDED_ENV', 'CAPABILITY']])
+  save('--env-host')
+  assert.deepEqual(changes(), [['FORWARDED_ENV']])
+  emit()
+  save('-e', '*')
+  assert.deepEqual(changes(), [])
+  save('--env-file', file, '--device=' + dev, '--security-opt', 'label=disable')
+  const result = execute([...args, ...repoArgs], dir)
+  assert.equal(result.status, 1)
+  const [report] = JSON.parse(result.stdout).runs
+  assert.deepEqual(report.results.map(f => [f.ruleId, f.locations[0].physicalLocation.region.startLine]), [
+    ['DOCKER_ENV_PASSTHROUGH/INFO', 9], ['DOCKER_DEVICE/WARN', 10], ['DOCKER_SECURITY_PROFILE/HIGH', 12],
+    ['PERMISSION_EXPANSION/WARN', 9],
+  ])
 })
 
 test('filesystem baselines compare effective write access within each declared root', t => {

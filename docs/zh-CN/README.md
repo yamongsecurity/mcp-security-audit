@@ -144,7 +144,7 @@ Docker 复现实验会下载并运行第三方代码，部分实验需要访问�
 
 ## 继续了解
 
-- [28 条规则说明](rules.md)
+- [33 条规则说明](rules.md)
 - [报告、SARIF 和 GitHub Actions](../reporting.md)
 - [安全策略与漏洞私下报告](../../SECURITY.md)
 - [贡献指南](https://github.com/yamongsecurity/mcp-security-audit/blob/main/CONTRIBUTING.md)

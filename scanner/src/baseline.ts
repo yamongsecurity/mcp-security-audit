@@ -4,7 +4,7 @@ import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
 import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
-import { containerAccess, mountSource, normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
+import { normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
 import { approvalLists, type ToolPolicy } from './approvals'
 
@@ -147,6 +147,14 @@ function names(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every(v => typeof v === 'string' && v.trim()))
     inputError('INVALID_PERMISSIONS')
   return value
+}
+
+// Compare the host device and each requested right independently. A different
+// container alias or a narrower mode alone does not grant new host access.
+function deviceGrants(value: string) {
+  const match = /^(\/[^:]+)(?::\/[^:]+)?(?::([rwm]{1,3}))?$/.exec(value)
+  if (!match) return [['device', value]]
+  return [...(match[2] ?? 'rwm')].map(right => ['device', match[1], right])
 }
 
 // In the v1 roots list, zero marks a read-only directory itself. Ordinals
@@ -308,17 +316,19 @@ export class Capture {
       for (const root of splitScopePaths(value)) directory(root, point)
     }
     const capabilities: string[] = []
-    for (const { key, value, valueIndex } of launch.containerOptions ?? []) {
-      const point = locate?.('.args', valueIndex)
-      const access = containerAccess(key, value)
-      if (key === '--cap-add') capabilities.push(grant('CAPABILITY', ['cap', value.toUpperCase().replace(/^CAP_/, '')], point))
-      else if (access) capabilities.push(grant('CAPABILITY', access, point))
-      if (['-v', '--volume', '--mount'].includes(key)) {
-        const source = mountSource(key, value)
-        directory(source, point, 'mount-read')
-        const readonly = key === '--mount' ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value)
-          : /(?:^|,)ro(?:,|$)/.test(value.split(':').at(-1)!)
-        if (!readonly) directory(source, point, 'mount-write')
+    for (const option of launch.containerOptions ?? []) {
+      const point = locate?.('.args', option.valueIndex)
+      if (option.kind === 'mount') {
+        directory(option.source, point, 'mount-read')
+        if (!option.readOnly) directory(option.source, point, 'mount-write')
+      } else if (option.kind === 'env-file' || option.kind === 'host-env') {
+        const source = option.kind === 'env-file' ? ['env-file', option.value] : ['host-env']
+        forwarded.push(grant('FORWARDED_ENV', source, point))
+      } else if (option.kind === 'device') {
+        for (const access of deviceGrants(option.value)) capabilities.push(grant('CAPABILITY', access, point))
+      } else {
+        const access = option.kind === 'cap' || option.kind === 'profile' ? [option.kind, option.value] : option.kind
+        capabilities.push(grant('CAPABILITY', access, point))
       }
     }
     if (entry.unrestrictedGit) capabilities.push(grant('CAPABILITY', 'unrestricted-git', locate?.('.args')))

@@ -8492,6 +8492,33 @@ var containerValueFlags = /* @__PURE__ */ new Set([
   "--stop-signal",
   "--stop-timeout"
 ]);
+function mountSource(key, spec) {
+  if (key === "--mount") {
+    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase();
+    if (type && type !== "bind") return "";
+    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? "";
+  }
+  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? "";
+  const separator = spec.indexOf(":", prefix.length);
+  return separator < 0 ? "" : spec.slice(0, separator);
+}
+function containerAccess(runner, key, value) {
+  const enabled = /^(?:true|1|t)$/i.test(value);
+  if (key === "--privileged" && enabled) return { kind: "privileged" };
+  if (key === "--pid" && value.toLowerCase() === "host") return { kind: "host-pid" };
+  if (key === "--ipc" && value.toLowerCase() === "host") return { kind: "host-ipc" };
+  if ((key === "--net" || key === "--network") && value.toLowerCase() === "host") return { kind: "host-network" };
+  if (key === "--cap-add") return { kind: "cap", value: value.toUpperCase().replace(/^CAP_/, "") };
+  if (key === "--security-opt" && ["seccomp=unconfined", "apparmor=unconfined", "label=disable"].includes(value))
+    return { kind: "profile", value };
+  if (key === "--device" && value.trim()) return { kind: "device", value };
+  if (key === "--env-file" && value.trim()) return { kind: "env-file", value };
+  if (runner === "podman" && (key === "--env-host" && enabled || (key === "-e" || key === "--env") && value === "*")) return { kind: "host-env" };
+  if (key === "--mount" || key === "--volume" || key === "-v") {
+    const readOnly = key === "--mount" ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value) : /(?:^|,)ro(?:,|$)/.test(value.split(":").at(-1));
+    return { kind: "mount", source: mountSource(key, value), readOnly };
+  }
+}
 function parseContainerLaunch(runner, args, start) {
   if (args[start] !== "run") {
     return { name: runner, runner, floating: false, offset: start };
@@ -8507,14 +8534,15 @@ function parseContainerLaunch(runner, args, start) {
     if (!a.startsWith("-")) break;
     const index = i;
     const eq = a.indexOf("=");
-    const attachedVolume = a.startsWith("-v") && a.length > 2 && eq !== 2;
-    const key = attachedVolume ? "-v" : eq === -1 ? a : a.slice(0, eq);
+    const attached = (a.startsWith("-v") || a.startsWith("-e")) && a.length > 2 && eq !== 2;
+    const key = attached ? a.slice(0, 2) : eq === -1 ? a : a.slice(0, eq);
     let value = "";
-    if (attachedVolume) value = a.slice(2);
+    if (attached) value = a.slice(2);
     else if (eq !== -1) value = a.slice(eq + 1);
+    else if (key === "--privileged" || key === "--env-host") value = "true";
     else if (containerValueFlags.has(key)) value = args[++i] ?? "";
-    if (["--privileged", "--pid", "--cap-add", "--net", "--network", "--mount", "-v", "--volume"].includes(key))
-      containerOptions.push({ index, key, value, valueIndex: i });
+    const access = containerAccess(runner, key, value);
+    if (access) containerOptions.push({ ...access, index, valueIndex: i });
   }
   const image = args[i] || "";
   const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image);
@@ -9376,13 +9404,7 @@ function splitScopePaths(value) {
   paths.push(value.slice(start).trim());
   return paths.filter(Boolean);
 }
-function containerAccess(key, value) {
-  if (key === "--privileged" && /^(?:true|1|t)?$/i.test(value)) return "privileged";
-  if (key === "--pid" && value.toLowerCase() === "host") return "host-pid";
-  if (key === "--cap-add" && /^(?:all|(?:cap_)?sys_admin)$/i.test(value)) return "admin";
-  if ((key === "--net" || key === "--network") && value.toLowerCase() === "host") return "host-network";
-  return null;
-}
+var reviewCapabilities = /* @__PURE__ */ new Set(["NET_ADMIN", "SYS_PTRACE", "SYS_MODULE", "SYS_RAWIO", "DAC_READ_SEARCH"]);
 function inspectShellAndContainer(command2, args, launchInfo, context, home, add) {
   const { runner, scriptIndex, shellCommand, inlineIndex } = launchInfo;
   if (isTempOrDownloadsPath(command2, home)) {
@@ -9443,44 +9465,77 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
       );
     }
   }
-  for (const { index, key, value, valueIndex } of launchInfo.containerOptions ?? []) {
-    const access = containerAccess(key, value);
-    if (access && access !== "host-network") {
+  for (const option of launchInfo.containerOptions ?? []) {
+    const flag = ".args[" + option.index + "]";
+    const value = ".args[" + option.valueIndex + "]";
+    if (option.kind === "privileged" || option.kind === "host-pid" || option.kind === "cap" && (option.value === "ALL" || option.value === "SYS_ADMIN")) {
       add(
         "HIGH",
         "DOCKER_PRIVILEGED",
-        ".args[" + index + "]",
+        flag,
         "A privileged container option weakens isolation. Remove host privileges and grant only required capabilities."
       );
-    } else if (access === "host-network") {
+    } else if (option.kind === "host-network") {
       add(
         "WARN",
         "DOCKER_HOST_NET",
-        ".args[" + index + "]",
+        flag,
         "The container shares the host network. Use an isolated network if possible."
       );
-    } else if (key === "--mount" || key === "--volume" || key === "-v") {
-      const source = mountSource(key, value);
-      if (broadDirectory(source, home) || /[\\/]/.test(source) && (/(?:^|[\\/])docker\.sock$/i.test(source) || sensitiveHostPath(source, home))) {
+    } else if (option.kind === "host-ipc") {
+      add(
+        "WARN",
+        "DOCKER_HOST_IPC",
+        value,
+        "The container requests host shared memory and IPC resources. Use a private IPC namespace."
+      );
+    } else if (option.kind === "profile") {
+      add(
+        "HIGH",
+        "DOCKER_SECURITY_PROFILE",
+        value,
+        "A container security option disables confinement. Keep the default protection or use a reviewed profile."
+      );
+    } else if (option.kind === "cap" && reviewCapabilities.has(option.value)) {
+      add(
+        "WARN",
+        "DOCKER_CAPABILITY",
+        value,
+        "The container requests " + option.value + ". Remove this capability unless the server needs it."
+      );
+    } else if (option.kind === "device") {
+      add(
+        "WARN",
+        "DOCKER_DEVICE",
+        value,
+        "The container requests device access. Review the device and restrict the requested permissions."
+      );
+    } else if (option.kind === "env-file") {
+      add(
+        "INFO",
+        "DOCKER_ENV_PASSTHROUGH",
+        value,
+        "An environment file is passed to the container. Review its variables separately. The scanner does not read it."
+      );
+    } else if (option.kind === "host-env") {
+      add(
+        "WARN",
+        "DOCKER_ENV_PASSTHROUGH",
+        value,
+        "Podman requests the entire host environment. Pass only the variables required by the server."
+      );
+    } else if (option.kind === "mount") {
+      const { source } = option;
+      if (broadDirectory(source, home) || /[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home))) {
         add(
           "HIGH",
           "DOCKER_PRIVILEGED",
-          ".args[" + valueIndex + "]",
+          value,
           "A bind mount exposes a sensitive host path. Mount only a dedicated project directory."
         );
       }
     }
   }
-}
-function mountSource(key, spec) {
-  if (key === "--mount") {
-    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase();
-    if (type && type !== "bind") return "";
-    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? "";
-  }
-  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? "";
-  const separator = spec.indexOf(":", prefix.length);
-  return separator < 0 ? "" : spec.slice(0, separator);
 }
 function checkServer(server, location, inherited, home, findings, options, { auth, policy }, locate) {
   const configured = server.env || {};
@@ -9576,7 +9631,8 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       envLocation("MEMORY_FILE_PATH"),
       "Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory."
     );
-  const tlsIndex = args.findIndex((a) => a === "--insecure" || a === "--no-check-certificate");
+  const serverFlagStart = launchInfo.containerOptions ? offset : 0;
+  const tlsIndex = args.findIndex((a, i) => i >= serverFlagStart && (a === "--insecure" || a === "--no-check-certificate"));
   const tlsKey = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"].find(
     (key) => key === "GIT_SSL_NO_VERIFY" ? /^(?:1|true)$/i.test(env[key] || "") : env[key] === "0"
   );
@@ -9594,6 +9650,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   let broad = launchInfo.denoWriteIndex ?? -1;
   const capabilities = [];
   args.forEach((arg, i) => {
+    if (i < serverFlagStart) return;
     const flag = arg.toLowerCase();
     if (i === launchInfo.denoAllIndex || ["--dangerously-skip-permissions", "--no-sandbox", "--unsafe"].includes(flag)) {
       if (unrestricted < 0) unrestricted = i;
@@ -9742,6 +9799,11 @@ function names(value) {
     inputError("INVALID_PERMISSIONS");
   return value;
 }
+function deviceGrants(value) {
+  const match = /^(\/[^:]+)(?::\/[^:]+)?(?::([rwm]{1,3}))?$/.exec(value);
+  if (!match) return [["device", value]];
+  return [...match[2] ?? "rwm"].map((right) => ["device", match[1], right]);
+}
 var readOnlyGrant = (key, ordinal = 0) => ["read-only", key, ordinal];
 function filesystemWrites(args, start, ancestors, directory, protect) {
   let options = true, readOnly = false;
@@ -9886,16 +9948,19 @@ var Capture = class {
       for (const root of splitScopePaths(value)) directory(root, point);
     }
     const capabilities = [];
-    for (const { key, value, valueIndex } of launch2.containerOptions ?? []) {
-      const point = locate?.(".args", valueIndex);
-      const access = containerAccess(key, value);
-      if (key === "--cap-add") capabilities.push(grant("CAPABILITY", ["cap", value.toUpperCase().replace(/^CAP_/, "")], point));
-      else if (access) capabilities.push(grant("CAPABILITY", access, point));
-      if (["-v", "--volume", "--mount"].includes(key)) {
-        const source = mountSource(key, value);
-        directory(source, point, "mount-read");
-        const readonly = key === "--mount" ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value) : /(?:^|,)ro(?:,|$)/.test(value.split(":").at(-1));
-        if (!readonly) directory(source, point, "mount-write");
+    for (const option of launch2.containerOptions ?? []) {
+      const point = locate?.(".args", option.valueIndex);
+      if (option.kind === "mount") {
+        directory(option.source, point, "mount-read");
+        if (!option.readOnly) directory(option.source, point, "mount-write");
+      } else if (option.kind === "env-file" || option.kind === "host-env") {
+        const source = option.kind === "env-file" ? ["env-file", option.value] : ["host-env"];
+        forwarded.push(grant("FORWARDED_ENV", source, point));
+      } else if (option.kind === "device") {
+        for (const access of deviceGrants(option.value)) capabilities.push(grant("CAPABILITY", access, point));
+      } else {
+        const access = option.kind === "cap" || option.kind === "profile" ? [option.kind, option.value] : option.kind;
+        capabilities.push(grant("CAPABILITY", access, point));
       }
     }
     if (entry.unrestrictedGit) capabilities.push(grant("CAPABILITY", "unrestricted-git", locate?.(".args")));
