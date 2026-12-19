@@ -4,6 +4,7 @@ import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
 import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
+import type { NetworkLaunch } from './network'
 import { normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
 import { approvalLists, type ToolPolicy } from './approvals'
@@ -13,6 +14,7 @@ interface Observation {
   policy?: ToolPolicy
   raw: Record<string, unknown>
   launch: Launch
+  network: NetworkLaunch
   context: Context
   location: string
   origin: Origin
@@ -97,10 +99,11 @@ export function serialize(baseline: Baseline, current: Current[]) {
   return text
 }
 
-function endpoint(value: string) {
+function endpoint(value: string, allowWebSocket = false) {
   try {
     const { protocol, host, pathname } = new URL(value)
-    if (host && (protocol === 'http:' || protocol === 'https:')) return [protocol, host, pathname]
+    if (host && (protocol === 'http:' || protocol === 'https:' ||
+      (allowWebSocket && (protocol === 'ws:' || protocol === 'wss:')))) return [protocol, host, pathname]
   } catch {
     // Template and malformed URLs lack a stable endpoint.
   }
@@ -109,9 +112,9 @@ function endpoint(value: string) {
 
 // Use parsed targets only. Arguments can contain tokens, inline code and grants.
 // Ordinals and aliases are deliberately absent even for duplicate launches.
-function identity({ server, launch, context }: Observation) {
+function identity({ server, launch, context, network }: Observation) {
   const urls = [server.url, server.serverUrl, server.httpUrl].filter((v): v is string => Boolean(v?.trim()))
-  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0]) : null
+  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0], true) : null
   const { runner, packages, scriptIndex, targetIndex, name } = launch
   if (context.unresolved !== undefined || launch.inlineIndex !== undefined || launch.shellCommand !== undefined ||
     runner === 'cmd') return null
@@ -122,7 +125,8 @@ function identity({ server, launch, context }: Observation) {
     return image ? [...base, 'image', image] : null
   }
   if (runner === 'docker' || runner === 'podman') return null
-  const bridge = serverName(launch) === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
+  const bridge = network.upstream ? endpoint(network.upstream.value)
+    : serverName(launch) === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
   if (bridge === null) return null
   if (packages?.length) {
     const requests = sorted(packages.map(p => p.ecosystem + ':' + p.name))
@@ -136,7 +140,7 @@ function identity({ server, launch, context }: Observation) {
       const url = endpoint(script)
       return url && [...base, 'remote script', url]
     }
-    return [...base, 'script', script]
+    return network.upstream ? [...base, 'script', script, bridge] : [...base, 'script', script]
   }
   if (packages) return null
   return [...base, 'command', name, bridge]
@@ -316,6 +320,8 @@ export class Capture {
       for (const root of splitScopePaths(value)) directory(root, point)
     }
     const capabilities: string[] = []
+    if (entry.network.wildcard !== undefined)
+      capabilities.push(grant('CAPABILITY', 'wildcard-bind', locate?.('.args', entry.network.wildcard)))
     for (const option of launch.containerOptions ?? []) {
       const point = locate?.('.args', option.valueIndex)
       if (option.kind === 'mount') {

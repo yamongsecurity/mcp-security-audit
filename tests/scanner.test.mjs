@@ -747,7 +747,7 @@ test('Gemini CLI and LibreChat remote credentials respect the selected client an
   }, 2), ['[1].oauth_headers', '[2].headers', '[3].apiKey.key', '[4].oauth.client_secret'])
 })
 
-test('OAuth token URL warnings apply only to non-loopback HTTP in the selected client field', () => {
+test('OAuth authorization and token endpoints check transport and credentials in the selected client field', t => {
   const url = 'https://server.invalid/mcp'
   const token = 'http://DEMO_HOST_PRIVATE.invalid/DEMO_PATH_PRIVATE'
   const scan = (client, server) => {
@@ -758,23 +758,50 @@ test('OAuth token URL warnings apply only to non-loopback HTTP in the selected c
     assert.doesNotMatch(JSON.stringify(report), /DEMO_\w+_PRIVATE/)
     return report.findings.map(f => [f.rule, f.severity, f.location])
   }
-  for (const [client, field, callback] of [
-    ['Gemini CLI', 'tokenUrl', 'redirectUri'], ['LibreChat', 'token_url', 'redirect_uri'],
+  for (const [client, field, authorizationField, callback] of [
+    ['Gemini CLI', 'tokenUrl', 'authorizationUrl', 'redirectUri'],
+    ['LibreChat', 'token_url', 'authorization_url', 'redirect_uri'],
   ]) {
-    const check = value => scan(client, { url, oauth: { [field]: value, [callback]: 'http://localhost:3141/callback' } })
-    const expected = [['INSECURE_REMOTE_URL', 'HIGH', 'Test mcpServers[1].oauth.' + field]]
-    for (const value of [token, '  HTTP://127.service.invalid/token  ', 'http://auth.invalid/${TENANT}/token'])
-      assert.deepEqual(check(value), expected, client)
-    for (const value of ['https://auth.invalid/token', 'http://localhost/token', 'http://127.0.0.2/token',
-      'http://[::1]/token', '${DEMO_HOST_PRIVATE}', 'http://${DEMO_HOST_PRIVATE}/token', '', 'http://'])
-      assert.deepEqual(check(value), [], client)
-    const oauth = { [field]: token }
+    const location = key => 'Test mcpServers[1].oauth.' + key
+    const insecure = key => ['INSECURE_REMOTE_URL', 'HIGH', location(key)]
+    for (const key of [authorizationField, field]) {
+      const check = value => scan(client, { url, oauth: { [key]: value, [callback]: 'http://localhost:3141/callback' } })
+      const credential = ['REMOTE_SECRET', 'HIGH', location(key)]
+      for (const value of [token, '  HTTP://127.service.invalid/token  ', 'http://auth.invalid/${TENANT}/token'])
+        assert.deepEqual(check(value), [insecure(key)], client)
+      for (const value of ['https://auth.invalid/token', 'http://localhost/token', 'http://127.0.0.2/token',
+        'http://localhost./authorize', 'http://[::ffff:127.1.2.3]/authorize', 'http://[::1]/token',
+        '${DEMO_HOST_PRIVATE}', 'http://${DEMO_HOST_PRIVATE}/token', '', 'http://',
+        'https://auth.invalid/authorize?access_token=${DEMO_AUTH_TOKEN_PRIVATE}'])
+        assert.deepEqual(check(value), [], client)
+      for (const value of ['https://auth.invalid/token?access_token=DEMO_OAUTH_TOKEN_PRIVATE',
+        'https://DEMO_OAUTH_USER_PRIVATE:DEMO_OAUTH_PASSWORD_PRIVATE@auth.invalid/token'])
+        assert.deepEqual(check(value), [credential], client)
+      assert.deepEqual(check('http://auth.invalid/token?access_token=DEMO_OAUTH_TOKEN_PRIVATE'),
+        [insecure(key), credential], client)
+    }
+    const oauth = { [field]: token, [authorizationField]: token }
+    const expected = [insecure(authorizationField), insecure(field)]
+    assert.deepEqual(scan(client, { url, oauth }), expected)
     if (client === 'Gemini CLI') assert.deepEqual(scan(client, { url, oauth: { ...oauth, enabled: false } }), expected)
     assert.deepEqual(scan(client, { command: 'node', oauth }), [])
     assert.deepEqual(scan(client, { url, oauth: { [callback]: token } }), [])
-    assert.deepEqual(scan(client, { url, oauth: { [field === 'tokenUrl' ? 'token_url' : 'tokenUrl']: token } }), [])
+    const otherKeys = client === 'Gemini CLI' ? { token_url: token, authorization_url: token } :
+      { tokenUrl: token, authorizationUrl: token }
+    assert.deepEqual(scan(client, { url, oauth: otherKeys }), [])
     for (const other of ['Cursor', 'Codex', null]) assert.deepEqual(scan(other, { url, oauth }), [])
+    assert.deepEqual(scan(client, { url, oauth: { ...oauth, [authorizationField]: [] } }), [insecure(field)])
   }
+
+  const dir = temp(t)
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ mcpServers: {
+    demo: { url, oauth: { authorizationUrl: [], tokenUrl: 'http://DEMO_TOKEN_HOST_PRIVATE.invalid/token' } },
+  } }))
+  const cli = execute(['--json', '--client', 'gemini-cli', '--path', 'settings.json'], dir)
+  assert.equal(cli.status, 2)
+  const report = JSON.parse(cli.stdout)
+  assert.equal(report.coverage.status, 'PARTIAL')
+  assert.deepEqual(report.findings.map(f => f.rule), ['INSECURE_REMOTE_URL'])
 })
 
 test('Gemini CLI and LibreChat use the same credential rules across discovery and conventional paths', t => {
@@ -2431,6 +2458,14 @@ test('bridge, --require-proxy, NO_PROXY=* and runtime proxy controls', () => {
     ])
   }
   assert.deepEqual(rules('mcp-remote', ['--enable-proxy']), [])
+  assert.deepEqual(rules('supergateway', ['--sse', 'https://example.invalid', '--enable-proxy']), ['PROXY_REVIEW'])
+  const optedIn = { HTTPS_PROXY: 'http://proxy.invalid', NODE_USE_ENV_PROXY: '1' }
+  for (const [env, expected] of [
+    [{ NO_PROXY: 'localhost, *' }, ['PROXY_REVIEW']],
+    [{ NO_PROXY: '*', no_proxy: 'localhost' }, []],
+    [{ NO_PROXY: 'localhost', no_proxy: '*,internal.invalid' }, ['PROXY_REVIEW']],
+    [{ no_proxy: '*.invalid,localhost' }, []],
+  ]) assert.deepEqual(rules('node', ['app.js'], { ...optedIn, ...env }), expected)
   assert.deepEqual(rules('node', ['app.js'], {}, { https_proxy: 'p' }), ['PROXY_REVIEW'])
   assert.deepEqual(rules('node', ['app.js'], {}, {}, '', { requireProxy: true }), ['PROXY_REVIEW'])
   assert.deepEqual(rules('bunx', ['internal-mcp@1.0.0'], {}, {}, '', { requireProxy: true }), [
@@ -2444,6 +2479,80 @@ test('bridge, --require-proxy, NO_PROXY=* and runtime proxy controls', () => {
   )
   assert.deepEqual(rules('npx', ['@upstash/context7-mcp@4.9.9'], { HTTPS_PROXY: 'p' }), [])
 })
+test('TLS and proxy checks use declared assignments and respect resets and container boundaries', () => {
+  for (const value of ['0', 'false', '', 'yes'])
+    assert.deepEqual(rules('demo', [], { GIT_SSL_NO_VERIFY: value }), ['TLS_DISABLED'])
+  assert.deepEqual(rules('env', ['-u', 'GIT_SSL_NO_VERIFY', 'demo'], { GIT_SSL_NO_VERIFY: '1' }), [])
+  assert.deepEqual(rules('env', ['-u', 'GIT_SSL_NO_VERIFY', 'GIT_SSL_NO_VERIFY=', 'demo']), ['TLS_DISABLED'])
+  for (const command of ['docker', 'podman']) {
+    const check = (...args) => rules(command, ['run', ...args, 'demo:1'])
+    assert.deepEqual(check('-e', 'NODE_TLS_REJECT_UNAUTHORIZED=0', '--env=NO_PROXY=*'), ['TLS_DISABLED', 'PROXY_REVIEW'])
+    assert.deepEqual(check('--env=PYTHONHTTPSVERIFY=0'), ['TLS_DISABLED'])
+    assert.deepEqual(check('-eGIT_SSL_NO_VERIFY=false'), ['TLS_DISABLED'])
+    assert.deepEqual(check('-e', 'NODE_TLS_REJECT_UNAUTHORIZED=0', '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=1'), [])
+    assert.deepEqual(check('-e', 'GIT_SSL_NO_VERIFY=1', '-e', 'GIT_SSL_NO_VERIFY'), [])
+    assert.deepEqual(rules(command, ['run', 'demo:1', '-e', 'NO_PROXY=*', '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0']), [])
+  }
+})
+
+test('network checks separate bridge destinations, listener modes and child arguments', () => {
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
+  const check = (command, args) => {
+    const server = { command, args, env: { NODE_USE_ENV_PROXY: '1' } }
+    const { findings } = inspect({ servers: { a: server } }, 'Test')
+    assert.doesNotMatch(JSON.stringify(findings), /DEMO_|\.invalid/)
+    return findings.filter(f => ['WILDCARD_BIND', 'TLS_DISABLED', 'REMOTE_SECRET', 'INSECURE_REMOTE_URL'].includes(f.rule))
+      .map(f => [f.rule, f.severity, f.location])
+  }
+  for (const [command, prefix, tail] of [
+    ['uvx', ['mcp-proxy==0.15.2'], ['--', 'demo']],
+    ['mcpo', [], ['--', 'demo']],
+    ['npx', ['@playwright/mcp@0.0.64'], ['--port', '8931']],
+    ['supergateway', [], ['--stdio', 'demo']],
+    ['npx', ['supergateway'], ['--config', 'DEMO_PRIVATE.json']],
+    ['supergateway', [], ['--config=DEMO_PRIVATE.json', '--checkConfig=false']],
+    ['supergateway', [], ['--streamableHttp', url, '--outputTransport=sse']],
+  ]) {
+    for (const host of [['--host', '0.0.0.0'], ['--host=::']]) {
+      assert.deepEqual(check(command, [...prefix, ...host, ...tail]),
+        [['WILDCARD_BIND', 'WARN', 'Test servers[1].args[' + (prefix.length + host.length - 1) + ']']])
+    }
+    for (const host of [[], ['--host=::1'], ['--host', '127.0.0.1'], ['--host', '${HOST}']])
+      assert.deepEqual(check(command, [...prefix, ...host, ...tail]), [])
+  }
+  for (const [command, args] of [
+    ['demo', ['--host=0.0.0.0', '--port', '8000', '--ignore-https-errors', '--sse=http://host.invalid']],
+    ['npx', ['mcp-proxy', '--no-verify-ssl', url]],
+    ['npx', ['--package', 'supergateway', 'other', '--host=::', '--stdio', 'demo']],
+    ['mcp-proxy', ['--host', '0.0.0.0', url]],
+    ['mcp-proxy', ['--sse-host', '0.0.0.0', '--host', 'localhost', '--', 'demo']],
+    ['mcp-proxy', ['--', 'demo', '--host=::', '--no-verify-ssl']],
+    ['mcpo', ['--', 'demo', '--host=0.0.0.0']],
+    ['mcp-server-playwright', ['--host=0.0.0.0']],
+    ['supergateway', ['--host=::', '--sse', url]],
+    ['supergateway', ['--config', 'DEMO_PRIVATE.json', '--host=::', '--checkConfig']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--print-config']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--stdio', 'demo']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--outputTransport=sse']],
+    ['supergateway', ['--stdio', 'demo --host=0.0.0.0']],
+  ]) assert.deepEqual(check(command, args), [], command)
+  assert.deepEqual(check('mcp-proxy', ['--sse-host=0.0.0.0', '--', 'demo']),
+    [['WILDCARD_BIND', 'WARN', 'Test servers[1].args[0]']])
+  for (const flags of [['--no-verify-ssl'], ['--verify-ssl', 'false'], ['--verify-ssl=0'], ['--verify-ssl=no']])
+    assert.deepEqual(check('mcp-proxy', [url, ...flags]), [['TLS_DISABLED', 'HIGH', 'Test servers[1].args[' + flags.length + ']']])
+  for (const flags of [['--verify-ssl', './ca.pem'], ['--no-verify-ssl', '--verify-ssl'], ['--verify-ssl=true']])
+    assert.deepEqual(check('mcp-proxy', [url, ...flags]), [])
+  assert.deepEqual(check('mcp-server-playwright', ['--ignore-https-errors']),
+    [['TLS_DISABLED', 'HIGH', 'Test servers[1].args[0]']])
+  for (const key of ['--sse', '--streamableHttp', '--streamable-http']) {
+    assert.deepEqual(check('supergateway', [key + '=http://DEMO_HOST_PRIVATE.invalid?token=DEMO_TOKEN_PRIVATE']), [
+      ['INSECURE_REMOTE_URL', 'HIGH', 'Test servers[1].args[0]'], ['REMOTE_SECRET', 'HIGH', 'Test servers[1].args[0]'],
+    ])
+  }
+  assert.deepEqual(check('mcp-proxy', [url, '--token-url=http://DEMO_HOST_PRIVATE.invalid/token']),
+    [['INSECURE_REMOTE_URL', 'HIGH', 'Test servers[1].args[1]']])
+})
+
 test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and autoApprove', () => {
   const remoteRisky = inspect(
     {
@@ -2869,15 +2978,23 @@ test('managed configs and direct executables are recognized', () => {
   )
 })
 
-test('only IPv4 loopback addresses get the 127 prefix exemption', () => {
+test('loopback addresses include localhost names, IPv4-mapped IPv6 and the complete IPv4 127/8 range', () => {
   const servers = {
     local: { url: 'http://127.0.0.2/mcp' },
+    ipv4Range: { url: 'http://127.200.1.2/mcp' },
     ipv6: { url: 'http://[::1]/mcp' },
+    ipv4Mapped: { url: 'http://[::ffff:127.1.2.3]/mcp' },
+    ipv4MappedHigh: { url: 'http://[::ffff:127.255.1.2]/mcp' },
+    localhost: { url: 'http://localhost./mcp' },
     remote: { url: 'http://127.service.invalid/mcp' },
+    remoteLocalhost: { url: 'http://localhost.invalid/mcp' },
+    mappedRemote: { url: 'http://[::ffff:10.0.0.1]/mcp' },
   }
   const result = inspect({ servers }, 'Remote')
-  assert.deepEqual(result.findings.map((f) => f.rule), ['INSECURE_REMOTE_URL'])
-  assert.equal(result.findings[0].location, 'Remote servers[3].url')
+  assert.deepEqual(result.findings.map((f) => f.rule), ['INSECURE_REMOTE_URL', 'INSECURE_REMOTE_URL', 'INSECURE_REMOTE_URL'])
+  assert.deepEqual(result.findings.map(f => f.location), [
+    'Remote servers[7].url', 'Remote servers[8].url', 'Remote servers[9].url',
+  ])
 })
 
 test('URL credentials with malformed escapes stay redacted and do not interrupt scanning', () => {
@@ -2977,6 +3094,36 @@ test('private baselines ignore aliases, project order, credentials and registry 
   assert.equal(comparison.added, 3)
   assert.equal(comparison.removed, 3)
   assert.equal(comparison.expanded, 0)
+})
+
+test('network baselines compare WebSocket and bridge targets separately from wildcard binds', t => {
+  const { servers, emit, run, args, dir } = comparisonFixture(t)
+  const save = (url, host) => servers({
+    ws: { url: url.replace('https:', 'wss:') },
+    proxy: { command: 'uvx', args: ['mcp-proxy==0.15.2', '-H', 'X-Example', 'ok', url] },
+    gateway: { command: 'supergateway', args: ['--sse=' + url] },
+    listener: { command: 'mcpo', args: ['--host', host, '--', 'demo'] },
+  })
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
+  save(url, '127.0.0.1')
+  assert.doesNotMatch(JSON.stringify(emit()), /DEMO_|\.invalid|127\.0\.0\.1/)
+  save(url + '?mode=other#fragment', 'localhost')
+  assert.deepEqual(run().comparison.changes, [])
+  save(url + '/new', '0.0.0.0')
+  const result = run()
+  assert.equal(result.comparison.added, 3)
+  assert.equal(result.comparison.removed, 3)
+  assert.equal(result.comparison.expanded, 1)
+  assert.deepEqual(result.comparison.changes.find(c => c.rule === 'PERMISSION_EXPANSION').permissions, ['CAPABILITY'])
+  const sarif = execute([...args, ...repoArgs], dir)
+  assert.equal(sarif.status, 0)
+  assert.doesNotMatch(sarif.stdout, /DEMO_|\.invalid|0\.0\.0\.0/)
+  const findings = JSON.parse(sarif.stdout).runs[0].results
+  const line = id => findings.find(f => f.ruleId === id + '/WARN').locations[0].physicalLocation.region.startLine
+  assert.equal(line('WILDCARD_BIND'), line('PERMISSION_EXPANSION'))
+  emit()
+  save(url + '/new', '::1')
+  assert.deepEqual(run().comparison.changes, [])
 })
 
 test('saved v1 baseline and policy from 6fb969f still apply only to the original permission change', t => {

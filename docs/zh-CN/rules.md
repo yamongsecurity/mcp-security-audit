@@ -43,9 +43,12 @@
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `UNPINNED` | WARN | 包版本或容器目标未固定。使用精确版本，优先核验镜像摘要。固定版本仍需定期更新。 |
-| `INSECURE_REMOTE_URL` | HIGH | 非回环 MCP 地址使用 HTTP 或 WS，或非回环 [OAuth 令牌端点](../scanning.md#oauth-token-endpoints)使用 HTTP。请为 Gemini CLI 的 `oauth.tokenUrl` 和 LibreChat 的 `oauth.token_url` 使用 HTTPS，为 MCP 连接使用 HTTPS 或 WSS，并保留证书验证。令牌端点检查不包括登录回调地址。 |
-| `TLS_DISABLED` | HIGH | 环境变量或参数关闭 TLS 验证。移除该设置并配置可信证书。 |
-| `PROXY_REVIEW` | WARN | 代理设置或启动器支持需要复核。检查服务器进程实际继承的环境。配置变量本身不能证明通信经过代理。 |
+| `INSECURE_REMOTE_URL` | HIGH | MCP 使用非回环 HTTP 或 WS，或 Gemini CLI、LibreChat 的 [OAuth 授权或令牌地址](../scanning.md#oauth-endpoints)使用非回环 HTTP。OAuth 使用 HTTPS，MCP 使用 HTTPS 或 WSS。URL 中的明文凭据也会触发 `REMOTE_SECRET`。登录回调不属于 OAuth 端点。 |
+| `TLS_DISABLED` | HIGH | 检查 Node、Python、Git，mcp-proxy 的 `--no-verify-ssl` / `--verify-ssl false`，Playwright MCP 的 `--ignore-https-errors`，以及 Docker 或 Podman 明确传入的 TLS 环境变量。移除设置并配置可信证书。扫描器不执行 TLS 握手。 |
+| `PROXY_REVIEW` | WARN | 检查代理缺失和 `NO_PROXY` 全部绕过。Node 中独立的 `*` 条目会绕过所有目标，小写 `no_proxy` 优先。`--enable-proxy` 仅对 mcp-remote 生效。配置不能证明实际通信路径。 |
+| `WILDCARD_BIND` | WARN | 支持的监听模式显式绑定到 `0.0.0.0` 或 `::`。仅本机访问时使用 `127.0.0.1` 或 `::1`。旧基线可能没有监听范围，首次比较时会报告权限扩大。该规则不能判断端口是否可从其他机器访问，也不验证认证状态。 |
+
+监听地址规则只检查受支持模式中明确声明的通配地址。不会推断默认监听地址，也不会读取其他配置文件或检查防火墙、代理及认证。
 
 ## 容器
 

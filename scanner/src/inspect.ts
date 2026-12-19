@@ -79,10 +79,13 @@ function remoteAuth(raw: unknown, client: string | undefined, prefix: string): R
     if (typeof secret === 'string') auth.clientSecret = { key: secretKey, value: secret }
     else if (secret !== undefined) auth.invalid = true
     if (client === 'Gemini CLI' || client === 'LibreChat') {
-      const key = client === 'Gemini CLI' ? 'tokenUrl' : 'token_url'
-      const value = raw.oauth[key]
-      if (typeof value === 'string') auth.tokenEndpoint = { key, value }
-      else if (value !== undefined) auth.invalid = true
+      const keys = client === 'Gemini CLI' ? ['authorizationUrl', 'tokenUrl'] as const : ['authorization_url', 'token_url'] as const
+      auth.endpoints = []
+      for (const key of keys) {
+        const value = raw.oauth[key]
+        if (typeof value === 'string') auth.endpoints.push({ key, value })
+        else if (value !== undefined) auth.invalid = true
+      }
     }
   } else if (raw.oauth !== undefined) auth.invalid = true
   if (client !== 'LibreChat') return auth
@@ -180,7 +183,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         : serverLocator(lines, list, key, entry, codex, layout))
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate)
       const { launch } = evidence
-      if (hasMaskedCredentials(server, launch, layout)) incomplete = 'REDACTED_VALUE'
+      if (hasMaskedCredentials(server, evidence.network, layout)) incomplete = 'REDACTED_VALUE'
       if (options.observe && isMap(entry)) {
         options.observe({
           server, ...evidence, policy, raw: entry, location, locate, project, origin: { client, scope },

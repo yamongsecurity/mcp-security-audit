@@ -2,7 +2,7 @@
 
 Choose a language for the first scan, interpreting a report and reviewing a rule. Commands, rule IDs and CLI messages stay in English so you can search for the exact text in your terminal.
 
-| Language | Getting started | All 33 rules |
+| Language | Getting started | All 34 rules |
 | --- | --- | --- |
 | English | [Run a scan](../README.md#quickstart) | [Findings and fixes](rules.md) |
 | 한국어 | [사용 가이드](ko/README.md) | [탐지 규칙과 조치 방법](ko/rules.md) |

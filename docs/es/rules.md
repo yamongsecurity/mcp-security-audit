@@ -4,7 +4,7 @@
 
 [Guía en español](README.md) · [English reference](../rules.md)
 
-Este catálogo resume las 33 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
+Este catálogo resume las 34 reglas de la versión actual. Los ejemplos son sintéticos. Cada resultado indica el campo de configuración relacionado. Para validar un cambio, vuelva a ejecutar el escáner con las mismas opciones y compruebe la cobertura. Las reglas se basan en la configuración. El comportamiento del servidor en ejecución requiere una comprobación independiente.
 
 ## Cambios de configuración
 
@@ -62,9 +62,10 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 
 | Regla | Gravedad y ejemplo | Mitigación |
 |---|---|---|
-| `INSECURE_REMOTE_URL` | HIGH si una dirección MCP fuera del bucle local usa HTTP o WS, o si un [endpoint de tokens OAuth](../scanning.md#oauth-token-endpoints) fuera del bucle local usa HTTP. | Use HTTPS en `oauth.tokenUrl` de Gemini CLI y `oauth.token_url` de LibreChat. Para MCP, use HTTPS o WSS. Mantenga activa la verificación de certificados. La comprobación del endpoint de tokens excluye la URL de retorno del inicio de sesión. |
-| `TLS_DISABLED` | HIGH si variables u opciones como `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY=1` o `--insecure` desactivan la validación. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
-| `PROXY_REVIEW` | WARN si hay variables de proxy que requieren revisión, falta el proxy con `--require-proxy` o un lanzador conocido carece de la opción de activación esperada. | Revise el entorno heredado y el cliente utilizado. Solo medir conexiones reales confirma la ruta. Consulte el estudio de red antes de sacar conclusiones. |
+| `INSECURE_REMOTE_URL` | HIGH si MCP usa HTTP o WS fuera del bucle local, o una URL de autorización o token OAuth de Gemini CLI o LibreChat usa HTTP fuera del bucle local. | Use HTTPS para las dos URL de OAuth y HTTPS o WSS para MCP. Una credencial literal en una URL también activa `REMOTE_SECRET`. La URL de retorno del inicio de sesión no es un endpoint OAuth. |
+| `TLS_DISABLED` | HIGH para opciones reconocidas de Node, Python, Git, mcp-proxy (`--no-verify-ssl` o `--verify-ssl false`), Playwright MCP (`--ignore-https-errors`) y variables TLS declaradas explícitamente en Docker o Podman. | Retire la opción y configure certificados de confianza. La negociación TLS no se observa. |
+| `PROXY_REVIEW` | WARN cuando el proxy falta en los lanzadores comprobados o `NO_PROXY` evita todas las rutas. | En Node, un elemento `*` independiente evita todos los destinos y `no_proxy` en minúsculas tiene prioridad. `--enable-proxy` solo se reconoce para mcp-remote. La configuración no demuestra la ruta real. |
+| `WILDCARD_BIND` | WARN cuando un modo de escucha reconocido declara `0.0.0.0` o `::`. | Use `127.0.0.1` o `::1` para conexiones locales. Una línea base antigua puede informar una ampliación en la primera comparación. La regla no determina si el puerto es accesible desde otras máquinas ni verifica la autenticación. |
 | `DOCKER_PRIVILEGED` | HIGH para `--privileged`, acceso al PID del host, capacidades `ALL` o `SYS_ADMIN`, montajes sensibles o un socket de API de Podman como `/run/podman/podman.sock`. También se detectan montajes de solo lectura de archivos de credenciales Git o de su directorio contenedor. | Elimine privilegios y monte solo el directorio necesario. No exponga el socket de API del motor al servidor MCP. |
 | `DOCKER_HOST_NET` | WARN para `--network=host` o `--net host`. | Use una red aislada si es compatible. Solo se revisan opciones de inicio del contenedor. |
 | `DOCKER_SECURITY_PROFILE` | HIGH para `--security-opt seccomp=unconfined`, `apparmor=unconfined` o `label=disable`. | Mantenga activas las protecciones del contenedor. Revise un perfil limitado si la aplicación necesita una excepción. No se inspecciona la configuración del host. |
@@ -74,6 +75,8 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `DOCKER_ENV_PASSTHROUGH` | INFO para un `--env-file` declarado y WARN para `--env-host` o `--env '*'` de Podman, que reenvían el entorno del host. | Revise el archivo por separado y pase solo las variables necesarias. Esta regla no abre el archivo ni consulta los valores de las variables del host. `--env KEY=value` individual no activa esta regla. |
 
 Las reglas de contenedor reconocen opciones de `docker run` y `podman run` antes de la imagen. Los valores de estas opciones no se interpretan como opciones del servidor. Los argumentos posteriores a la imagen corresponden al servidor.
+
+La advertencia de bind solo se aplica a hosts comodín explícitos en los modos de escucha reconocidos. No se infiere el host predeterminado ni se inspeccionan archivos de configuración, cortafuegos, proxies o autenticación.
 
 La [línea base](../policy.md#how-changes-are-matched) compara la ruta del dispositivo Unix en el host y los permisos solicitados (`rwm` por defecto). Otros identificadores de dispositivo y las referencias a archivos de entorno se comparan tal como se declaran. Los permisos se guardan como hashes con sal. La comparación considera equivalentes las opciones de Podman `--env-host` y `--env '*'`. Las líneas base v1 anteriores pueden dar avisos de ampliación de permisos sin cambios de configuración. Revise la configuración antes de actualizarlas.
 

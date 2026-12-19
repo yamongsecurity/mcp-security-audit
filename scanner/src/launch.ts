@@ -12,6 +12,9 @@ type ContainerOption = ContainerAccess & {
   valueIndex: number
 }
 
+export const tlsVariables = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY']
+const containerNetworkVariables = new Set([...tlsVariables, 'NO_PROXY', 'no_proxy'])
+
 export type PackageSpec = { ecosystem: 'npm' | 'PyPI', name: string, version: string, index: number }
 
 export interface Launch {
@@ -25,6 +28,7 @@ export interface Launch {
   floating: boolean
   offset: number
   containerOptions?: ContainerOption[]
+  containerEnv?: Map<string, { index: number, value: string }>
   denoAllIndex?: number
   denoWriteIndex?: number
   useEnvProxy?: boolean
@@ -39,6 +43,7 @@ export interface Context {
   env: Record<string, string>
   host: Environment
   positions: Map<string, number>
+  unset?: Set<string>
   commands: number[]
   reset?: number
   unresolved?: number
@@ -117,6 +122,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
   }
   // Parse the host options once. Values and server arguments can look like flags.
   const containerOptions: ContainerOption[] = []
+  const containerEnv: Launch['containerEnv'] = new Map()
   let i = start + 1
   for (; i < args.length; i++) {
     const a = args[i]
@@ -134,6 +140,15 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     else if (eq !== -1) value = a.slice(eq + 1)
     else if (key === '--privileged' || key === '--env-host') value = 'true'
     else if (containerValueFlags.has(key)) value = args[++i] ?? ''
+    if (key === '-e' || key === '--env') {
+      // A later bare name replaces a literal assignment with an unknown host value.
+      const equal = value.indexOf('=')
+      if (equal < 0) containerEnv.delete(value)
+      else {
+        const name = value.slice(0, equal)
+        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: value.slice(equal + 1) })
+      }
+    }
     const access = containerAccess(runner, key, value)
     if (access) containerOptions.push({ ...access, index, valueIndex: i })
   }
@@ -153,6 +168,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
     floating,
     offset: i + 1,
     containerOptions,
+    containerEnv,
   }
 }
 
@@ -275,13 +291,16 @@ export function unwrapEnv(
         context.env = Object.create(null)
         context.host = {}
         context.positions.clear()
+        context.unset?.clear()
         context.reset = i - 1
         if (flag === '-') break
       } else if (flag === '-u' || flag === '--unset' || /^(-u.|--unset=)/.test(flag)) {
         const key = flag === '-u' || flag === '--unset' ? args[i++] : flag.replace(/^(-u|--unset=)/, '')
         if (!key) break
-        // An empty value also masks a host setting when using nullish fallback.
+        // Mask inherited values, but distinguish absence from explicit NAME=.
         context.env[key] = ''
+        context.unset ??= new Set()
+        context.unset.add(key)
         context.positions.set(key, i - 1)
       } else if (flag === '-C' || flag === '--chdir') {
         i++
@@ -294,6 +313,7 @@ export function unwrapEnv(
       if (eq <= 0) break
       const key = args[i].slice(0, eq)
       context.env[key] = args[i].slice(eq + 1)
+      context.unset?.delete(key)
       context.positions.set(key, i++)
     }
     if (!args[i]) return { ...context, unresolved: context.start - 1 }

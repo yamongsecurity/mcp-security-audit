@@ -8420,6 +8420,8 @@ var binaries = /* @__PURE__ */ new Map([
 ]);
 
 // scanner/src/launch.ts
+var tlsVariables = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"];
+var containerNetworkVariables = /* @__PURE__ */ new Set([...tlsVariables, "NO_PROXY", "no_proxy"]);
 var basename = (s) => path3.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
 var exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
 function specOf(text) {
@@ -8524,6 +8526,7 @@ function parseContainerLaunch(runner, args, start) {
     return { name: runner, runner, floating: false, offset: start };
   }
   const containerOptions = [];
+  const containerEnv = /* @__PURE__ */ new Map();
   let i = start + 1;
   for (; i < args.length; i++) {
     const a = args[i];
@@ -8541,6 +8544,14 @@ function parseContainerLaunch(runner, args, start) {
     else if (eq !== -1) value = a.slice(eq + 1);
     else if (key === "--privileged" || key === "--env-host") value = "true";
     else if (containerValueFlags.has(key)) value = args[++i] ?? "";
+    if (key === "-e" || key === "--env") {
+      const equal = value.indexOf("=");
+      if (equal < 0) containerEnv.delete(value);
+      else {
+        const name = value.slice(0, equal);
+        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: value.slice(equal + 1) });
+      }
+    }
     const access = containerAccess(runner, key, value);
     if (access) containerOptions.push({ ...access, index, valueIndex: i });
   }
@@ -8559,7 +8570,8 @@ function parseContainerLaunch(runner, args, start) {
     runner,
     floating,
     offset: i + 1,
-    containerOptions
+    containerOptions,
+    containerEnv
   };
 }
 var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
@@ -8694,12 +8706,15 @@ function unwrapEnv(command2, args, configured, host) {
         context.env = /* @__PURE__ */ Object.create(null);
         context.host = {};
         context.positions.clear();
+        context.unset?.clear();
         context.reset = i - 1;
         if (flag === "-") break;
       } else if (flag === "-u" || flag === "--unset" || /^(-u.|--unset=)/.test(flag)) {
         const key = flag === "-u" || flag === "--unset" ? args[i++] : flag.replace(/^(-u|--unset=)/, "");
         if (!key) break;
         context.env[key] = "";
+        context.unset ??= /* @__PURE__ */ new Set();
+        context.unset.add(key);
         context.positions.set(key, i - 1);
       } else if (flag === "-C" || flag === "--chdir") {
         i++;
@@ -8712,6 +8727,7 @@ function unwrapEnv(command2, args, configured, host) {
       if (eq <= 0) break;
       const key = args[i].slice(0, eq);
       context.env[key] = args[i].slice(eq + 1);
+      context.unset?.delete(key);
       context.positions.set(key, i++);
     }
     if (!args[i]) return { ...context, unresolved: context.start - 1 };
@@ -8937,8 +8953,8 @@ function toolPolicy(raw, client2) {
   };
   if (auto) {
     const field2 = ".autoApprove";
-    const wildcard = auto.get("*");
-    if (wildcard !== void 0) policy.broad = { field: field2, member: wildcard, except: new Set(denied.keys()) };
+    const wildcard2 = auto.get("*");
+    if (wildcard2 !== void 0) policy.broad = { field: field2, member: wildcard2, except: new Set(denied.keys()) };
     else for (const [name, member] of auto) {
       if (!denied.has(name)) policy.approved.set(name, { field: field2, member });
     }
@@ -9045,22 +9061,10 @@ function isCredentialReference(value, layout) {
 function masked(value, layout) {
   return layout === "langflow" && value === "********";
 }
-function proxyHeaders(args, launch2) {
-  if (!runsPythonTool(launch2, args, "mcp-proxy")) return;
-  const values = /* @__PURE__ */ new Set();
-  const separator = args.indexOf("--", launch2.offset);
-  const end = separator < 0 ? args.length : separator;
-  for (let i = launch2.offset; i + 2 < end; i++) {
-    if (args[i] !== "--headers" && args[i] !== "-H") continue;
-    values.add(i + 2);
-    i += 2;
-  }
-  return values;
-}
-function hasMaskedCredentials(server, launch2, layout) {
+function hasMaskedCredentials(server, network, layout) {
   if (layout !== "langflow") return false;
   const args = server.args ?? [];
-  const headers = proxyHeaders(args, launch2);
+  const headers = network.headerValues;
   return [server.env, server.headers].some((values) => Object.values(values ?? {}).some((value) => masked(value, layout))) || args.some((value, i) => masked(value, layout) && (args[i - 2] === "--headers" || headers?.has(i)));
 }
 function literalHeader(key, value, layout) {
@@ -9113,7 +9117,7 @@ function hasSecretQuery(params, layout) {
 }
 function isLoopbackHost(hostname) {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h === "::1" || /^127(?:\.\d{1,3}){3}$/.test(h);
+  return /^localhost\.?$/.test(h) || h === "::1" || /^127(?:\.\d{1,3}){3}$/.test(h) || /^::ffff:7f[\da-f]{2}:[\da-f]{1,4}$/.test(h);
 }
 function literalUserInfo(value, layout) {
   if (!value || valueReference(value, layout)) return false;
@@ -9130,16 +9134,17 @@ function parseUrl(rawUrl) {
     return void 0;
   }
 }
-function inspectRemoteUrl(rawUrl, field, add, layout) {
+function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp") {
   const parsed = parseUrl(rawUrl);
   if (!parsed) return;
   const proto = parsed.protocol.toLowerCase();
-  if ((proto === "http:" || proto === "ws:") && !isLoopbackHost(parsed.hostname)) {
+  const hostnameReference = kind === "oauth" && reference.test(parsed.hostname);
+  if ((proto === "http:" || kind === "mcp" && proto === "ws:") && !isLoopbackHost(parsed.hostname) && !hostnameReference) {
     add(
       "HIGH",
       "INSECURE_REMOTE_URL",
       field,
-      "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts."
+      kind === "oauth" ? "OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange." : "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts."
     );
   }
   if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
@@ -9213,17 +9218,8 @@ function checkEndpoints(server, options, add, auth) {
       inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add, layout);
     }
   }
-  if (auth?.tokenEndpoint) {
-    const { key: key2, value } = auth.tokenEndpoint;
-    const token = parseUrl(value.trim());
-    if (token?.protocol === "http:" && !isLoopbackHost(token.hostname) && !reference.test(token.hostname))
-      add(
-        "HIGH",
-        "INSECURE_REMOTE_URL",
-        ".oauth." + key2,
-        "The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL."
-      );
-  }
+  for (const { key: key2, value } of auth?.endpoints ?? [])
+    inspectRemoteUrl(credentialValue(value.trim(), layout), ".oauth." + key2, add, layout, "oauth");
   const secret = auth?.clientSecret?.value.trim();
   if (auth?.clientSecret && secret && !valueReference(secret, layout) && !(auth.client === "LibreChat" && libreChatReference(secret, ".oauth.client_secret"))) {
     add(
@@ -9254,8 +9250,8 @@ function argumentHeader(arg) {
 var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
 var inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i;
-function checkArguments(command2, args, add, launch2, layout) {
-  const headers = proxyHeaders(args, launch2);
+function checkArguments(command2, args, add, network, layout) {
+  const headers = network.headerValues;
   const argument = (value) => layout === "flowise" ? credentialValue(value, layout) : value;
   const expansion = "A credential reference may expand into process arguments. Use a credential provider outside argv.";
   let lastSecretIndex;
@@ -9264,9 +9260,11 @@ function checkArguments(command2, args, add, launch2, layout) {
     if (!arg) continue;
     const at = i === -1 ? ".command" : ".args[" + i + "]";
     const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout);
-    const url = arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, "");
+    const token = network.tokenUrl?.index === i;
+    const endpoint2 = token ? network.tokenUrl : network.upstream?.index === i ? network.upstream : void 0;
+    const url = endpoint2 ? argument(endpoint2.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, "");
     if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
-      inspectRemoteUrl(url, at, add);
+      inspectRemoteUrl(url, at, add, layout, token ? "oauth" : "mcp");
       continue;
     }
     const password = (dbPassword.exec(arg) ?? passwordQuery.exec(arg))?.[1];
@@ -9339,6 +9337,200 @@ function checkEnvironment(configured, env, args, command2, add, layout) {
       literalCount,
       value: MASK
     }, vars[0]);
+  }
+}
+
+// scanner/src/network.ts
+function wildcard(host) {
+  if (host?.value === "0.0.0.0" || host?.value === "::") return host.index;
+}
+function option(args, i, end) {
+  const arg = args[i];
+  const eq = arg.indexOf("=");
+  if (eq >= 0) return { key: arg.slice(0, eq), index: i, value: arg.slice(eq + 1) };
+  if (i + 1 < end && !args[i + 1].startsWith("-")) return { key: arg, index: i + 1, value: args[i + 1] };
+  return { key: arg, index: i, value: "" };
+}
+var proxyValues = /* @__PURE__ */ new Set([
+  "--transport",
+  "--client-id",
+  "--client-secret",
+  "--token-url",
+  "--username",
+  "--password",
+  "--cwd",
+  "--log-level",
+  "--named-server-config",
+  "--port",
+  "--host",
+  "--auth-bearer-token",
+  "--initialization-timeout",
+  "--sse-port",
+  "--sse-host",
+  "--allowed-host",
+  "--expose-header"
+]);
+function pythonProxy(args, start, end) {
+  const headerValues = /* @__PURE__ */ new Set();
+  let target;
+  let tokenUrl;
+  let host;
+  let legacyHost;
+  let tlsDisabled;
+  let named = false;
+  for (let i = start; i < end; i++) {
+    const arg = args[i];
+    if (!arg.startsWith("-")) {
+      target ??= { value: arg, index: i };
+      continue;
+    }
+    if (arg === "--headers" || arg === "-H" || arg === "--env" || arg === "-e" || arg === "--named-server") {
+      if (i + 2 >= end) break;
+      if (arg === "--headers" || arg === "-H") headerValues.add(i + 2);
+      if (arg === "--named-server") named = true;
+      i += 2;
+      continue;
+    }
+    if (arg === "--allow-origin") {
+      while (i + 1 < end && !args[i + 1].startsWith("-")) i++;
+      continue;
+    }
+    if (arg === "--no-verify-ssl") {
+      tlsDisabled = i;
+      continue;
+    }
+    const { key, value, index } = option(args, i, end);
+    if (key !== "--verify-ssl" && !proxyValues.has(key)) continue;
+    i = index;
+    if (key === "--verify-ssl") tlsDisabled = /^(?:0|no|off|false)$/i.test(value.trim()) ? i : void 0;
+    if (key === "--host") host = { value, index: i };
+    if (key === "--sse-host") legacyHost = { value, index: i };
+    if (key === "--named-server-config") named = Boolean(value);
+    if (key === "--token-url") tokenUrl = { value, index: i };
+  }
+  if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 };
+  if (target && /^https?:\/\//.test(target.value))
+    return { headerValues, upstream: target, tokenUrl, tlsDisabled };
+  return { headerValues, wildcard: target || named ? wildcard(host ?? legacyHost) : void 0 };
+}
+function networkLaunch(launch2, args) {
+  if (launch2.containerOptions || launch2.shellCommand !== void 0) return {};
+  const proxy = runsPythonTool(launch2, args, "mcp-proxy");
+  const mcpo = runsPythonTool(launch2, args, "mcpo");
+  const name = serverName(launch2);
+  const browser = name === "@playwright/mcp";
+  const gateway = name === "supergateway";
+  if (!proxy && !mcpo && !browser && !gateway) return {};
+  const start = launch2.offset;
+  if ((browser || gateway) && launch2.packages && launch2.targetIndex !== start - 1) {
+    const binary2 = args[start - 1];
+    if ((binaries.get(binary2) ?? binary2) !== name) return {};
+  }
+  const separator = args.indexOf("--", start);
+  const end = separator < 0 ? args.length : separator;
+  if (proxy) return pythonProxy(args, start, end);
+  let host;
+  let upstream;
+  let output2;
+  let stdio = false;
+  let config = false;
+  let tlsDisabled;
+  let listen = mcpo && Boolean(args[end + 1]);
+  for (let i = start; i < end; i++) {
+    const arg = args[i];
+    if (browser && arg === "--ignore-https-errors") tlsDisabled = i;
+    if (!arg.startsWith("-")) continue;
+    const { key, value, index } = option(args, i, end);
+    if (key === "--host" || mcpo && key === "-h") host = { value, index };
+    if (mcpo && (key === "--config" || key === "-c") && value) listen = true;
+    if (browser && key === "--port") listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535;
+    if (gateway) {
+      if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) && (arg.includes("=") || args[i + 1] !== "false")) return {};
+      if (key === "--config") config = Boolean(value);
+      if (key === "--stdio") stdio = Boolean(value);
+      if (key === "--sse" || key === "--streamableHttp" || key === "--streamable-http") {
+        if (upstream) return {};
+        upstream = { value, index };
+      }
+      if (key === "--outputTransport" || key === "--output-transport") output2 = value;
+    }
+  }
+  if (gateway) {
+    if (config) {
+      if (stdio || upstream || output2 !== void 0) return {};
+      listen = true;
+    } else {
+      if (stdio ? upstream : !upstream?.value) return {};
+      listen = output2 === void 0 ? stdio : ["sse", "streamableHttp", "ws"].includes(output2);
+    }
+    if (host?.value === "[::]") host.value = "::";
+  }
+  return { upstream, wildcard: listen ? wildcard(host) : void 0, tlsDisabled };
+}
+function disablesTLS(key, value) {
+  return key === "GIT_SSL_NO_VERIFY" ? value !== void 0 : value === "0";
+}
+function checkTransport(args, serverFlagStart, launch2, network, context, envLocation, add) {
+  if (network.wildcard !== void 0)
+    add(
+      "WARN",
+      "WILDCARD_BIND",
+      ".args[" + network.wildcard + "]",
+      "The listener requests all interfaces. Prefer a loopback address or review access controls and authentication."
+    );
+  const key = tlsVariables.find((k) => !context.unset?.has(k) && disablesTLS(k, context.env[k]));
+  const container = launch2.containerEnv;
+  const containerKey = container && tlsVariables.find((k) => disablesTLS(k, container.get(k)?.value));
+  const index = (containerKey ? container?.get(containerKey)?.index : void 0) ?? network.tlsDisabled ?? args.findIndex((a, i) => i >= serverFlagStart && (a === "--insecure" || a === "--no-check-certificate"));
+  if (key || index !== -1)
+    add(
+      "HIGH",
+      "TLS_DISABLED",
+      key ? envLocation(key) : ".args[" + index + "]",
+      "A setting disables TLS verification. Remove the override and configure trusted certificates.",
+      void 0,
+      key
+    );
+}
+var nodeLaunchers = /* @__PURE__ */ new Set(["node", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "bun", "tsx", "ts-node"]);
+var proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
+var noProxyKeys = ["NO_PROXY", "no_proxy"];
+function checkProxy(launchInfo, context, toolArgs, options, envLocation, add) {
+  const { env, host } = context;
+  const name = serverName(launchInfo);
+  const { runner, containerEnv } = launchInfo;
+  const value = (key) => env[key] ?? host[key];
+  const proxy = proxyKeys.find((k) => value(k)?.trim());
+  const nodeEnabled = value("NODE_USE_ENV_PROXY") === "1" || (value("NODE_OPTIONS") ?? "").split(/\s+/).includes("--use-env-proxy") || launchInfo.useEnvProxy;
+  const bridgeEnabled = name === "mcp-remote" && toolArgs.includes("--enable-proxy");
+  const nodeLauncher = nodeLaunchers.has(runner);
+  const unknownNode = !known.has(name) && nodeLauncher;
+  let wildcardNoProxy;
+  if (nodeLauncher || direct.has(name)) {
+    const key = value("no_proxy") ? "no_proxy" : "NO_PROXY";
+    if (/(?:^|,)\s*\*\s*(?:,|$)/.test(value(key) ?? "")) wildcardNoProxy = key;
+  } else wildcardNoProxy = noProxyKeys.find((k) => value(k)?.trim() === "*");
+  const containerBypass = containerEnv && noProxyKeys.map((k) => containerEnv.get(k)).find((e) => e?.value.trim() === "*");
+  if (containerBypass || wildcardNoProxy) {
+    add(
+      "WARN",
+      "PROXY_REVIEW",
+      containerBypass ? ".args[" + containerBypass.index + "]" : envLocation(wildcardNoProxy),
+      "A wildcard in NO_PROXY can bypass the proxy for all destinations. Restrict the list to required hosts.",
+      void 0,
+      containerBypass ? void 0 : wildcardNoProxy
+    );
+  } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
+    add("WARN", "PROXY_REVIEW", envLocation(...proxyKeys), "No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.");
+  } else if ((direct.has(name) || proxy && unknownNode) && !nodeEnabled && !bridgeEnabled) {
+    add(
+      "WARN",
+      "PROXY_REVIEW",
+      envLocation("NODE_USE_ENV_PROXY", "NODE_OPTIONS", proxy),
+      proxy ? "Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1." : "No proxy opt-in found. If a proxy is required, check the actual Node launch environment.",
+      void 0,
+      proxy
+    );
   }
 }
 
@@ -9465,67 +9657,67 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
       );
     }
   }
-  for (const option of launchInfo.containerOptions ?? []) {
-    const flag = ".args[" + option.index + "]";
-    const value = ".args[" + option.valueIndex + "]";
-    if (option.kind === "privileged" || option.kind === "host-pid" || option.kind === "cap" && (option.value === "ALL" || option.value === "SYS_ADMIN")) {
+  for (const option2 of launchInfo.containerOptions ?? []) {
+    const flag = ".args[" + option2.index + "]";
+    const value = ".args[" + option2.valueIndex + "]";
+    if (option2.kind === "privileged" || option2.kind === "host-pid" || option2.kind === "cap" && (option2.value === "ALL" || option2.value === "SYS_ADMIN")) {
       add(
         "HIGH",
         "DOCKER_PRIVILEGED",
         flag,
         "A privileged container option weakens isolation. Remove host privileges and grant only required capabilities."
       );
-    } else if (option.kind === "host-network") {
+    } else if (option2.kind === "host-network") {
       add(
         "WARN",
         "DOCKER_HOST_NET",
         flag,
         "The container shares the host network. Use an isolated network if possible."
       );
-    } else if (option.kind === "host-ipc") {
+    } else if (option2.kind === "host-ipc") {
       add(
         "WARN",
         "DOCKER_HOST_IPC",
         value,
         "The container requests host shared memory and IPC resources. Use a private IPC namespace."
       );
-    } else if (option.kind === "profile") {
+    } else if (option2.kind === "profile") {
       add(
         "HIGH",
         "DOCKER_SECURITY_PROFILE",
         value,
         "A container security option disables confinement. Keep the default protection or use a reviewed profile."
       );
-    } else if (option.kind === "cap" && reviewCapabilities.has(option.value)) {
+    } else if (option2.kind === "cap" && reviewCapabilities.has(option2.value)) {
       add(
         "WARN",
         "DOCKER_CAPABILITY",
         value,
-        "The container requests " + option.value + ". Remove this capability unless the server needs it."
+        "The container requests " + option2.value + ". Remove this capability unless the server needs it."
       );
-    } else if (option.kind === "device") {
+    } else if (option2.kind === "device") {
       add(
         "WARN",
         "DOCKER_DEVICE",
         value,
         "The container requests device access. Review the device and restrict the requested permissions."
       );
-    } else if (option.kind === "env-file") {
+    } else if (option2.kind === "env-file") {
       add(
         "INFO",
         "DOCKER_ENV_PASSTHROUGH",
         value,
         "An environment file is passed to the container. Review its variables separately. The scanner does not read it."
       );
-    } else if (option.kind === "host-env") {
+    } else if (option2.kind === "host-env") {
       add(
         "WARN",
         "DOCKER_ENV_PASSTHROUGH",
         value,
         "Podman requests the entire host environment. Pass only the variables required by the server."
       );
-    } else if (option.kind === "mount") {
-      const { source } = option;
+    } else if (option2.kind === "mount") {
+      const { source } = option2;
       if (broadDirectory(source, home) || /[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home))) {
         add(
           "HIGH",
@@ -9582,7 +9774,8 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   if (command2) {
     inspectShellAndContainer(command2, args, launchInfo, context, home, add);
   }
-  checkArguments(command2, args, add, launchInfo, options.layout);
+  const network = networkLaunch(launchInfo, args);
+  checkArguments(command2, args, add, network, options.layout);
   const unsafeScope = (value) => broadDirectory(value, home) || sensitiveHostPath(value, home) || env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME));
   if (runner !== "docker" && runner !== "podman") {
     toolArgs.forEach((arg, i) => {
@@ -9632,20 +9825,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory."
     );
   const serverFlagStart = launchInfo.containerOptions ? offset : 0;
-  const tlsIndex = args.findIndex((a, i) => i >= serverFlagStart && (a === "--insecure" || a === "--no-check-certificate"));
-  const tlsKey = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"].find(
-    (key) => key === "GIT_SSL_NO_VERIFY" ? /^(?:1|true)$/i.test(env[key] || "") : env[key] === "0"
-  );
-  if (tlsKey || tlsIndex !== -1) {
-    add(
-      "HIGH",
-      "TLS_DISABLED",
-      tlsKey ? envLocation(tlsKey) : ".args[" + tlsIndex + "]",
-      "A setting disables TLS verification. Remove the override and configure trusted certificates.",
-      void 0,
-      tlsKey
-    );
-  }
+  checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add);
   let unrestricted = launchInfo.denoAllIndex ?? -1;
   let broad = launchInfo.denoWriteIndex ?? -1;
   const capabilities = [];
@@ -9668,38 +9848,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     );
   }
   checkApprovals(server, policy, add);
-  const proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
-  const proxy = proxyKeys.find((k) => (env[k] ?? host[k])?.trim());
-  const wildcardNoProxy = ["NO_PROXY", "no_proxy"].find((k) => (env[k] ?? host[k])?.trim() === "*");
-  const nodeEnabled = (env.NODE_USE_ENV_PROXY ?? host.NODE_USE_ENV_PROXY) === "1" || (env.NODE_OPTIONS ?? host.NODE_OPTIONS ?? "").split(/\s+/).includes("--use-env-proxy") || launchInfo.useEnvProxy;
-  const bridgeEnabled = (name === "mcp-remote" || name === "supergateway") && toolArgs.includes("--enable-proxy");
-  const nodeLauncher = [
-    "node",
-    "npm",
-    "npx",
-    "pnpm",
-    "pnpx",
-    "yarn",
-    "bunx",
-    "bun",
-    "tsx",
-    "ts-node"
-  ].includes(runner);
-  const unknownNode = !known.has(name) && nodeLauncher;
-  if (wildcardNoProxy) {
-    add("WARN", "PROXY_REVIEW", envLocation(wildcardNoProxy), "NO_PROXY=* disables proxy routing for all destinations.", void 0, wildcardNoProxy);
-  } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
-    add("WARN", "PROXY_REVIEW", envLocation(...proxyKeys), "No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.");
-  } else if ((direct.has(name) || proxy && unknownNode) && !nodeEnabled && !bridgeEnabled) {
-    add(
-      "WARN",
-      "PROXY_REVIEW",
-      envLocation("NODE_USE_ENV_PROXY", "NODE_OPTIONS", proxy),
-      proxy ? "Proxy variables found. Verify routing and Node support for NODE_USE_ENV_PROXY=1." : "No proxy opt-in found. If a proxy is required, check the actual Node launch environment.",
-      void 0,
-      proxy
-    );
-  }
+  checkProxy(launchInfo, context, toolArgs, options, envLocation, add);
   if (floating) add("WARN", "UNPINNED", ".args", "Pin the runner package or image to an exact version.");
   if (name === "mcp-server-fetch" && !toolArgs.includes("--no-readability-js"))
     add(
@@ -9709,7 +9858,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
   checkEnvironment(configured, env, args, command2, add, options.layout);
-  return { launch: launchInfo, context, capabilities, unrestrictedGit };
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network };
 }
 
 // scanner/src/baseline.ts
@@ -9754,17 +9903,17 @@ function serialize(baseline, current) {
   if (Buffer.byteLength(text) + 1 > MAX_BYTES) inputError("COMPARISON_LIMIT");
   return text;
 }
-function endpoint(value) {
+function endpoint(value, allowWebSocket = false) {
   try {
     const { protocol, host, pathname } = new URL(value);
-    if (host && (protocol === "http:" || protocol === "https:")) return [protocol, host, pathname];
+    if (host && (protocol === "http:" || protocol === "https:" || allowWebSocket && (protocol === "ws:" || protocol === "wss:"))) return [protocol, host, pathname];
   } catch {
   }
   return null;
 }
-function identity({ server, launch: launch2, context }) {
+function identity({ server, launch: launch2, context, network }) {
   const urls = [server.url, server.serverUrl, server.httpUrl].filter((v) => Boolean(v?.trim()));
-  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0]) : null;
+  if (urls.length) return !server.command && urls.length === 1 ? endpoint(urls[0], true) : null;
   const { runner, packages, scriptIndex, targetIndex, name } = launch2;
   if (context.unresolved !== void 0 || launch2.inlineIndex !== void 0 || launch2.shellCommand !== void 0 || runner === "cmd") return null;
   const args = server.args ?? [];
@@ -9774,7 +9923,7 @@ function identity({ server, launch: launch2, context }) {
     return image ? [...base, "image", image] : null;
   }
   if (runner === "docker" || runner === "podman") return null;
-  const bridge = serverName(launch2) === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
+  const bridge = network.upstream ? endpoint(network.upstream.value) : serverName(launch2) === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
   if (bridge === null) return null;
   if (packages?.length) {
     const requests = sorted(packages.map((p) => p.ecosystem + ":" + p.name));
@@ -9788,7 +9937,7 @@ function identity({ server, launch: launch2, context }) {
       const url = endpoint(script);
       return url && [...base, "remote script", url];
     }
-    return [...base, "script", script];
+    return network.upstream ? [...base, "script", script, bridge] : [...base, "script", script];
   }
   if (packages) return null;
   return [...base, "command", name, bridge];
@@ -9948,18 +10097,20 @@ var Capture = class {
       for (const root of splitScopePaths(value)) directory(root, point);
     }
     const capabilities = [];
-    for (const option of launch2.containerOptions ?? []) {
-      const point = locate?.(".args", option.valueIndex);
-      if (option.kind === "mount") {
-        directory(option.source, point, "mount-read");
-        if (!option.readOnly) directory(option.source, point, "mount-write");
-      } else if (option.kind === "env-file" || option.kind === "host-env") {
-        const source = option.kind === "env-file" ? ["env-file", option.value] : ["host-env"];
+    if (entry.network.wildcard !== void 0)
+      capabilities.push(grant("CAPABILITY", "wildcard-bind", locate?.(".args", entry.network.wildcard)));
+    for (const option2 of launch2.containerOptions ?? []) {
+      const point = locate?.(".args", option2.valueIndex);
+      if (option2.kind === "mount") {
+        directory(option2.source, point, "mount-read");
+        if (!option2.readOnly) directory(option2.source, point, "mount-write");
+      } else if (option2.kind === "env-file" || option2.kind === "host-env") {
+        const source = option2.kind === "env-file" ? ["env-file", option2.value] : ["host-env"];
         forwarded.push(grant("FORWARDED_ENV", source, point));
-      } else if (option.kind === "device") {
-        for (const access of deviceGrants(option.value)) capabilities.push(grant("CAPABILITY", access, point));
+      } else if (option2.kind === "device") {
+        for (const access of deviceGrants(option2.value)) capabilities.push(grant("CAPABILITY", access, point));
       } else {
-        const access = option.kind === "cap" || option.kind === "profile" ? [option.kind, option.value] : option.kind;
+        const access = option2.kind === "cap" || option2.kind === "profile" ? [option2.kind, option2.value] : option2.kind;
         capabilities.push(grant("CAPABILITY", access, point));
       }
     }
@@ -10055,11 +10206,11 @@ function expansions(previous, current, salt) {
     const item = after.find((k) => !old.has(k));
     if (item) changes.set(kind, item);
   }
-  const wildcard = digest(salt, "AUTO_APPROVE", "*");
+  const wildcard2 = digest(salt, "AUTO_APPROVE", "*");
   const except = digest(salt, "AUTO_APPROVE", allExcept);
-  if (!previous.approvals.includes(wildcard)) {
+  if (!previous.approvals.includes(wildcard2)) {
     const scope = (values) => values.filter((v) => v !== except);
-    const approval = state.approvals.includes(wildcard) ? wildcard : wider(
+    const approval = state.approvals.includes(wildcard2) ? wildcard2 : wider(
       scope(previous.approvals),
       previous.approvals.includes(except),
       scope(state.approvals),
@@ -10350,10 +10501,13 @@ function remoteAuth(raw, client2, prefix) {
     if (typeof secret === "string") auth.clientSecret = { key: secretKey, value: secret };
     else if (secret !== void 0) auth.invalid = true;
     if (client2 === "Gemini CLI" || client2 === "LibreChat") {
-      const key = client2 === "Gemini CLI" ? "tokenUrl" : "token_url";
-      const value = raw.oauth[key];
-      if (typeof value === "string") auth.tokenEndpoint = { key, value };
-      else if (value !== void 0) auth.invalid = true;
+      const keys = client2 === "Gemini CLI" ? ["authorizationUrl", "tokenUrl"] : ["authorization_url", "token_url"];
+      auth.endpoints = [];
+      for (const key of keys) {
+        const value = raw.oauth[key];
+        if (typeof value === "string") auth.endpoints.push({ key, value });
+        else if (value !== void 0) auth.invalid = true;
+      }
     }
   } else if (raw.oauth !== void 0) auth.invalid = true;
   if (client2 !== "LibreChat") return auth;
@@ -10429,7 +10583,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate);
       const { launch: launch2 } = evidence;
-      if (hasMaskedCredentials(server, launch2, layout)) incomplete2 = "REDACTED_VALUE";
+      if (hasMaskedCredentials(server, evidence.network, layout)) incomplete2 = "REDACTED_VALUE";
       if (options.observe && isMap2(entry)) {
         options.observe({
           server,

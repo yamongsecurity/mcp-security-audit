@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report explicit all-interface listeners with `WILDCARD_BIND` (WARN). Recognize more TLS and proxy settings and avoid HTTP warnings for `localhost.` and IPv4 loopback addresses mapped to IPv6. Compare WebSocket and selected bridge destinations and listener access in v1 baselines. Review [first comparison warnings](docs/policy.md#how-changes-are-matched) after upgrading.
 - Detect weakened Docker and Podman security profiles, host device and IPC access, selected added capabilities, Podman API socket mounts and environment forwarding. Ignore container option values when checking ordinary server flags. Track the new declared permissions in baseline comparisons.
 - Parse selected npm (`npx`, `npm exec` / `npm x`) and uv launcher options before identifying package targets. Normalize recognized PyPI package names consistently for package-specific findings and inventory. This can correct findings and baseline identities for previously misparsed launch arguments.
 - Detect Git credential storage paths as `FILESYSTEM_SCOPE` or `DOCKER_PRIVILEGED`. Track filesystem-server read-only restrictions as `DIRECTORY` permissions in baseline comparisons. Older v1 baselines do not contain these restrictions.
@@ -9,7 +10,7 @@
 - Check Qwen Code trust and Kiro MCP tool approvals, and apply each client's exclusions before reporting automatic approval. Track available MCP tool changes for Gemini CLI, Qwen Code and Kiro as a separate `MCP_TOOLS` permission in v1 baseline comparisons. Older baselines lack these restrictions.
 - Detect literal database passwords in server environment connection strings as `DB_PASSWORD` (HIGH), regardless of the variable name. Check OpenCode remote OAuth secrets and recognize its complete `{env:NAME}` and `{file:PATH}` references without reading referenced values.
 - Fix false `REMOTE_SECRET` findings for [LibreChat OpenID and Microsoft Graph token references](docs/scanning.md#librechat-token-references) in MCP headers. A literal key in a later header now points to the correct line in repository SARIF.
-- Report a non-loopback HTTP [OAuth token endpoint](docs/scanning.md#oauth-token-endpoints) in Gemini CLI or LibreChat as `INSECURE_REMOTE_URL` (HIGH), even when the MCP server URL uses HTTPS.
+- Report literal credentials in [OAuth authorization and token URLs](docs/scanning.md#oauth-endpoints) as `REMOTE_SECRET` (HIGH) and non-loopback HTTP endpoints in Gemini CLI and LibreChat as `INSECURE_REMOTE_URL` (HIGH), even when the MCP server URL uses HTTPS.
 - Check [Gemini CLI trust and Codex tool approvals](docs/scanning.md#tool-approval-settings) in scans and v1 baseline comparisons. Existing baselines can surface previously unrecorded approvals on the first comparison.
 - Explain [which client settings need preparation](docs/clients.md#what-to-prepare) and how to scan a deployment file or private export.
 

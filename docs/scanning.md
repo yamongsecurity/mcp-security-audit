@@ -159,16 +159,37 @@ For example, `Authorization: 'Bearer {{LIBRECHAT_OPENID_ACCESS_TOKEN}}'` contain
 
 The entire credential must match the reference exactly. A misspelled name or an appended literal still triggers a warning in an authorization header. The scanner continues checking later headers for literal credentials. These four names get no special treatment in [`oauth_headers`](https://github.com/LibreChat-AI/librechat.ai/blob/b776099692c8a23b05956b9b7cbaf124902a9921/content/docs/configuration/librechat_yaml/object_structure/mcp_servers.mdx#L674-L685), `oauth.client_secret` or an administrator's `apiKey.key`.
 
-### OAuth token endpoints
+<a id="oauth-token-endpoints"></a>
 
-A remote server can use HTTPS for MCP and still declare HTTP for OAuth token exchange. The scanner checks Gemini CLI `oauth.tokenUrl` and LibreChat `oauth.token_url` separately from the server URL. A non-loopback HTTP token URL triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers) and exit code 1 on a complete scan. Use the provider's HTTPS token endpoint. [OAuth 2.0 requires TLS for token requests](https://www.rfc-editor.org/rfc/rfc6749#section-3.2).
+### OAuth endpoints
 
-The scanner checks the declaration even if automatic authentication is disabled. It skips loopback hosts and browser callbacks such as `redirect_uri: http://localhost:3080/callback`. It does not follow redirects, discover endpoints or resolve environment variables. It cannot confirm whether the client accepts the configuration or sends a token.
+A remote server can use HTTPS for MCP and still declare an insecure OAuth endpoint. The scanner checks Gemini CLI `oauth.authorizationUrl` and `oauth.tokenUrl`, and LibreChat `oauth.authorization_url` and `oauth.token_url`, separately from the server URL. A non-loopback HTTP authorization or token endpoint triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers). A literal credential in one of those URLs also triggers `REMOTE_SECRET` (HIGH). A complete scan with a HIGH finding exits 1. Use HTTPS and a supported credential reference. OAuth authorization and token endpoints require TLS. [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-3.1) describes authorization endpoint security and [section 3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2) requires TLS for token requests.
 
-An unparseable URL or a variable standing in for the entire URL or host, such as `${TOKEN_URL}` or `http://${HOST}/token`, yields no transport finding. A non-string token URL produces `INVALID_ENTRY` and exit code 2. Findings from readable fields remain visible.
+The scanner checks declared authorization and token URLs even if automatic authentication is disabled. Browser callbacks such as `redirect_uri: http://localhost:3080/callback` are not authorization endpoints. It does not follow redirects, discover endpoints or resolve environment variables. It cannot confirm whether the client accepts the configuration or sends a token.
 
-- Gemini CLI [checks the configured token URL](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-provider.ts#L466-L511) and [rejects non-loopback HTTP](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-utils.ts#L187-L217) during authentication.
+An unparseable URL or a variable standing in for the entire URL or host, such as `${TOKEN_URL}` or `http://${HOST}/token`, yields no transport finding. A non-string authorization or token URL produces `INVALID_ENTRY` and exit code 2. Findings from readable fields remain visible.
+
+- Gemini CLI [checks both configured OAuth URLs](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-provider.ts#L466-L511) and [rejects non-loopback HTTP](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-utils.ts#L187-L217) during authentication.
 - LibreChat [resolves YAML environment references before checking the URL](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/data-provider/src/mcp.ts#L41-L53). Its [OAuth address checks](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/api/src/mcp/oauth/handler.ts#L1601-L1630) can also reject blocked destinations.
+
+### Listeners, bridges and TLS settings
+
+The scanner reports `WILDCARD_BIND` (WARN) when a recognized command explicitly requests `--host 0.0.0.0` or `--host ::` in a listening mode. It does not infer a default address or open separate launcher configuration files.
+
+| Launcher | When the scanner checks the bind address |
+| --- | --- |
+| `mcp-proxy` (Python) | A local command or named server is configured. The older `--sse-host` applies only when `--host` is absent. |
+| `mcpo` | A command follows `--` or a configuration file is named. The scanner also recognizes `-h`. |
+| Playwright MCP | An explicit numeric `--port` selects HTTP transport. |
+| Supergateway | `--stdio` serves a local command, [`--config` names a file with a command-line host override](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/docs/combine-multiple-mcp-servers.md#L37), or a remote input uses a listening `--outputTransport` such as `sse`. The [default output for remote input](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/src/cli.ts#L45-L64) is stdio. `--checkConfig` and `--printConfig` exit without starting a listener. |
+
+The warning describes the requested bind address. It does not prove that another machine can connect. A bind address alone cannot establish whether authentication, a reverse proxy, firewall rules or container port publishing protect a service. An API key declaration does not suppress the finding.
+
+`mcp-proxy` can also act as a client for an upstream URL or as a local server. The scanner treats the URL and `--no-verify-ssl` or `--verify-ssl false` as client-side settings when present before the child-command separator. Child command arguments after `--` do not configure the proxy. Playwright MCP's `--ignore-https-errors` is a browser setting that disables certificate checks for browser requests.
+
+[Git checks whether `GIT_SSL_NO_VERIFY` is present](https://github.com/git/git/blob/v2.51.0/http.c#L1373-L1374). Even `0`, `false` and an empty value disable verification. Remove the variable to restore default behavior. The scanner checks explicit assignments, including Docker and Podman `run -e NAME=value` and `--env NAME=value`. A bare name such as `-e NAME` does not supply a value for this check.
+
+Node's `NO_PROXY` format is client-specific. For supported Node proxy checks, an independent `*` item bypasses all proxy routing. A nonempty lowercase `no_proxy` overrides uppercase `NO_PROXY`. A setting does not prove where any individual request went. [Node.js 24.21.0](https://nodejs.org/download/release/v24.21.0/docs/api/http.html#no_proxy-format) documents its supported format.
 
 ### VS Code and Continue
 

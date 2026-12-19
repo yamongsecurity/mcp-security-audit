@@ -42,9 +42,10 @@
 
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
-| `INSECURE_REMOTE_URL` | HIGH | MCP 주소에 HTTP·WS를 사용하거나 [OAuth 토큰 주소](../scanning.md#oauth-token-endpoints)에 HTTP를 사용하면 경고합니다. 루프백 주소와 로그인 콜백은 제외합니다. Gemini CLI의 `oauth.tokenUrl`과 LibreChat의 `oauth.token_url`에는 HTTPS를, MCP 연결에는 HTTPS 또는 WSS를 사용하세요. 인증서 검증은 켜 두세요. |
-| `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0` 또는 `--insecure`처럼 인증서 검증을 끄는 설정입니다. 해당 옵션을 제거하고 신뢰할 인증서를 구성하세요. |
-| `PROXY_REVIEW` | WARN | `NO_PROXY=*`, 실행 도구의 프록시 적용 옵션 누락 등을 검토하세요. 서버가 실제로 상속하는 환경과 통신 경로는 별도 확인이 필요합니다. |
+| `INSECURE_REMOTE_URL` | HIGH | 루프백 이외의 MCP 주소에 HTTP·WS를 사용하거나 [OAuth 승인·토큰 주소](../scanning.md#oauth-endpoints)에 비루프백 HTTP를 사용하면 경고합니다. Gemini CLI와 LibreChat의 승인·토큰 주소에는 HTTPS를, MCP 연결에는 HTTPS 또는 WSS를 사용하세요. URL에 평문 인증정보를 적으면 `REMOTE_SECRET`도 발생합니다. 로그인 콜백은 OAuth 주소 검사에서 제외합니다. |
+| `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY` 지정, `--insecure`, `--no-check-certificate`, mcp-proxy 원격 접속의 `--no-verify-ssl`·`--verify-ssl false`, Playwright MCP의 `--ignore-https-errors`, Docker·Podman에 명시적으로 전달한 관련 환경변수 등이 TLS 검증을 끕니다. 해당 설정을 제거하고 신뢰할 인증서를 구성하세요. |
+| `PROXY_REVIEW` | WARN | 지원하는 Node 실행에서 프록시가 없거나 `NO_PROXY`가 우회 설정된 경우 등을 검토합니다. 목록에 단독 `*`가 있으면 모든 주소를 우회하며, Node에서는 소문자 `no_proxy`가 우선합니다. `--enable-proxy`는 mcp-remote에만 인정합니다. 설정만으로 실제 통신 경로를 알 수 없습니다. |
+| `WILDCARD_BIND` | WARN | [수신 모드](../scanning.md#listeners-bridges-and-tls-settings)의 mcp-proxy·mcpo·Playwright MCP·Supergateway가 `0.0.0.0` 또는 `::`로 모든 인터페이스에서 연결을 받도록 요청합니다. 로컬 연결만 필요하면 `127.0.0.1` 또는 `::1`을 사용하세요. 기존 기준선에는 수신 범위가 없을 수 있어 첫 비교에서 확대 경고가 나올 수 있습니다. 실제 외부 접속 가능 여부나 인증 상태는 판정하지 않습니다. |
 | `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
 | `DOCKER_HOST_NET` | WARN | 컨테이너가 호스트 네트워크를 사용합니다. 독립된 네트워크로 실행할 수 있는지 검토하세요. |
 | `DOCKER_SECURITY_PROFILE` | HIGH | `--security-opt`에서 `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`을 찾습니다. 격리를 유지하고 필요한 경우 범위를 제한한 프로필을 검토하세요. 호스트의 실제 프로필 적용 상태는 확인하지 않습니다. |
@@ -54,6 +55,8 @@
 | `DOCKER_ENV_PASSTHROUGH` | INFO / WARN | `--env-file`은 INFO, Podman의 `--env-host` 또는 `--env '*'` 전체 전달은 WARN입니다. 이 규칙은 파일을 열거나 환경변수 값을 조회하지 않습니다. 필요한 변수만 전달하세요. 단일 `--env KEY=value`는 이 규칙에 해당하지 않습니다. |
 
 Docker·Podman의 `run` 명령에서 이미지 이름 앞에 오는 옵션을 검사합니다. 옵션 값은 서버 플래그로 해석하지 않습니다. 이미지 이름 뒤의 인자는 서버에 전달되는 값으로 봅니다.
+
+`GIT_SSL_NO_VERIFY`는 값이 `0`이나 `false`여도 Git의 인증서 검증을 끕니다. 검증을 복원하려면 변수를 제거하세요.
 
 [기준선](../policy.md#how-changes-are-matched)은 Unix 장치의 호스트 경로와 요청 권한(`r`, `w`, `m`, 기본값 `rwm`)을 비교합니다. 그 밖의 장치 식별자와 환경 파일 경로는 입력한 문자열을 기준으로 비교합니다. Podman의 `--env-host`와 `--env '*'`는 같은 권한입니다. 권한 정보는 솔트를 적용한 해시로 저장합니다. 이전 v1 기준선에 없던 권한은 설정을 바꾸지 않아도 확대 경고가 나올 수 있으므로, 설정을 검토한 후 기준선을 갱신하세요.
 
