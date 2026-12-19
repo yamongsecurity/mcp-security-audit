@@ -2475,31 +2475,63 @@ test('auto-approval distinguishes destructive tool tokens from partial name matc
   }
 })
 
-test('Gemini CLI trust requires a boolean on an MCP server in a Gemini input', t => {
+test('Gemini CLI and Qwen Code trust require a boolean in the matching MCP settings', t => {
   const dir = temp(t)
   const home = temp(t)
-  const file = '.gemini/settings.json'
   const local = { command: 'node', args: ['server.js'] }
-  fs.mkdirSync(path.join(dir, '.gemini'))
-  fs.writeFileSync(path.join(dir, file), JSON.stringify({
+  const settings = {
     trust: true, mcpServers: {
       DEMO_ALIAS_PRIVATE: { ...local, trust: true },
       remote: { httpUrl: 'https://host.invalid', trust: true },
       off: { ...local, trust: false }, string: { ...local, trust: 'true' },
       list: { ...local, includeTools: ['writeFile'] },
+      limited: { ...local, trust: true, includeTools: ['read', 'writeFile(path)'], excludeTools: ['writeFile'] },
+      empty: { ...local, trust: true, includeTools: [] },
     },
-  }))
-  const scan = (...args) => execute(['--json', ...args], dir, { HOME: home, USERPROFILE: home })
-  for (const args of [[], ['--workspace', '.'], ['--path', file], ['--client', 'gemini-cli', '--path', file]]) {
-    const p = scan(...args)
-    assert.equal(p.status, 1)
-    const r = JSON.parse(p.stdout)
-    assert.equal(r.servers, 5)
-    assert.deepEqual(r.findings.map(f => [f.rule, f.severity, f.location.split('mcpServers')[1]]), [
-      ['AUTO_APPROVE', 'HIGH', '[1].trust'], ['AUTO_APPROVE', 'HIGH', '[2].trust'],
-    ])
   }
-  assert.deepEqual(JSON.parse(scan('--client', 'cursor', '--path', file).stdout).findings, [])
+  const scan = (...args) => execute(['--json', ...args], dir, { HOME: home, USERPROFILE: home })
+  for (const [folder, client, label] of [['.gemini', 'gemini-cli', 'Gemini CLI'], ['.qwen', 'qwen-code', 'Qwen Code']]) {
+    const file = folder + '/settings.json'
+    fs.mkdirSync(path.join(dir, folder))
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(settings))
+    for (const args of [[], ['--workspace', '.'], ['--path', file], ['--client', client, '--path', file]]) {
+      const p = scan(...args)
+      assert.equal(p.status, 1)
+      const r = JSON.parse(p.stdout)
+      assert.equal(r.servers, 7)
+      assert.equal(r.coverage.status, 'COMPLETE')
+      assert.deepEqual(r.findings.map(f => [f.rule, f.severity, f.location.split('mcpServers')[1]]), [
+        ['AUTO_APPROVE', 'HIGH', '[1].trust'], ['AUTO_APPROVE', 'HIGH', '[2].trust'],
+        ['AUTO_APPROVE', 'WARN', '[6].trust'],
+      ])
+      assert.ok(r.findings.every(f => f.message.includes(label)))
+    }
+    assert.deepEqual(JSON.parse(scan('--client', 'cursor', '--path', file).stdout).findings, [])
+    fs.unlinkSync(path.join(dir, file))
+  }
+})
+
+test('Kiro ignores disabled tools before summarizing automatic approvals', t => {
+  const dir = temp(t)
+  const file = '.kiro/settings/mcp.json'
+  fs.mkdirSync(path.join(dir, '.kiro/settings'), { recursive: true })
+  const write = 'write_DEMO_TOOL_PRIVATE'
+  const server = autoApprove => ({ command: 'node', autoApprove, disabledTools: [write] })
+  fs.writeFileSync(path.join(dir, file), JSON.stringify({ mcpServers: {
+    blocked: server([write]), limited: server([write, 'read']), open: server(['*']),
+  } }, null, 2))
+  for (const args of [[], ['--workspace', '.'], ['--path', file], ['--client', 'kiro', '--path', file]]) {
+    const p = execute([...args, '--json', '--inventory'], dir)
+    assert.equal(p.status, 1)
+    const report = JSON.parse(p.stdout)
+    assert.deepEqual(report.inventory.map(item => item.findingCount), [0, 1, 1])
+    assert.deepEqual(report.findings.map(f => [f.rule, f.severity]), [['AUTO_APPROVE', 'WARN'], ['AUTO_APPROVE', 'HIGH']])
+  }
+  const other = execute(['--client', 'cursor', '--path', file, '--json'], dir)
+  assert.deepEqual(JSON.parse(other.stdout).findings.map(f => f.severity), ['HIGH', 'HIGH', 'HIGH'])
+  const sarif = execute([...repoArgs, '--path', file], dir)
+  const lines = fs.readFileSync(path.join(dir, file), 'utf8').split('\n')
+  assert.deepEqual(JSON.parse(sarif.stdout).runs[0].results.map(r => lines[point(r)[2] - 1].trim()), ['"read"', '"*"'])
 })
 
 test('Codex approval modes respect tool overrides and visibility without printing private names', t => {
@@ -2903,6 +2935,56 @@ test('Codex tool comparisons respect deny precedence, allow list removal and for
   assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['CODEX_TOOLS'], ['FORWARDED_ENV', 'CODEX_TOOLS']])
   save('', '', '"DEMO_ENV_PRIVATE"')
   assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['CODEX_TOOLS'], ['CODEX_TOOLS']])
+})
+
+test('tool availability and automatic approval widen independently in private MCP baselines', t => {
+  for (const client of ['gemini-cli', 'qwen-code', 'kiro']) {
+    const { write, emit, run, args, dir } = comparisonFixture(t, ['--client', client, '--path', 'copy.json'])
+    const save = fields => write('copy.json', { mcpServers: { demo: { command: 'demo', ...fields } } })
+    const tool = 'write_DEMO_TOOL_PRIVATE'
+    const field = client === 'kiro' ? 'disabledTools' : 'excludeTools'
+    const denied = { [field]: [tool] }
+    const approved = client === 'kiro' ? { autoApprove: ['*'] } : { trust: true }
+    save(denied)
+    const baseline = emit()
+    assert.equal(baseline.baselineVersion, 1)
+    assert.equal(baseline.servers[0].tools.length, 1)
+    save({})
+    const expanded = run()
+    assert.deepEqual(expanded.comparison.changes.map(c => c.permissions), [['MCP_TOOLS']])
+    assert.deepEqual(expanded.findings.map(f => f.rule), ['PERMISSION_EXPANSION'])
+    save({ ...denied, ...approved })
+    assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['AUTO_APPROVE']])
+    emit(1)
+    save(approved)
+    assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['AUTO_APPROVE', 'MCP_TOOLS']])
+    save(denied)
+    assert.deepEqual(run().comparison.changes, [])
+    if (client === 'kiro') {
+      save({ ...denied, autoApprove: [tool] })
+      assert.deepEqual(emit().servers[0].approvals, [])
+      save({ autoApprove: [tool] })
+      assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['AUTO_APPROVE', 'MCP_TOOLS']])
+    } else {
+      save({ includeTools: ['read', tool], ...denied })
+      emit()
+      save({ includeTools: ['read(path)'] })
+      assert.deepEqual(run().comparison.changes, [])
+      save({ includeTools: ['read', tool] })
+      assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['MCP_TOOLS']])
+      const result = execute([...args, ...repoArgs], dir)
+      assert.deepEqual(JSON.parse(result.stdout).runs[0].results.map(point), [['PERMISSION_EXPANSION', 'copy.json', 7]])
+      save({})
+      assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['MCP_TOOLS']])
+      save({ includeTools: [] })
+      assert.deepEqual(run().comparison.changes, [])
+    }
+    save({ ...approved, [field]: [42] })
+    const invalid = run([], 2)
+    assert.equal(invalid.comparison.status, 'INCOMPLETE')
+    assert.equal(invalid.errors[0].code, 'INVALID_ENTRY')
+    assert.ok(invalid.findings.some(f => f.rule === 'AUTO_APPROVE'))
+  }
 })
 
 test('approval comparisons track Gemini trust and Codex prompt exceptions in private v1 baselines', t => {

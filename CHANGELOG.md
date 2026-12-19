@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Check Qwen Code trust and Kiro MCP tool approvals, and apply each client's exclusions before reporting automatic approval. Track available MCP tool changes for Gemini CLI, Qwen Code and Kiro as a separate `MCP_TOOLS` permission in v1 baseline comparisons. Older baselines lack these restrictions.
 - Detect literal database passwords in server environment connection strings as `DB_PASSWORD` (HIGH), regardless of the variable name. Check OpenCode remote OAuth secrets and recognize its complete `{env:NAME}` and `{file:PATH}` references without reading referenced values.
 - Fix false `REMOTE_SECRET` findings for [LibreChat OpenID and Microsoft Graph token references](docs/scanning.md#librechat-token-references) in MCP headers. A literal key in a later header now points to the correct line in repository SARIF.
 - Report a non-loopback HTTP [OAuth token endpoint](docs/scanning.md#oauth-token-endpoints) in Gemini CLI or LibreChat as `INSECURE_REMOTE_URL` (HIGH), even when the MCP server URL uses HTTPS.

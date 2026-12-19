@@ -24,7 +24,7 @@
 | `FILESYSTEM_SCOPE` | HIGH | 루트, 홈 디렉터리 전체 또는 `~/.ssh` 등 민감한 경로가 포함됩니다. 필요한 작업 폴더만 허용하고 목록의 각 경로를 확인하세요. |
 | `GIT_SCOPE` | HIGH | `mcp-server-git`에 저장소 범위가 없습니다. `--repository ./checkout`처럼 대상 저장소를 명시하세요. |
 | `MEMORY_PATH` | HIGH | 메모리 서버의 `MEMORY_FILE_PATH`가 비어 있거나 없습니다. 개인 전용 경로를 정하고 실제 파일 권한도 점검하세요. |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove`·`alwaysAllow`, Gemini CLI의 `trust: true`, Codex의 `approve`를 검사합니다. 전체 승인이나 `writeFile` 같은 위험 도구는 HIGH, 일반 도구만 승인하면 WARN입니다. [도구별 재정의와 제외 목록](../scanning.md#tool-approval-settings)을 확인하고 불필요한 자동 승인을 해제하세요. |
+| `AUTO_APPROVE` | HIGH / WARN | `autoApprove`·`alwaysAllow`, Gemini CLI·Qwen Code의 `trust: true`, Codex의 `approve`를 검사합니다. 전체 승인이나 `writeFile` 같은 위험 도구는 HIGH, 일반 도구만 승인하면 WARN입니다. Gemini CLI·Qwen Code의 제외 목록과 Kiro의 비활성 도구를 반영합니다. [도구별 재정의와 제외 목록](../scanning.md#tool-approval-settings)을 확인하고 불필요한 자동 승인을 해제하세요. |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno 전체 권한이나 `--no-sandbox` 등은 HIGH, 광범위한 쓰기 권한 등은 WARN입니다. 격리를 유지하고 필요한 권한만 남기세요. |
 
 ## 실행 명령
@@ -65,7 +65,7 @@
 | 규칙 | 기본 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
 | `NEW_SERVER` | WARN | 새로운 실행 대상이나 추가 인스턴스입니다. 제공자와 실행 명령, 요청 권한을 확인하세요. |
-| `PERMISSION_EXPANSION` | WARN | 서버 활성화, 디렉터리 범위 확대, 도구나 환경변수 전달 추가 등이 있습니다. 변경 목적에 필요한 항목만 남기세요. |
+| `PERMISSION_EXPANSION` | WARN | 서버 활성화, 디렉터리 범위 확대, 사용 가능한 MCP 도구 확대(`MCP_TOOLS`), 전달할 환경변수 추가 등이 있습니다. 변경 목적에 필요한 항목만 남기세요. |
 | `AMBIGUOUS_SERVER` | WARN | 기존 서버와 현재 서버의 대응 관계를 확정하기 어렵습니다. 설정을 개별 검토하세요. 정책 예외로 숨길 수 없습니다. |
 
 [변경 정책](../policy.md)으로 세 규칙의 심각도를 높일 수 있습니다. `SERVER_REMOVED`는 삭제를 기록하는 변경 항목이며 자체 경고는 발생시키지 않습니다. [영문 규칙 문서](../rules.md)에 규칙별 비교 예제와 세부 한계가 있습니다.

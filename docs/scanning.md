@@ -101,6 +101,8 @@ Save prepared inputs under `~/.mcp-security-audit/clients/` for your account or 
 | Zed | macOS/Linux `~/.config/zed/settings.json`, Windows `%APPDATA%\Zed\settings.json` (`context_servers`) |
 | Continue | `~/.continue/config.json` (`mcpServers` and `experimental.modelContextProtocolServers`) and [`~/.continue/config.yaml`](https://docs.continue.dev/reference) (inline `mcpServers` array), plus [MCP directories](#vs-code-and-continue) |
 | Gemini CLI | `~/.gemini/settings.json` and `./.gemini/settings.json` (`mcpServers`) |
+| [Kiro](https://kiro.dev/docs/mcp/configuration/) | `~/.kiro/settings/mcp.json` and `./.kiro/settings/mcp.json` (`mcpServers`) |
+| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/settings/) | `~/.qwen/settings.json` and `./.qwen/settings.json` (`mcpServers`) |
 | [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml` ([`CODEX_HOME`](https://developers.openai.com/codex/config-advanced/) overrides `~/.codex`) and `./.codex/config.toml` |
 
 The scanner uses the platform's application settings directory for paths starting with `Code/`. On Linux, it respects `XDG_CONFIG_HOME` for application settings.
@@ -271,9 +273,17 @@ The scanner reports `PARTIAL` if a limit leaves a directory unexplored, even if 
 
 ## Tool approval settings
 
-The [`AUTO_APPROVE` rule](rules.md#access-and-approvals) checks declarations even on disabled servers. A tool allowlist alone never triggers it. A default that covers an open set of tools is HIGH. For a finite set the scanner reports HIGH for names such as `writeFile` or `executeSQL` and WARN for ordinary names such as `readFile`. One finding summarizes the client setting for each server, prioritizing a risky tool. Tool names stay out of the report.
+The [`AUTO_APPROVE` rule](rules.md#access-and-approvals) checks declarations even on disabled servers. A tool allowlist alone never triggers it. A default that covers an open set of tools is HIGH. For a finite set the scanner reports HIGH for names such as `writeFile` or `executeSQL` and WARN for ordinary names such as `readFile`. Gemini CLI and Qwen Code exclusions, and Kiro's disabled tools, are applied before approvals are counted. If exclusions leave no approved tools in a finite allowlist, the scanner does not report `AUTO_APPROVE`. One finding summarizes the client setting for each server, prioritizing a risky tool. Tool names stay out of the report.
+
+Adding `writeFile` to a server’s tool allowlist can make it available while still requiring confirmation. Automatically approving that tool can also remove the confirmation step. [Baseline comparison](policy.md#how-changes-are-matched) reports the two changes separately as `MCP_TOOLS` and `AUTO_APPROVE` for Gemini CLI, Qwen Code and Kiro.
 
 **Gemini CLI** checks apply to `mcpServers` in `.gemini/settings.json` and files selected with `--client gemini-cli`. Boolean [`trust: true`](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md#L175-L184) can skip confirmation for local or remote servers in a [trusted folder](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/tools/mcp-tool.ts#L346-L355). The scanner applies [`includeTools` and `excludeTools`](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/tools/mcp-client.ts#L2815-L2840) with exclusions taking precedence. A quoted `"true"` is not a boolean. Remove `trust` or set it to `false` to restore the normal confirmation policy.
+
+**Qwen Code** also uses [per-server settings](https://github.com/QwenLM/qwen-code/blob/5dd8f77f88e78a392a7dc55c813816a3510dc94a/docs/users/configuration/settings.md#L775-L778) under `mcpServers`. Setting [`trust: true`](https://github.com/QwenLM/qwen-code/blob/5dd8f77f88e78a392a7dc55c813816a3510dc94a/packages/core/src/tools/mcp-tool.ts#L404-L420) can skip confirmation in a trusted workspace. [`excludeTools` takes precedence over `includeTools`](https://github.com/QwenLM/qwen-code/blob/5dd8f77f88e78a392a7dc55c813816a3510dc94a/packages/core/src/tools/mcp-client.ts#L3337-L3351). Both Gemini CLI and Qwen Code accept a function signature such as `writeFile(path)` in `includeTools`. Excluding `writeFile` removes it from the approved set.
+
+**Kiro** omits tools listed in [`disabledTools`](https://kiro.dev/docs/mcp/configuration/). For example, if `autoApprove` includes `readFile` and `writeFile` but `disabledTools` includes `writeFile`, only `readFile` contributes to the warning (WARN). The wildcard `["*"]` covers all remaining tools (HIGH). [Untrusted workspaces still prompt](https://kiro.dev/docs/mcp/usage/).
+
+Automatic discovery, workspace scans and `--path` recognize `.gemini/settings.json`, `.qwen/settings.json` and `.kiro/settings/mcp.json`. For renamed copies, use `--client gemini-cli`, `--client qwen-code` or `--client kiro` with `--path`. Use the same selection when capturing and comparing a baseline.
 
 **Codex** can [skip confirmation](https://github.com/openai/codex/blob/d9658ce5b515569638b8188af654f99de1939d6a/codex-rs/codex-mcp/src/mcp/mod.rs#L98-L116) when `default_tools_approval_mode` or `tools.<name>.approval_mode` is `"approve"`. An explicit [tool mode overrides the server default](https://github.com/openai/codex/blob/d9658ce5b515569638b8188af654f99de1939d6a/codex-rs/codex-mcp/src/server.rs#L592-L618). The scanner considers only tools in `enabled_tools` when present, then removes `disabled_tools`. It does not count `auto`, `writes` or `prompt` as explicit automatic approval.
 
@@ -284,7 +294,9 @@ default_tools_approval_mode = "prompt"
 tools.writeFile.approval_mode = "approve"
 ```
 
-This example produces HIGH on the last line. Change `"approve"` to `"prompt"` to require confirmation. The scanner cannot establish folder trust, active tools or the combined policy across files. See [how approval changes affect baselines](policy.md#how-changes-are-matched).
+This example produces HIGH on the last line. Change `"approve"` to `"prompt"` to require confirmation. The scanner cannot establish folder trust, active tools or the combined policy across files.
+
+**Upgrading from an earlier scanner.** A v1 baseline captured before tool filters were tracked for Gemini CLI, Qwen Code and Kiro cannot show that one of those restrictions was removed. Review the settings and [capture a fresh baseline](policy.md#create-and-compare-a-baseline) from a known safe state.
 
 ## Scanning dotfiles
 

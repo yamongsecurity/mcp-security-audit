@@ -91,11 +91,14 @@ export function explicitInput(source: string, file: string): Input {
   const client = file.toLowerCase().endsWith('.toml') ? 'Codex' : null
   const normalized = path.resolve(file)
   const name = path.basename(normalized)
-  const parent = path.basename(path.dirname(normalized))
+  const directory = path.dirname(normalized)
+  const parent = path.basename(directory)
   const project = name === '.mcp.json' || (name === 'mcp.json' && parent === '.github')
   // Apply client rules at conventional paths without changing the
   // inventory label or the identity used by existing file baselines.
   const clientHint = name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
+    name === 'settings.json' && parent === '.qwen' ? 'Qwen Code' :
+    name === 'mcp.json' && parent === 'settings' && path.basename(path.dirname(directory)) === '.kiro' ? 'Kiro' :
     name === 'librechat.yaml' ? 'LibreChat' : undefined
   const layout = project ? 'shared-mcp' : name === 'opencode.json' || name === 'opencode.jsonc' ? 'opencode' : undefined
   return { source, file, origin: { client, scope: 'unknown', clientHint }, layout }

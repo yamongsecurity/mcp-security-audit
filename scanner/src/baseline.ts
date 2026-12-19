@@ -6,7 +6,7 @@ import type { Context, Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import { containerAccess, mountSource, normalizePosixPath, scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
-import type { ToolPolicy } from './approvals'
+import { approvalLists, type ToolPolicy } from './approvals'
 
 interface Observation {
   server: Server
@@ -42,9 +42,11 @@ export interface Baseline {
   servers: State[]
 }
 
-export type Permission = 'ENABLEMENT' | 'AUTO_APPROVE' | 'CODEX_TOOLS' | 'FORWARDED_ENV' | 'DIRECTORY' | 'CAPABILITY'
+type ToolPermission = 'CODEX_TOOLS' | 'MCP_TOOLS'
+export type Permission = 'ENABLEMENT' | 'AUTO_APPROVE' | ToolPermission | 'FORWARDED_ENV' | 'DIRECTORY' | 'CAPABILITY'
 export interface Current {
   state: State
+  toolPermission?: ToolPermission
   location: string
   ancestors: Map<string, string[]>
   points: Map<string, Point>
@@ -183,25 +185,26 @@ export class Capture {
     // tool map a literal '*' key still denotes a single exact name.
     const toolName = (name: string) => name === '*' ? [name] : name
     if (policy?.broad) {
-      const { field, except } = policy.broad
-      const point = locate?.(field)
+      const { field, member, except } = policy.broad
+      const point = locate?.(field, member)
       approvals.push(grant('AUTO_APPROVE', except.size ? allExcept : '*', point))
       for (const name of except) approvals.push(grant('AUTO_APPROVE', toolName(name), point))
     } else if (policy?.approved.size) {
       for (const [name, source] of policy.approved)
         approvals.push(grant('AUTO_APPROVE', toolName(name), locate?.(source.field, source.member)))
     } else {
-      for (const field of ['autoApprove', 'alwaysAllow'] as const)
+      for (const field of approvalLists(policy))
         names(server[field]).forEach((name, i) => approvals.push(grant('AUTO_APPROVE', name, locate?.('.' + field, i))))
     }
     const codex = origin.client === 'Codex'
-    const restricted = policy?.codex?.restricted ?? false
+    const restricted = policy?.tools.restricted ?? false
+    const toolPermission = policy ? (codex ? 'CODEX_TOOLS' : 'MCP_TOOLS') : undefined
     const tools: string[] = []
-    if (policy?.codex) {
-      const field = restricted ? '.enabled_tools' : '.disabled_tools'
-      for (const [name, i] of policy.codex.names) tools.push(grant('CODEX_TOOLS', name, locate?.(field, i)))
+    if (policy && toolPermission) {
+      const { field, names } = policy.tools
+      for (const [name, i] of names) tools.push(grant(toolPermission, name, locate?.(field, i)))
+      mark(toolPermission, locate?.(field))
     }
-    mark('CODEX_TOOLS', locate?.('.disabled_tools'))
     const forwarded: string[] = []
     if (codex && Array.isArray(raw.env_vars)) {
       raw.env_vars.forEach((value, i) => {
@@ -267,6 +270,6 @@ export class Capture {
       tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
-    this.current.push({ state, location, ancestors, points })
+    this.current.push({ state, toolPermission, location, ancestors, points })
   }
 }

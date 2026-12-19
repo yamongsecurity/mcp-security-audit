@@ -13,7 +13,7 @@ Estas reglas requieren una línea base y complementan los hallazgos de configura
 | Regla | Qué detecta | Qué revisar |
 |---|---|---|
 | `NEW_SERVER` · WARN | Aparece un destino nuevo o una instancia adicional. | Revise el origen, el comando de inicio y los permisos antes de aprobarlo. |
-| `PERMISSION_EXPANSION` · WARN | Un servidor existente obtiene más acceso, por ejemplo una ruta más amplia, otra variable reenviada o más capacidades. | Reduzca los permisos innecesarios y confirme el cambio concreto. |
+| `PERMISSION_EXPANSION` · WARN | Un servidor existente obtiene más acceso, por ejemplo una ruta más amplia, nuevas herramientas MCP disponibles (`MCP_TOOLS`), otra variable reenviada o más capacidades. | Reduzca los permisos innecesarios y confirme el cambio concreto. |
 | `AMBIGUOUS_SERVER` · WARN | No se puede asociar con seguridad una instancia actual y la anterior. | Compare las declaraciones manualmente. No confíe en el alias o el orden de la lista para identificar servidores. |
 
 Los servidores eliminados se anotan como `SERVER_REMOVED`, pero esa categoría no es un hallazgo por sí sola. Una inspección incompleta no permite inferir eliminaciones. Las excepciones de política deben aprobar un único identificador de cambio y vencen en la fecha indicada. Consulte la [guía de línea base](../policy.md).
@@ -44,7 +44,7 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `FILESYSTEM_SCOPE` | HIGH cuando una ruta concede acceso a `/`, a una unidad completa, al directorio personal o a datos como `~/.ssh`. | Limite el acceso a un directorio de trabajo específico, por ejemplo `./docs`. Se evalúa el texto de la ruta, sin resolver enlaces ni permisos del sistema. |
 | `GIT_SCOPE` | HIGH si `mcp-server-git` no declara una restricción de repositorio. | Indique `--repository ./checkout` o `-r ./checkout`. Esto no verifica el contenido real del repositorio. |
 | `MEMORY_PATH` | HIGH si `@modelcontextprotocol/server-memory` no tiene `MEMORY_FILE_PATH` no vacío. | Configure una ubicación privada, por ejemplo `./private/memory.jsonl`, y revise sus permisos por separado. El escáner no abre el archivo. |
-| `AUTO_APPROVE` | Se comprueban `autoApprove`, `alwaysAllow`, `trust: true` de Gemini CLI y `approve` de Codex. HIGH para aprobación general o herramientas como `writeFile`. WARN si solo se aprueban herramientas como `readFile`. | Revise las [exclusiones y los ajustes por herramienta](../scanning.md#tool-approval-settings) y quite las aprobaciones automáticas innecesarias. |
+| `AUTO_APPROVE` | Se comprueban `autoApprove`, `alwaysAllow`, `trust: true` de Gemini CLI y Qwen Code, y `approve` de Codex. HIGH para aprobación general o herramientas como `writeFile`. WARN si solo se aprueban herramientas como `readFile`. Se aplican las exclusiones de Gemini CLI y Qwen Code y las herramientas desactivadas de Kiro. | Revise las [exclusiones y los ajustes por herramienta](../scanning.md#tool-approval-settings) y quite las aprobaciones automáticas innecesarias. |
 | `UNSAFE_CAPABILITY` | HIGH para `deno run -A`, `--allow-all`, `--no-sandbox` o `--dangerously-skip-permissions`. WARN para permisos amplios como `--allow-write`. | Mantenga el aislamiento y conceda únicamente los permisos necesarios. El significado de opciones depende del ejecutable. |
 
 ## Inicio y ejecución
