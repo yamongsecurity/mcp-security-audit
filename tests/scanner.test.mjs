@@ -2495,6 +2495,7 @@ test('only direct downloads into Python program input supersede the shell warnin
     script, 'wget -O - "' + url + '"|/usr/bin/python3.12 -u - arg',
     'wget --output-document=- ' + url + ' | python -I',
     'curl -fsSL ' + url + ' | python3 -', 'curl ' + url + ' | "python3" -B && echo done',
+    'curl ' + url + ' |\n python3 -W ignore -X utf8 -', 'curl ' + url + ' | python3 -- -',
   ]) assert.deepEqual(rules('bash', ['-lc', command]), ['REMOTE_CODE_PIPE'], command)
   assert.deepEqual(rules('npx', ['--call=' + script]), ['REMOTE_CODE_PIPE'])
   assert.deepEqual(rules('sh', ['-c', script, 'positional']), ['REMOTE_CODE_PIPE'])
@@ -2504,6 +2505,8 @@ test('only direct downloads into Python program input supersede the shell warnin
       .map(tail => script + tail),
     'echo "' + script + '"', 'echo ' + script, 'echo ok # ' + script,
     'wget ' + url + ' | python3', 'curl -o saved ' + url + ' | python3',
+    'wget -qO- --output-document=saved ' + url + ' | python3',
+    script + ' -X utf8 -- parse.py', script + ' -W ignore -m json.tool', script + ' -X',
     'curl ' + url + ' || python3', 'curl ' + url + ' | cat | python3',
     'curl ' + url + ' ; cat data | python3', 'curl ' + url + ' \\| python3',
   ]) assert.deepEqual(rules('bash', ['-c', command]), ['SHELL_WRAPPER'], command)

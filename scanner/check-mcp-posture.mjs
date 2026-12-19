@@ -9660,10 +9660,19 @@ function stdoutDownload([command2, ...args]) {
   if (!command2 || !args.some((arg) => /^https?:\/\//i.test(arg))) return false;
   const bin = basename(command2).toLowerCase();
   if (bin === "wget") {
-    return args.some((arg, i) => /^-[a-zA-Z]*O-$/.test(arg) || arg === "--output-document=-" || (/^-[a-zA-Z]*O$/.test(arg) || arg === "--output-document") && args[i + 1] === "-");
+    let output2;
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === "--") break;
+      const short = /^-[a-zA-Z]*?O(.*)$/.exec(arg);
+      if (short || arg === "--output-document") output2 = short?.[1] || args[++i];
+      else if (arg.startsWith("--output-document=")) output2 = arg.slice("--output-document=".length);
+    }
+    return output2 === "-";
   }
   if (bin !== "curl") return false;
   for (const [i, arg] of args.entries()) {
+    if (arg === "--") break;
     if (/^--(?:remote-name(?:-all)?|head)$/.test(arg)) return false;
     if (arg.startsWith("--output=") && arg !== "--output=-") return false;
     const short = /^-[a-zA-Z]*?([oOI])(.*)$/.exec(arg);
@@ -9674,8 +9683,14 @@ function stdoutDownload([command2, ...args]) {
 }
 function pythonReadsProgram([command2, ...args]) {
   if (!command2 || !pythonBin.test(basename(command2).toLowerCase())) return false;
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (arg === "-") return true;
+    if (arg === "--") return i + 1 === args.length || args[i + 1] === "-";
+    if (/^-[WX]/.test(arg)) {
+      if (arg.length === 2 && ++i === args.length) return false;
+      continue;
+    }
     if (!/^-[bBdEiIOPqRsSuvx]+$/.test(arg)) return false;
   }
   return true;
@@ -9705,6 +9720,7 @@ function pythonPipe(script) {
       if (word !== void 0) words.push(word);
       word = void 0;
       if (" 	\r".includes(c)) continue;
+      if (c === "\n" && fromDownload && !words.length) continue;
       if (fromDownload && pythonReadsProgram(words)) return true;
       fromDownload = c === "|" && script[i + 1] !== "|" && stdoutDownload(words);
       words = [];
@@ -9715,7 +9731,9 @@ function pythonPipe(script) {
 function remoteCodePipe(launch2, args, cmdIndex) {
   const script = launch2.shellCommand ?? args.slice(cmdIndex + 1).join(" ");
   const literal = launch2.shellIndex !== void 0 && /^(?:ba|z|da|k)?sh$/.test(launch2.runner) ? args[launch2.shellIndex] : script;
-  return literal && pythonPipe(literal) || /(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b[\s\S]*(?:\|\s*(?:ba|z|da|k)?sh\b|\|\s*(?:iex|invoke-expression)\b)/i.test(script) || /eval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(script);
+  const start = script.search(/(?:curl|wget|iwr|invoke-webrequest|invoke-restmethod)\b/i);
+  if (start < 0) return false;
+  return /\|\s*(?:(?:ba|z|da|k)?sh|iex|invoke-expression)\b/i.test(script.slice(start)) || /eval\s+["']?\$\(\s*(?:curl|wget)\b/i.test(script) || !!literal && literal.includes("|") && pythonPipe(literal);
 }
 
 // scanner/src/rules.ts
