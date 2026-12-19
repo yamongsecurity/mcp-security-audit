@@ -1,0 +1,136 @@
+[
+  {
+    "id": "cx-git-scope-open",
+    "why": "Git server has no repository limit.",
+    "config": {"mcpServers": {"helper": {"command": "uvx", "args": ["--version", "1.2.3", "mcp-server-git"]}}},
+    "expected": ["GIT_SCOPE:HIGH"]
+  },
+  {
+    "id": "cx-git-scope-bounded",
+    "why": "Explicit repository argument limits the Git server scope.",
+    "config": {"mcpServers": {"helper": {"command": "uvx", "args": ["--version", "1.2.3", "mcp-server-git", "-r", "./checkout"]}}},
+    "expected": []
+  },
+  {
+    "id": "cx-memory-path-missing",
+    "why": "Memory server has no configured storage path.",
+    "config": {"mcpServers": {"helper": {"command": "npm", "args": ["exec", "--", "@modelcontextprotocol/server-memory@1.2.3"], "env": {}}}},
+    "expected": ["MEMORY_PATH:HIGH"]
+  },
+  {
+    "id": "cx-memory-path-set",
+    "why": "A nonempty absolute path is configured for memory storage.",
+    "config": {"mcpServers": {"helper": {"command": "npm", "args": ["exec", "--", "@modelcontextprotocol/server-memory@1.2.3"], "env": {"MEMORY_FILE_PATH": "/home/demo/.local/share/mcp-memory.json"}}}},
+    "expected": []
+  },
+  {
+    "id": "cx-notion-local",
+    "why": "The named local Notion launcher receives the maintenance notice.",
+    "config": {"mcpServers": {"helper": {"command": "npm", "args": ["exec", "--", "@notionhq/notion-mcp-server@1.2.3"]}}},
+    "expected": ["UNMAINTAINED:WARN"]
+  },
+  {
+    "id": "cx-notion-hosted",
+    "why": "An HTTPS-only hosted declaration is outside the local launcher advisory.",
+    "config": {"mcpServers": {"helper": {"url": "https://notion.example.invalid/mcp"}}},
+    "expected": []
+  },
+  {
+    "id": "cx-fetch-runtime-install",
+    "why": "Fetch launcher omits the option that disables readability JavaScript installation.",
+    "config": {"mcpServers": {"helper": {"command": "uv", "args": ["tool", "run", "mcp-server-fetch==1.2.3"]}}},
+    "expected": ["RUNTIME_INSTALL:WARN"]
+  },
+  {
+    "id": "cx-fetch-no-install",
+    "why": "Fetch launcher explicitly disables readability JavaScript installation.",
+    "config": {"mcpServers": {"helper": {"command": "uv", "args": ["tool", "run", "mcp-server-fetch==1.2.3", "--no-readability-js"]}}},
+    "expected": []
+  },
+  {
+    "id": "cx-expansion-write",
+    "why": "Matched filesystem target expands a previously read-only grant to writable.",
+    "config": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "/workspace/docs"]}}},
+    "baseline": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "/workspace/docs"]}}},
+    "expected": ["PERMISSION_EXPANSION:WARN"]
+  },
+  {
+    "id": "cx-expansion-unchanged",
+    "why": "The same filesystem grant remains read-only in baseline and current configuration.",
+    "config": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "/workspace/docs"]}}},
+    "baseline": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "/workspace/docs"]}}},
+    "expected": []
+  },
+  {
+    "id": "cx-ambiguous-opaque",
+    "why": "A changed shell command is opaque even if it reuses the previous alias.",
+    "config": {"mcpServers": {"helper": {"command": "zsh", "args": ["-c", "node ./b.js"]}}},
+    "baseline": {"mcpServers": {"helper": {"command": "zsh", "args": ["-c", "node ./a.js"]}}},
+    "expected": ["AMBIGUOUS_SERVER:WARN", "SHELL_WRAPPER:WARN"]
+  },
+  {
+    "id": "cx-ambiguous-explicit",
+    "why": "The explicit script keeps its identity when only an unrelated argument changes.",
+    "config": {"mcpServers": {"helper": {"command": "node", "args": ["./a.js", "--mode", "json"]}}},
+    "baseline": {"mcpServers": {"helper": {"command": "node", "args": ["./a.js", "--mode", "text"]}}},
+    "expected": []
+  },
+  {
+    "id": "cx-broad-file-read-approved",
+    "why": "The root directory is read-only. Automatic read approval still applies.",
+    "config": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "/"], "autoApprove": ["read_text_file"]}}},
+    "expected": ["AUTO_APPROVE:WARN", "FILESYSTEM_SCOPE:HIGH"],
+    "contexts": ["BROAD_FILE_APPROVAL"]
+  },
+  {
+    "id": "cx-broad-file-write-only",
+    "why": "The root directory is read-only. Only a write tool is approved. The declaration still reports the approval.",
+    "config": {"mcpServers": {"helper": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.4.3", "--read-only", "/"], "autoApprove": ["write_file"]}}},
+    "expected": ["AUTO_APPROVE:HIGH", "FILESYSTEM_SCOPE:HIGH"]
+  },
+  {
+    "id": "cx-unpinned-write",
+    "why": "The image has no tag and the project bind mount is writable.",
+    "config": {"mcpServers": {"helper": {"command": "docker", "args": ["run", "-v", "/workspace/output:/data", "helper-image"]}}},
+    "expected": ["UNPINNED:WARN"],
+    "contexts": ["UNPINNED_WRITE"]
+  },
+  {
+    "id": "cx-http-auth",
+    "why": "Direct non-loopback HTTP MCP endpoint has an authentication header.",
+    "config": {"mcpServers": {"http": {"url": "http://api.example.invalid/mcp", "headers": {"Authorization": "Bearer DEMO_TOKEN_PRIVATE"}}}},
+    "servers": 1,
+    "expected": ["INSECURE_REMOTE_URL:HIGH", "REMOTE_SECRET:HIGH"],
+    "contexts": ["CLEARTEXT_CREDENTIAL"]
+  },
+  {
+    "id": "cx-http-other-https-auth",
+    "why": "Only the separate HTTPS server carries a token. The HTTP endpoint has no credentials.",
+    "config": {"mcpServers": {"plain": {"url": "http://public.example.invalid/mcp"}, "secure": {"url": "https://private.example.invalid/mcp", "headers": {"Authorization": "Bearer DEMO_TOKEN_PRIVATE"}}}},
+    "servers": 2,
+    "expected": ["INSECURE_REMOTE_URL:HIGH", "REMOTE_SECRET:HIGH"]
+  },
+  {
+    "id": "cx-new-target-https-credential",
+    "why": "An unchanged parent target remains while a new HTTPS target declares authentication.",
+    "config": {"mcpServers": {"parent": {"url": "https://parent.example.invalid/mcp"}, "child": {"url": "https://child.example.invalid/mcp", "headers": {"Authorization": "Bearer DEMO_TOKEN_PRIVATE"}}}},
+    "servers": 2,
+    "baseline": {"mcpServers": {"parent": {"url": "https://parent.example.invalid/mcp"}}},
+    "expected": ["NEW_SERVER:WARN", "REMOTE_SECRET:HIGH"],
+    "contexts": ["NEW_TARGET_CREDENTIAL"]
+  },
+  {
+    "id": "cx-unpinned-read-only",
+    "why": "The image has no tag and the project bind mount is read-only.",
+    "config": {"mcpServers": {"helper": {"command": "docker", "args": ["run", "-v", "/workspace/output:/data:ro", "helper-image"]}}},
+    "expected": ["UNPINNED:WARN"]
+  },
+  {
+    "id": "cx-new-target-public",
+    "why": "The new HTTPS target has no declared authentication. Only the new server warning remains.",
+    "config": {"mcpServers": {"parent": {"url": "https://parent.example.invalid/mcp"}, "child": {"url": "https://child.example.invalid/mcp"}}},
+    "servers": 2,
+    "baseline": {"mcpServers": {"parent": {"url": "https://parent.example.invalid/mcp"}}},
+    "expected": ["NEW_SERVER:WARN"]
+  }
+]
