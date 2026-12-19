@@ -181,7 +181,7 @@ The scanner reports `WILDCARD_BIND` (WARN) when a recognized command explicitly 
 | `mcp-proxy` (Python) | A local command or named server is configured. The older `--sse-host` applies only when `--host` is absent. |
 | `mcpo` | A command follows `--` or a configuration file is named. The scanner also recognizes `-h`. |
 | Playwright MCP | An explicit numeric `--port` selects HTTP transport. |
-| Supergateway | `--stdio` serves a local command, or a remote input uses a listening `--outputTransport` such as `sse`. The [default output for remote input](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/src/cli.ts#L45-L64) is stdio. |
+| Supergateway | `--stdio` serves a local command, [`--config` names a file with a command-line host override](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/docs/combine-multiple-mcp-servers.md#L37), or a remote input uses a listening `--outputTransport` such as `sse`. The [default output for remote input](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/src/cli.ts#L45-L64) is stdio. `--checkConfig` and `--printConfig` exit without starting a listener. |
 
 The warning describes the requested bind address. It does not prove that another machine can connect. A bind address alone cannot establish whether authentication, a reverse proxy, firewall rules or container port publishing protect a service. An API key declaration does not suppress the finding.
 

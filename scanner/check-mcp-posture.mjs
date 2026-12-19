@@ -9433,6 +9433,7 @@ function networkLaunch(launch2, args) {
   let upstream;
   let output2;
   let stdio = false;
+  let config = false;
   let tlsDisabled;
   let listen = mcpo && Boolean(args[end + 1]);
   for (let i = start; i < end; i++) {
@@ -9444,6 +9445,8 @@ function networkLaunch(launch2, args) {
     if (mcpo && (key === "--config" || key === "-c") && value) listen = true;
     if (browser && key === "--port") listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535;
     if (gateway) {
+      if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) && (arg.includes("=") || args[i + 1] !== "false")) return {};
+      if (key === "--config") config = Boolean(value);
       if (key === "--stdio") stdio = Boolean(value);
       if (key === "--sse" || key === "--streamableHttp" || key === "--streamable-http") {
         if (upstream) return {};
@@ -9453,8 +9456,13 @@ function networkLaunch(launch2, args) {
     }
   }
   if (gateway) {
-    if (stdio ? upstream : !upstream?.value) return {};
-    listen = output2 === void 0 ? stdio : ["sse", "streamableHttp", "ws"].includes(output2);
+    if (config) {
+      if (stdio || upstream || output2 !== void 0) return {};
+      listen = true;
+    } else {
+      if (stdio ? upstream : !upstream?.value) return {};
+      listen = output2 === void 0 ? stdio : ["sse", "streamableHttp", "ws"].includes(output2);
+    }
     if (host?.value === "[::]") host.value = "::";
   }
   return { upstream, wildcard: listen ? wildcard(host) : void 0, tlsDisabled };

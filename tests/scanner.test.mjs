@@ -2509,6 +2509,8 @@ test('network checks separate bridge destinations, listener modes and child argu
     ['mcpo', [], ['--', 'demo']],
     ['npx', ['@playwright/mcp@0.0.64'], ['--port', '8931']],
     ['supergateway', [], ['--stdio', 'demo']],
+    ['npx', ['supergateway'], ['--config', 'DEMO_PRIVATE.json']],
+    ['supergateway', [], ['--config=DEMO_PRIVATE.json', '--checkConfig=false']],
     ['supergateway', [], ['--streamableHttp', url, '--outputTransport=sse']],
   ]) {
     for (const host of [['--host', '0.0.0.0'], ['--host=::']]) {
@@ -2528,6 +2530,10 @@ test('network checks separate bridge destinations, listener modes and child argu
     ['mcpo', ['--', 'demo', '--host=0.0.0.0']],
     ['mcp-server-playwright', ['--host=0.0.0.0']],
     ['supergateway', ['--host=::', '--sse', url]],
+    ['supergateway', ['--config', 'DEMO_PRIVATE.json', '--host=::', '--checkConfig']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--print-config']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--stdio', 'demo']],
+    ['supergateway', ['--config=DEMO_PRIVATE.json', '--host=::', '--outputTransport=sse']],
     ['supergateway', ['--stdio', 'demo --host=0.0.0.0']],
   ]) assert.deepEqual(check(command, args), [], command)
   assert.deepEqual(check('mcp-proxy', ['--sse-host=0.0.0.0', '--', 'demo']),

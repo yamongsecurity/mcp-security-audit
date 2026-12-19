@@ -100,6 +100,7 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   let upstream: Argument | undefined
   let output: string | undefined
   let stdio = false
+  let config = false
   let tlsDisabled: number | undefined
   let listen = mcpo && Boolean(args[end + 1])
   for (let i = start; i < end; i++) {
@@ -111,6 +112,9 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     if (mcpo && (key === '--config' || key === '-c') && value) listen = true
     if (browser && key === '--port') listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535
     if (gateway) {
+      if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) &&
+          (arg.includes('=') || args[i + 1] !== 'false')) return {}
+      if (key === '--config') config = Boolean(value)
       if (key === '--stdio') stdio = Boolean(value)
       if (key === '--sse' || key === '--streamableHttp' || key === '--streamable-http') {
         if (upstream) return {}
@@ -120,9 +124,14 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     }
   }
   if (gateway) {
-    // Exactly one input is required. Do not infer a listener from --host alone.
-    if (stdio ? upstream : !upstream?.value) return {}
-    listen = output === undefined ? stdio : ['sse', 'streamableHttp', 'ws'].includes(output)
+    // --host overrides the file, but --config rejects per-server transport flags.
+    if (config) {
+      if (stdio || upstream || output !== undefined) return {}
+      listen = true
+    } else {
+      if (stdio ? upstream : !upstream?.value) return {}
+      listen = output === undefined ? stdio : ['sse', 'streamableHttp', 'ws'].includes(output)
+    }
     if (host?.value === '[::]') host.value = '::'
   }
   return { upstream, wildcard: listen ? wildcard(host) : undefined, tlsDisabled }
