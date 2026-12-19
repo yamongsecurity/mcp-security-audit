@@ -2004,10 +2004,22 @@ test('retirement and maintenance are separate, even for exact versions', () => {
   ])
     assert.ok(rules('npx', ['-y', name + '@1.2.3']).includes('RETIRED'))
   assert.deepEqual(rules('uvx', ['mcp-server-sqlite==2025.4.25']), ['RETIRED'])
+  // Both public declarations remain visible. Only the PyPI distribution is archived.
+  const sqlite = 'mcp-server-sqlite'
+  const report = inspect({ mcpServers: {
+    npm: { command: 'npx', args: ['mcp-server-sqlite@0.0.2'] },
+    python: { command: 'uvx', args: ['--from', 'MCP_Server_SQLite==2025.4.25', sqlite] },
+  } }, 'Test', {}, '', { inventory: true, supplyChain: { snapshot } })
+  assert.deepEqual(report.inventory.map(s => [s.runner, s.package, s.declaredVersion, s.findingCount]), [
+    ['npx', sqlite, '0.0.2', 0], ['uvx', sqlite, '2025.4.25', 1],
+  ])
+  assert.deepEqual(report.entries.map(e => [e.ecosystem, e.package, e.declared.status]), [
+    ['npm', sqlite, 'NO_DATA'], ['PyPI', sqlite, 'NO_DATA'],
+  ])
+  assert.deepEqual(report.findings.map(f => [f.rule, f.severity, f.location]),
+    [['RETIRED', 'HIGH', report.inventory[1].location]])
   for (const [command, args, expected] of [
-    ['uvx', ['--from', 'MCP_Server_SQLite==2025.4.25', 'mcp-server-sqlite'], ['RETIRED']],
     ['pipx', ['run', '--spec', 'mcp.server.sqlite==2025.4.25', 'mcp-server-sqlite'], ['RETIRED']],
-    ['npx', ['mcp-server-sqlite@0.0.2'], []],
     ['deno', ['run', 'npm:mcp-server-sqlite@0.0.2'], []],
     ['npx', ['-p', 'mcp-server-sqlite@0.0.2', '-p', '@notionhq/notion-mcp-server@2.6.2', 'tool'], ['UNMAINTAINED']],
     ['npx', ['mcp-server-fetch@1.2.3'], []],

@@ -23,7 +23,7 @@ In `npx --loglevel error mcp-remote@0.1.15`, the scanner checks `mcp-remote@0.1.
 | `npx`, `npm exec`, `npm x` | `--loglevel`, `--userconfig`, `--workspace`, `-w` (workspace) |
 | `uvx`, `uv tool run` | `--index`, `--default-index`, `--cache-dir`, `-w` (additional dependency) |
 
-Inventory and package-specific checks use the same normalized PyPI names. For registry requests, maintenance findings also depend on the ecosystem. For example, `RETIRED` applies to [PyPI's archived `mcp-server-sqlite`](https://pypi.org/project/mcp-server-sqlite/). The [npm package](https://github.com/madnh/mcp-server-sqlite) is a separate project. Local commands and modules retain their existing checks.
+Inventory and package-specific checks use the same normalized PyPI names. For example, `RETIRED` applies to [PyPI's archived `mcp-server-sqlite`](https://pypi.org/project/mcp-server-sqlite/). The [npm package](https://github.com/madnh/mcp-server-sqlite) is a separate project. Both declarations can appear in the inventory. Check `supplyChain.entries[].ecosystem` for the registry family. Both packages return `NO_DATA` for exact versions because the snapshot contains no advisories for either project. Local commands and modules retain their existing checks.
 
 **Locked** is optional evidence from a single [npm package-lock v2 or v3](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages). Pass `--lockfile` with `--supply-chain` and exactly one `--path`. Choose the matching project yourself. The scanner never discovers lockfiles, follows paths in a configuration or reads installed packages.
 
