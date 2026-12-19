@@ -7947,7 +7947,8 @@ function explicitInput(source, file) {
   const parent = path2.basename(path2.dirname(normalized));
   const project = name === ".mcp.json" || name === "mcp.json" && parent === ".github";
   const clientHint = name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "librechat.yaml" ? "LibreChat" : void 0;
-  return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout: project ? "shared-mcp" : void 0 };
+  const layout = project ? "shared-mcp" : name === "opencode.json" || name === "opencode.jsonc" ? "opencode" : void 0;
+  return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout };
 }
 function candidates(platform, home, cwd, env) {
   const win = platform === "win32";
@@ -8950,7 +8951,8 @@ var MASK = "<redacted>";
 var sensitive = /token$|password$|passwd$|secret$|auth(?:orization|_header)?$|credentials?$|private[_-]?key$|api[_-]?key$|access[_-]?key$|(^|_)key$|^DATABASE_URL$|_DSN$|^COOKIE$|^(?:TOKEN|SECRET|PASSWORD|API_KEY)_/i;
 var reference = /^(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/;
 var secretFlag = /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)[-_]?key|token|pat|secret|password|passwd|credential|authorization|bearer))(?:=(.*))?$/i;
-var dbPassword = /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:([^/@\s]+)@/i;
+var dbScheme = /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\//i;
+var dbPassword = new RegExp(dbScheme.source + /[^/@:\s]*:([^/@\s]+)@/.source, "i");
 var knownTokenLiteral = /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/;
 function credentialValue(value, layout) {
   if (layout === "flowise") return value.replace(/\{\{\$vars\.([a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*)\}\}/g, "${$1}");
@@ -8960,10 +8962,12 @@ function credentialValue(value, layout) {
   return value;
 }
 var authScheme = /^(?:Bearer|Basic|Token)\s+/i;
-function isCredentialReference(value, layout) {
-  const token = value.replace(authScheme, "");
+function valueReference(token, layout) {
   const braceEnv = layout === "opencode" || layout === "mcp";
-  return reference.test(token) || braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token);
+  return reference.test(token) || braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token) || layout === "opencode" && /^\{file:[^{}\r\n]+\}$/.test(token) && Boolean(token.slice(6, -1).trim());
+}
+function isCredentialReference(value, layout) {
+  return valueReference(value.replace(authScheme, ""), layout);
 }
 function masked(value, layout) {
   return layout === "langflow" && value === "********";
@@ -9012,9 +9016,9 @@ function checkRagflowBindings(variables, headers, add) {
     }
   }
 }
-function hasSecretQuery(params) {
+function hasSecretQuery(params, layout) {
   for (const [key, value] of params) {
-    if (!value.trim() || isCredentialReference(value.trim())) continue;
+    if (!value.trim() || isCredentialReference(value.trim(), layout)) continue;
     if (knownTokenLiteral.test(value)) return true;
     const name = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
     if (/^(?:key|accesstoken|authtoken|clientsecret)$/i.test(name) || /(?:^|[-_.])(?:token|secret|password|passwd|auth|authorization|sig|signature|(?:api|access|private)[_-]?key)$/i.test(name))
@@ -9026,10 +9030,10 @@ function isLoopbackHost(hostname) {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return h === "localhost" || h === "::1" || /^127(?:\.\d{1,3}){3}$/.test(h);
 }
-function literalUserInfo(value) {
-  if (!value || reference.test(value)) return false;
+function literalUserInfo(value, layout) {
+  if (!value || valueReference(value, layout)) return false;
   try {
-    return !reference.test(decodeURIComponent(value));
+    return !valueReference(decodeURIComponent(value), layout);
   } catch {
     return true;
   }
@@ -9041,7 +9045,7 @@ function parseUrl(rawUrl) {
     return void 0;
   }
 }
-function inspectRemoteUrl(rawUrl, field, add) {
+function inspectRemoteUrl(rawUrl, field, add, layout) {
   const parsed = parseUrl(rawUrl);
   if (!parsed) return;
   const proto = parsed.protocol.toLowerCase();
@@ -9053,7 +9057,7 @@ function inspectRemoteUrl(rawUrl, field, add) {
       "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts."
     );
   }
-  if (literalUserInfo(parsed.password || parsed.username) || hasSecretQuery(parsed.searchParams)) {
+  if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
     add(
       "HIGH",
       "REMOTE_SECRET",
@@ -9121,7 +9125,7 @@ function checkEndpoints(server, options, add, auth) {
   const { layout } = options;
   for (const urlField of ["url", "serverUrl", "httpUrl"]) {
     if (typeof server[urlField] === "string" && server[urlField].trim()) {
-      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add);
+      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), "." + urlField, add, layout);
     }
   }
   if (auth?.tokenEndpoint) {
@@ -9135,12 +9139,12 @@ function checkEndpoints(server, options, add, auth) {
         "The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL."
       );
   }
-  const secret = auth?.clientSecret?.trim();
-  if (secret && !reference.test(secret) && !(auth?.client === "LibreChat" && libreChatReference(secret, ".oauth.client_secret"))) {
+  const secret = auth?.clientSecret?.value.trim();
+  if (auth?.clientSecret && secret && !valueReference(secret, layout) && !(auth.client === "LibreChat" && libreChatReference(secret, ".oauth.client_secret"))) {
     add(
       "HIGH",
       "REMOTE_SECRET",
-      auth?.client === "Gemini CLI" ? ".oauth.clientSecret" : ".oauth.client_secret",
+      ".oauth." + auth.clientSecret.key,
       "OAuth client secret stored in configuration. Keep this file private and out of version control.",
       { value: MASK }
     );
@@ -9209,8 +9213,35 @@ function checkArguments(command2, args, add, launch2, layout) {
     );
   }
 }
+function hasDatabasePassword(value, layout) {
+  if (dbScheme.exec(value)?.index !== 0) return false;
+  const uri = credentialValue(value, layout).replace(/\$?\{[^{}]*\}/g, (token) => valueReference(token, layout) ? "${REF}" : token).split("#", 1)[0];
+  const query = uri.indexOf("?");
+  const password = dbPassword.exec(query < 0 ? uri : uri.slice(0, query));
+  if (password?.index === 0 && literalUserInfo(password[1], layout)) return true;
+  if (query < 0) return false;
+  for (const [key, item] of new URLSearchParams(uri.slice(query + 1))) {
+    if (/^(?:password|passwd)$/i.test(key) && item.trim() && !valueReference(item.trim(), layout)) return true;
+  }
+  return false;
+}
 function checkEnvironment(configured, env, args, command2, add, layout) {
-  const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim());
+  const vars = [];
+  let database;
+  for (const [key, raw] of Object.entries(configured)) {
+    const value = raw.trim();
+    if (hasDatabasePassword(value, layout)) database ??= key;
+    else if (value && sensitive.test(key)) vars.push(key);
+  }
+  if (database !== void 0)
+    add(
+      "HIGH",
+      "DB_PASSWORD",
+      ".env",
+      "Database password in a configured environment value. Use a password-free URI and a credential provider.",
+      { value: MASK },
+      database
+    );
   if (vars.length) {
     const values = /* @__PURE__ */ new Set([...Object.values(configured), ...Object.values(env), ...args, command2]);
     const keys = vars.map(
@@ -10109,15 +10140,18 @@ function normalizeCodex(raw) {
     enabled: raw.enabled
   };
 }
-function remoteAuth(raw, client2) {
-  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "LibreChat") return;
+function remoteAuth(raw, client2, prefix) {
+  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "LibreChat" && client2 !== "OpenCode") return;
+  if (client2 === "OpenCode" && (raw.type !== "remote" || raw.oauth === false)) return;
   if (client2 !== "Codex" && !(typeof raw.url === "string" && raw.url.trim()) && !(client2 === "Gemini CLI" && typeof raw.httpUrl === "string" && raw.httpUrl.trim())) return;
   const auth = { client: client2 };
   if (isMap2(raw.oauth)) {
-    const secret = client2 === "Gemini CLI" ? raw.oauth.clientSecret : raw.oauth.client_secret;
-    if (typeof secret === "string") auth.clientSecret = secret;
+    const camelCase = client2 === "Gemini CLI" || client2 === "OpenCode" && prefix === "mcp";
+    const secretKey = camelCase ? "clientSecret" : "client_secret";
+    const secret = raw.oauth[secretKey];
+    if (typeof secret === "string") auth.clientSecret = { key: secretKey, value: secret };
     else if (secret !== void 0) auth.invalid = true;
-    if (client2 !== "Codex") {
+    if (client2 === "Gemini CLI" || client2 === "LibreChat") {
       const key = client2 === "Gemini CLI" ? "tokenUrl" : "token_url";
       const value = raw.oauth[key];
       if (typeof value === "string") auth.tokenEndpoint = { key, value };
@@ -10158,7 +10192,8 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   const origin = options.origin ?? { client: null, scope: "unknown" };
   const continueImport = options.layout === "continue";
   const sharedMcp = options.layout === "shared-mcp";
-  const selection = options.layout === "standard" || continueImport || sharedMcp ? void 0 : options.layout;
+  const commonFile = options.layout === "opencode" && !origin.client && isMap2(doc) && !Object.hasOwn(doc, "mcp");
+  const selection = options.layout === "standard" || continueImport || sharedMcp || commonFile ? void 0 : options.layout;
   const client2 = selection === "llama-server" ? llamaServer : origin.client;
   const codex = client2 === "Codex";
   const scanList = (list, prefix, scope = origin.scope, project, container = prefix, array = false, encoded) => {
@@ -10182,7 +10217,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
         return;
       }
       const profile = codex || prefix === "mcpServers" ? client2 ?? origin.clientHint : void 0;
-      const auth = remoteAuth(entry, profile);
+      const auth = remoteAuth(entry, layout === "opencode" ? "OpenCode" : profile, prefix);
       if (auth?.invalid) {
         invalid2++;
         if (codex) return;

@@ -31,7 +31,7 @@ node scanner/check-mcp-posture.mjs
 
 Repeat or combine `--path` and `--workspace` to choose your inputs. Either option replaces automatic discovery. Proxy checks consider settings in the file and the scanner's environment. Your client may inherit different variables.
 
-For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules and other inputs use the common server containers. It does not run configured commands, expand credential references or contact a server.
+For a first run, use `--path` to keep the scope small. Without explicit inputs, a scan can include personal settings as well as project files. The scanner reads JSON, JSONC, TOML and a restricted YAML subset and writes the report to standard output. Select a [client profile](clients.md) when a file uses a product-specific layout. Without a profile, explicit TOML inputs use Codex rules. Other inputs use common server containers, with client-specific checks at recognized paths such as [OpenCode settings](#opencode-remote-credentials). It does not run configured commands, expand credential references or contact a server.
 
 ## Client input details
 
@@ -112,6 +112,21 @@ The scanner uses the platform's application settings directory for paths startin
 The [Copilot CLI project formats](https://github.com/github/docs/blob/509d1d74e9466df5fa749ef96e0b823a3bbcb05a/content/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers.md#L163-L200) allow `mcpServers` or a bare map of names to servers in `.mcp.json` and `.github/mcp.json`. The user file `~/.copilot/mcp-config.json` uses `mcpServers`. For a project file with a different name, use `--client copilot-cli --path FILE --inventory`. A [prepared copy](clients.md#prepared-exports) named `copilot-cli.json` accepts both project formats.
 
 Default discovery checks the current project directory. Use `--workspace .` at the repository root to include nested projects. The scanner checks each file once and keeps the shared label for `.mcp.json`. It does not walk up to parent directories, evaluate Copilot's folder trust or decide which definition takes precedence.
+
+### OpenCode remote credentials
+
+Automatic discovery and `--path` recognize `opencode.json` and `opencode.jsonc`. For a renamed copy, use `--client opencode --path FILE`. On a server with `type: "remote"` and a URL, either of these settings can trigger `REMOTE_SECRET` (HIGH) when it contains a literal secret.
+
+- [OpenCode V1](https://github.com/anomalyco/opencode/blob/8d164324a1c6db268ae77eede1137b3f82aa4692/packages/core/src/v1/config/mcp.ts#L29-L36) uses `mcp.<name>.oauth.clientSecret`.
+- [OpenCode V2](https://github.com/anomalyco/opencode/blob/8d164324a1c6db268ae77eede1137b3f82aa4692/services/site/src/docs/content/mcp-servers.mdx#L266-L294) uses `mcp.servers.<name>.oauth.client_secret`.
+
+A public client ID or `"oauth": false` produces no secret warning. The scanner recognizes complete [environment and file references](https://github.com/anomalyco/opencode/blob/8d164324a1c6db268ae77eede1137b3f82aa4692/services/site/src/docs/content/config.mdx#L576-L620) such as `{env:MCP_SECRET}` and `{file:~/.secrets/mcp}` without reading their contents. A header such as `Authorization: Bearer {file:./token}` counts as a reference. Adding literal text to the token still triggers a warning.
+
+### Database passwords in environment values
+
+The scanner checks database and message broker URIs in the server's configured environment, including [Postgres MCP's `DATABASE_URI`](https://github.com/crystaldba/postgres-mcp/blob/03c9b31684c178dff0a4139811626411083cebf6/README.md#L158-L173), [MongoDB MCP's `MDB_MCP_CONNECTION_STRING`](https://github.com/mongodb-js/mongodb-mcp-server/blob/28dccf50a8accf03b88e0947693c5231ce96e120/README.md#L269-L288) and `REDIS_URL`. It never connects to the database or resolves credential references.
+
+A literal password in the URI's user information or a `password` or `passwd` query parameter triggers `DB_PASSWORD` (HIGH) regardless of the variable name. A password-free URI or a complete password reference does not. The scanner reports one such finding per server environment. Repository SARIF points to the first affected variable. Other variables with credential-like names remain in the `ENV_CREDENTIALS` (INFO) summary.
 
 ### Gemini CLI and LibreChat credentials
 

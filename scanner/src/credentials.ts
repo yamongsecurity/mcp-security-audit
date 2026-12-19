@@ -8,8 +8,9 @@ const sensitive =
 const reference = /^(?:\$\{(?:env:|input:|config:)?[\w.-]+\}|\$[\w]+|%[\w]+%)$/
 const secretFlag =
   /^--(?:key|(?:[\w-]+-)?(?:(?:api|access|private|secret|signing)[-_]?key|token|pat|secret|password|passwd|credential|authorization|bearer))(?:=(.*))?$/i
-const dbPassword =
-  /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\/[^/@:\s]*:([^/@\s]+)@/i
+const dbScheme =
+  /(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|mssql|sqlserver|amqps?|cockroachdb|clickhouse)(?:\+\w+)?:\/\//i
+const dbPassword = new RegExp(dbScheme.source + /[^/@:\s]*:([^/@\s]+)@/.source, 'i')
 const knownTokenLiteral =
   /(?:^|[\s=:'"])(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-(?:proj|live|test)-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|glpat-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})(?:$|[\s'"])/
 
@@ -25,10 +26,14 @@ function credentialValue(value: string, layout?: Layout) {
 
 const authScheme = /^(?:Bearer|Basic|Token)\s+/i
 
-function isCredentialReference(value: string, layout?: Layout) {
-  const token = value.replace(authScheme, '')
+function valueReference(token: string, layout?: Layout) {
   const braceEnv = layout === 'opencode' || layout === 'mcp'
-  return reference.test(token) || (braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token))
+  return reference.test(token) || (braceEnv && /^\{env:[a-z_][a-z0-9_]*\}$/i.test(token)) ||
+    (layout === 'opencode' && /^\{file:[^{}\r\n]+\}$/.test(token) && Boolean(token.slice(6, -1).trim()))
+}
+
+function isCredentialReference(value: string, layout?: Layout) {
+  return valueReference(value.replace(authScheme, ''), layout)
 }
 
 // Langflow's editor replaces stored values with exactly eight asterisks.
@@ -84,9 +89,9 @@ function checkRagflowBindings(variables: Readonly<Record<string, unknown>>, head
 }
 
 // Avoid matching "auth" in "author" or "sig" in "design".
-function hasSecretQuery(params: URLSearchParams) {
+function hasSecretQuery(params: URLSearchParams, layout?: Layout) {
   for (const [key, value] of params) {
-    if (!value.trim() || isCredentialReference(value.trim())) continue
+    if (!value.trim() || isCredentialReference(value.trim(), layout)) continue
     if (knownTokenLiteral.test(value)) return true
     const name = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     if (/^(?:key|accesstoken|authtoken|clientsecret)$/i.test(name) ||
@@ -102,10 +107,10 @@ function isLoopbackHost(hostname: string) {
   return h === 'localhost' || h === '::1' || /^127(?:\.\d{1,3}){3}$/.test(h)
 }
 
-function literalUserInfo(value: string) {
-  if (!value || reference.test(value)) return false
+function literalUserInfo(value: string, layout?: Layout) {
+  if (!value || valueReference(value, layout)) return false
   try {
-    return !reference.test(decodeURIComponent(value))
+    return !valueReference(decodeURIComponent(value), layout)
   } catch {
     // A stray percent sign in a credential must not abort the rest of the file.
     return true
@@ -120,7 +125,7 @@ function parseUrl(rawUrl: string) {
   }
 }
 
-function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
+function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout) {
   const parsed = parseUrl(rawUrl)
   if (!parsed) return
   const proto = parsed.protocol.toLowerCase()
@@ -132,7 +137,7 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add) {
       'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.',
     )
   }
-  if (literalUserInfo(parsed.password || parsed.username) || hasSecretQuery(parsed.searchParams)) {
+  if (literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)) {
     add(
       'HIGH',
       'REMOTE_SECRET',
@@ -188,7 +193,7 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
   const { layout } = options
   for (const urlField of ['url', 'serverUrl', 'httpUrl'] as const) {
     if (typeof server[urlField] === 'string' && server[urlField].trim()) {
-      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), '.' + urlField, add)
+      inspectRemoteUrl(credentialValue(server[urlField].trim(), layout), '.' + urlField, add, layout)
     }
   }
 
@@ -202,13 +207,13 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
         'The configured OAuth token endpoint uses HTTP outside loopback. Use an HTTPS token URL.')
   }
 
-  const secret = auth?.clientSecret?.trim()
-  if (secret && !reference.test(secret) &&
-    !(auth?.client === 'LibreChat' && libreChatReference(secret, '.oauth.client_secret'))) {
+  const secret = auth?.clientSecret?.value.trim()
+  if (auth?.clientSecret && secret && !valueReference(secret, layout) &&
+    !(auth.client === 'LibreChat' && libreChatReference(secret, '.oauth.client_secret'))) {
     add(
       'HIGH',
       'REMOTE_SECRET',
-      auth?.client === 'Gemini CLI' ? '.oauth.clientSecret' : '.oauth.client_secret',
+      '.oauth.' + auth.clientSecret.key,
       'OAuth client secret stored in configuration. Keep this file private and out of version control.',
       { value: MASK },
     )
@@ -281,11 +286,37 @@ export function checkArguments(command: string, args: string[], add: Add, launch
   }
 }
 
+function hasDatabasePassword(value: string, layout?: Layout) {
+  if (dbScheme.exec(value)?.index !== 0) return false
+  // A reference may itself contain URI delimiters, e.g. ${env:USER}.
+  // Keep mixed literals intact and never resolve the referenced value.
+  const uri = credentialValue(value, layout).replace(/\$?\{[^{}]*\}/g, token =>
+    valueReference(token, layout) ? '${REF}' : token).split('#', 1)[0]
+  const query = uri.indexOf('?')
+  const password = dbPassword.exec(query < 0 ? uri : uri.slice(0, query))
+  if (password?.index === 0 && literalUserInfo(password[1], layout)) return true
+  if (query < 0) return false
+  for (const [key, item] of new URLSearchParams(uri.slice(query + 1))) {
+    if (/^(?:password|passwd)$/i.test(key) && item.trim() && !valueReference(item.trim(), layout)) return true
+  }
+  return false
+}
+
 export function checkEnvironment(
   configured: Record<string, string>, env: Record<string, string>, args: string[], command: string, add: Add, layout?: Layout,
 ) {
   // Wrapper assignments are process arguments. Only summarize keys from the configured env block.
-  const vars = Object.keys(configured).filter((k) => sensitive.test(k) && configured[k].trim())
+  const vars: string[] = []
+  let database: string | undefined
+  for (const [key, raw] of Object.entries(configured)) {
+    const value = raw.trim()
+    if (hasDatabasePassword(value, layout)) database ??= key
+    else if (value && sensitive.test(key)) vars.push(key)
+  }
+  if (database !== undefined)
+    add('HIGH', 'DB_PASSWORD', '.env',
+      'Database password in a configured environment value. Use a password-free URI and a credential provider.',
+      { value: MASK }, database)
   if (vars.length) {
     const values = new Set([...Object.values(configured), ...Object.values(env), ...args, command])
     const keys = vars.map((k) =>
