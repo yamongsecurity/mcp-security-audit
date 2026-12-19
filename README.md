@@ -76,7 +76,7 @@ The catalog and input guidance are available on `main` and were added after v1.0
 
 ## Scanner rules
 
-The [28 rules](docs/rules.md) cover credentials, file access, automatic approvals, shell commands, containers, network settings and package risks. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
+The scanner on `main` has [33 rules](docs/rules.md). The default scan checks 29, `--supply-chain` adds one and a baseline comparison adds three. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings and package risks. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
 
 ### Compare configuration changes
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect weakened Docker and Podman security profiles, host device and IPC access, selected added capabilities, Podman API socket mounts and environment forwarding. Ignore container option values when checking ordinary server flags. Track the new declared permissions in baseline comparisons.
 - Parse selected npm (`npx`, `npm exec` / `npm x`) and uv launcher options before identifying package targets. Normalize recognized PyPI package names consistently for package-specific findings and inventory. This can correct findings and baseline identities for previously misparsed launch arguments.
 - Detect Git credential storage paths as `FILESYSTEM_SCOPE` or `DOCKER_PRIVILEGED`. Track filesystem-server read-only restrictions as `DIRECTORY` permissions in baseline comparisons. Older v1 baselines do not contain these restrictions.
 - Detect literal credentials in [split headers for `mcp-proxy`](docs/scanning.md#mcp-proxy-command-line-headers) across client profiles. Both `--headers` and `-H` can now trigger `ARG_SECRET` (HIGH).
