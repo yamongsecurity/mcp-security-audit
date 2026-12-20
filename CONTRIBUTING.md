@@ -19,10 +19,11 @@ npm test
 npm run benchmark -- --check
 npm run benchmark -- --v2 --check
 npm run benchmark -- --supplement --check
+npm run benchmark -- --v3 --check
 npm run verify:package
 ```
 
-CI builds the scanner, validates the packaged schemas and checks the three benchmark datasets on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
+CI builds the scanner, validates the packaged schemas and checks the four benchmark datasets on Linux with Node.js 24. Each job in the Node.js 18, 22, 24 and 26 matrix on Linux, macOS and Windows [verifies and installs the same tarball offline](docs/reporting.md#package-verification). None of these checks starts an MCP server or requires the Docker replay experiments.
 
 Windows tests use directory junctions for linked profiles and file symlinks for linked exports. If Windows denies file symlink creation locally, the export test reports a skip and directory tests still run. To run all link checks locally, use a Windows environment with file symlink permission. CI requires both link types.
 
@@ -49,7 +50,7 @@ When a change affects a documented command, rule or safety limit, update the aff
 - For a new client, cite its settings path and layout in [the catalog](docs/clients.md), add the profile to `scanner/src/clients.ts` and exercise it in the CLI tests. Check the actual on-disk format, which can differ from a JSON import. Use a shared convention for a common project file and the selected-input mode for private stores or unverified locations.
 - Add synthetic trigger and near-miss cases to the existing relevant domain tests. Check expected rule IDs, severity, location, redaction and exit status.
 - Update the rule guide, report schemas or other documentation when behavior or output contracts change.
-- Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Keep the [v1](benchmark/README.md), [v2](benchmark/v2/README.md) and [supplement](benchmark/supplement/README.md) inputs fixed. Document discrepancies before refreshing measured results.
+- Keep public benchmark cases synthetic. Expected labels come from documented behavior and are reviewed independently of scanner output. Keep the [v1](benchmark/README.md), [v2](benchmark/v2/README.md) [supplement](benchmark/supplement/README.md) and [v3](benchmark/v3/README.md) inputs fixed. Document discrepancies before refreshing measured results.
 - Treat `audit/` as a separate research harness. Its Docker replay runs third-party packages and is not required for normal scanner changes.
 
 ## Open a pull request

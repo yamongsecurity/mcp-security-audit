@@ -1,0 +1,226 @@
+{
+  "benchmarkVersion": 3,
+  "scannerSha256": "95ab227678022fc3e8247344f85847e7988741b490ca0c791768cbfc0c76fa58",
+  "snapshot": {
+    "source": "github/advisory-database",
+    "revision": "b68ccbd9838c45d3be058a589fb7fd088d3e9ae4",
+    "asOf": "2026-12-17",
+    "expires": "2027-03-17",
+    "sha256": "f67a005e46221e0ba15a811cbb4d2f75460567d18fd1033921d5f054217b9626",
+    "status": "FRESH"
+  },
+  "results": {
+    "digests": {
+      "access.json": "dfd6106943284215fa0ad1679b46ef1bb12b617ad9d55945700b9f49229d2a5b",
+      "network.json": "2851c779024472102e0c255b3dc476b38a4c16cf223d2d8579764196bc1eca9c",
+      "ranking.json": "b5b832dc52ce120bf949ec9c103714c427e0172092f5f14402da61f689f40a9c",
+      "supply.json": "b95fcca7a0b6cd8bb6f404178e4caa86aea53d1d83961c8174a4427a48804aa3",
+      "tools.json": "19fce87f445a81c95cc12c50c7534f5b85e6b5ad8718b6ffabc89d2ecf9e7b14",
+      "controls.json": "6944a69aec59cf206547e0c6e60f8f2bc08de0617c426c2ef64f728ac4af662f",
+      "criteria.md": "1ea88e59ffa68063660fedbd1c7821060f6e841c3b93ff70fa68f8f4548300a5"
+    },
+    "evaluation": {
+      "cases": 100,
+      "exact": 100,
+      "clean": 13,
+      "falseAlarms": 0,
+      "falseAlarmRate": 0,
+      "tp": 165,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "bySeverity": {
+        "HIGH": {
+          "tp": 89,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "WARN": {
+          "tp": 76,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INFO": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null
+        }
+      },
+      "byRule": {
+        "ARG_SECRET": {
+          "tp": 5,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "AUTO_APPROVE": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "DOCKER_PRIVILEGED": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "FILESYSTEM_SCOPE": {
+          "tp": 22,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "INSECURE_REMOTE_URL": {
+          "tp": 21,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "NEW_SERVER": {
+          "tp": 4,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "PACKAGE_ADVISORY": {
+          "tp": 27,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "REMOTE_SECRET": {
+          "tp": 18,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "TLS_DISABLED": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "TOOL_DEFINITION_CHANGE": {
+          "tp": 17,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "TOOL_HEADER_EXPOSURE": {
+          "tp": 13,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNPINNED": {
+          "tp": 11,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        },
+        "UNSAFE_CAPABILITY": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1
+        }
+      },
+      "differences": [],
+      "servers": 100,
+      "tools": 21
+    },
+    "review": {
+      "cases": 100,
+      "exact": 100,
+      "axes": {
+        "attribution": {
+          "cases": 100,
+          "matched": 100
+        },
+        "context": {
+          "cases": 100,
+          "matched": 100
+        },
+        "actions": {
+          "cases": 35,
+          "matched": 35
+        },
+        "findingGuidance": {
+          "cases": 74,
+          "matched": 74
+        },
+        "actionGuidance": {
+          "cases": 35,
+          "matched": 35
+        },
+        "noAction": {
+          "cases": 65,
+          "matched": 65
+        },
+        "order": {
+          "cases": 7,
+          "matched": 7
+        },
+        "dependencies": {
+          "cases": 27,
+          "matched": 27
+        },
+        "toolChanges": {
+          "cases": 18,
+          "matched": 18
+        }
+      },
+      "differences": []
+    },
+    "coverage": {
+      "cases": 4,
+      "statuses": {
+        "PARTIAL": 4
+      }
+    },
+    "masking": {
+      "checked": 199,
+      "failureRate": 0,
+      "byFormat": {
+        "json": {
+          "checked": 65,
+          "failures": 0
+        },
+        "text": {
+          "checked": 65,
+          "failures": 0
+        },
+        "sarif": {
+          "checked": 65,
+          "failures": 0
+        },
+        "baseline": {
+          "checked": 4,
+          "failures": 0
+        }
+      },
+      "failures": []
+    }
+  }
+}

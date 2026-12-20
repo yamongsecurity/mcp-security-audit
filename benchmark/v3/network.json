@@ -1,0 +1,226 @@
+[
+  {
+    "id": "net-01-direct-http-header",
+    "why": "A variable-backed header is bound to HTTP. Transport risk alone is a singleton.",
+    "config": {"mcpServers": {"alpha": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "servers": 1,
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-02-direct-https-control",
+    "why": "A reference over HTTPS has neither literal storage nor cleartext transport.",
+    "config": {"mcpServers": {"alpha": {"url": "https://api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "servers": 1,
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "net-03-https-new-baseline-recipient",
+    "why": "Compare the recipient even when only a reference is sent to a new HTTPS endpoint.",
+    "config": {"mcpServers": {"alpha": {"url": "https://new-api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "baseline": {"mcpServers": {"alpha": {"url": "https://old-api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "servers": 1,
+    "findings": [
+      {"label": "NEW_SERVER:WARN", "at": "mcpServers[1]", "context": "NEW_TARGET_CREDENTIAL", "mentions": ["MCP endpoint", "request headers"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-04-https-same-target-baseline-control",
+    "why": "The reference and recipient are unchanged.",
+    "config": {"mcpServers": {"alpha": {"url": "https://api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "baseline": {"mcpServers": {"alpha": {"url": "https://api.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}}},
+    "servers": 1,
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "net-05-direct-url-embedded-http",
+    "why": "Removing user information while adopting TLS addresses both URL findings.",
+    "config": {"mcpServers": {"alpha": {"url": "http://user:BENCH_NAME_PRIVATE_PASSWORD@api.invalid/mcp"}}},
+    "servers": 1,
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].url"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1, 2], "related": [], "mentions": ["Remove embedded credentials"], "avoids": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "net-06-ws-header",
+    "why": "WebSocket cleartext also applies to an API key reference.",
+    "config": {"mcpServers": {"alpha": {"url": "ws://stream.invalid/mcp", "headers": {"X-Api-Key": "${env:BENCH_NAME_PRIVATE_KEY}"}}}},
+    "servers": 1,
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-07-bridge-cleartext-upstream",
+    "why": "A recognized bridge forwards its header to this cleartext upstream.",
+    "config": {"mcpServers": {"alpha": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "http://upstream.invalid/mcp", "--header", "Authorization: Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}", "--enable-proxy"]}}},
+    "servers": 1,
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].args[2]", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-08-bridge-tls-disabled-auth",
+    "why": "A bridge with a referenced credential still needs certificate verification.",
+    "config": {"mcpServers": {"alpha": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--header", "Authorization: Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "servers": 1,
+    "findings": [
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[1].env", "context": "TLS_DISABLED_CREDENTIAL", "mentions": ["forwarding configured credentials"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-09-bridge-tls-disabled-no-auth",
+    "why": "The TLS override lacks evidence of a forwarded credential.",
+    "config": {"mcpServers": {"alpha": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "servers": 1,
+    "findings": [
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[1].env", "avoids": ["forwarding configured credentials"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-10-cross-declaration-isolation",
+    "why": "A secure authenticated declaration cannot supply evidence for a separate HTTP destination.",
+    "config": {"mcpServers": {"alpha": {"url": "https://safe.invalid/mcp", "headers": {"Authorization": "Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}"}}, "beta": {"url": "http://plain.invalid/mcp"}}},
+    "servers": 2,
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "avoids": ["credential"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-11-cross-bridge-isolation",
+    "why": "A header on one bridge and a TLS override on another are independent.",
+    "config": {"mcpServers": {"alpha": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://auth.invalid/mcp", "--header", "Authorization: Bearer ${env:BENCH_NAME_PRIVATE_TOKEN}", "--enable-proxy"]}, "beta": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://other.invalid/mcp", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "servers": 2,
+    "findings": [
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[2].env", "avoids": ["forwarding configured credentials"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-12-new-target-without-auth-control",
+    "why": "A new recipient without an authentication binding is still a new target.",
+    "config": {"mcpServers": {"alpha": {"url": "https://new.invalid/mcp"}}},
+    "baseline": {"mcpServers": {"alpha": {"url": "https://old.invalid/mcp"}}},
+    "servers": 1,
+    "findings": [
+      {"label": "NEW_SERVER:WARN", "at": "mcpServers[1]", "avoids": ["intended recipient"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-header-literal",
+    "why": "Changing transport leaves a literal header to move separately.",
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "net-header-secured",
+    "why": "Switching only to HTTPS leaves the literal credential.",
+    "config": {"mcpServers": {"a": {"url": "https://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-header-removed",
+    "why": "Removing only the credential leaves the transport issue.",
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp"}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "avoids": ["credential"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-new-http-recipient",
+    "why": "Verify the new recipient after securing the endpoint and removing the literal.",
+    "baseline": {"mcpServers": {"a": {"url": "https://former.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"},
+      {"label": "NEW_SERVER:WARN", "at": "mcpServers[1]", "context": "NEW_TARGET_CREDENTIAL", "mentions": ["Switch to HTTPS first", "MCP endpoint", "request headers"]}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2, 3], "mentions": ["Move exposed credentials", "Check the new recipient"]}
+    ]
+  },
+  {
+    "id": "net-bridge-literal",
+    "why": "A command argument stays exposed after certificate verification is restored.",
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "findings": [
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[1].env", "context": "TLS_DISABLED_CREDENTIAL", "mentions": ["forwarding configured credentials"]},
+      {"label": "ARG_SECRET:HIGH", "at": "mcpServers[1].args[4]"}
+    ],
+    "actions": [
+      {"action": "VERIFY_TLS", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "net-bridge-verified",
+    "why": "Restoring verification alone still leaves the command argument.",
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"]}}},
+    "findings": [
+      {"label": "ARG_SECRET:HIGH", "at": "mcpServers[1].args[4]"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "net-bridge-new-recipient",
+    "why": "A new bridge recipient needs a separate review in addition to restoring verification.",
+    "baseline": {"mcpServers": {"a": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://old.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}}},
+    "findings": [
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[1].env", "context": "TLS_DISABLED_CREDENTIAL", "mentions": ["forwarding configured credentials"]},
+      {"label": "ARG_SECRET:HIGH", "at": "mcpServers[1].args[4]"},
+      {"label": "NEW_SERVER:WARN", "at": "mcpServers[1]", "context": "NEW_TARGET_CREDENTIAL", "mentions": ["Restore certificate verification first", "bridge upstream", "request headers"]}
+    ],
+    "actions": [
+      {"action": "VERIFY_TLS", "addresses": [1], "related": [2, 3], "mentions": ["Move exposed credentials", "Check the new recipient"]}
+    ]
+  },
+  {
+    "id": "net-bridge-plain",
+    "why": "A literal header on a cleartext bridge remains in arguments after a transport fix.",
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "http://bridge.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"]}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].args[2]", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "ARG_SECRET:HIGH", "at": "mcpServers[1].args[4]"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "net-separate-literals",
+    "why": "A literal on the first endpoint has no relationship to the second transport warning.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "https://first.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "b": {"url": "http://second.invalid/mcp"}}},
+    "findings": [
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "avoids": ["credential"]}
+    ],
+    "actions": []
+  }
+]

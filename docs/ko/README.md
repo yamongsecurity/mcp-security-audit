@@ -162,6 +162,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/supply-chain.json --sup
 
 ## 관련 자료와 문의
 
+- [공개 벤치마크 v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3)는 경고가 어느 설정에 해당하는지, 무엇을 먼저 바꿔야 하는지, 어떤 위험이 남는지 확인합니다. 합성 사례 100건이 모두 기대 결과와 일치했습니다. 이 중 7건은 여러 조치의 순서를 평가합니다. 소스 저장소에서 `npm run benchmark -- --v3 --check`로 재현할 수 있습니다.
 - [공개 벤치마크 v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2)는 규칙 38개와 복합 위험 설명 4종을 평가합니다. 164건 중 158건이 사전 기대값과 일치했습니다. [남은 차이 6건](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2#what-the-seven-differences-mean)은 라벨 오류 5건과 프록시 검사 범위 차이 1건입니다. [추가 평가](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement)는 63건 모두 일치했습니다. 두 결과로 실환경 탐지율을 추정할 수 없습니다. 소스 저장소에서 `npm run benchmark -- --v2 --check`와 `npm run benchmark -- --supplement --check`로 각각 재현할 수 있습니다.
 - [네트워크 실험](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit)은 특정 조건에서 관찰한 실제 통신 기록입니다. Docker 재현은 외부 코드를 실행하고 네트워크를 사용할 수 있습니다.
 - 오탐과 누락은 가상의 값으로 재현해 [이슈로 알려 주세요](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). 보안 취약점은 [비공개로 신고](../../SECURITY.md)하세요.

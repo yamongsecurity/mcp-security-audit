@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add [benchmark v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3) with 100 synthetic cases and four partial scans to check finding locations, dependency evidence, tool changes and remediation priorities. Earlier scores remain separate.
+
 - [Home directory checks](docs/scanning.md#home-directories-in-local-and-ci-scans) now report WARN for possible home directories in arguments, scope variables and Docker or Podman host binds. Exact home matches and sensitive paths retain HIGH. A WARN alone leaves the CLI exit code at 0 and can affect policies that block warnings.
 
 - [Shared action priorities](docs/reporting.md#shared-action-priorities) now show which settings to change first and which findings may remain. The CLI and GitHub job summary show up to five actions. JSON v1 and SARIF include the full list when available. Individual findings, policy decisions and exit codes stay the same.

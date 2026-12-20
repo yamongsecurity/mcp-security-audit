@@ -1,0 +1,242 @@
+[
+  {
+    "id": "tool-01-header-added-sensitive",
+    "why": "A required password now goes to an HTTP header. The change and current exposure concern the same field.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "Authorization"}}, "required": ["password"]}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}, "required": ["password"]}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["existing credential-like input now maps", "intermediaries"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-02-header-removed-sensitive",
+    "why": "Removing a sensitive input's header mapping still changes the definition, while the current snapshot no longer declares exposure.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"token": {"type": "string"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["no longer maps"], "avoids": ["now maps"]}
+    ],
+    "actions": [],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-03-header-retarget-sensitive",
+    "why": "Changing the destination header for a sensitive field keeps header exposure present and changes the tool definition.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_fetch", "inputSchema": {"type": "object", "properties": {"apiKey": {"type": "string", "x-mcp-header": "X-Client-Key"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_fetch", "inputSchema": {"type": "object", "properties": {"apiKey": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["different HTTP header"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-04-header-case-control",
+    "why": "Changing only the case of a sensitive header name should retain the exposure finding while still counting as a definition change if the parsed string differs.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_send", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_send", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["Changed inputSchema"], "avoids": ["different HTTP header", "now maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-05-required-added-only",
+    "why": "Making an existing sensitive property required changes the schema definition but adds no header exposure when no mapping exists.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_auth", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}, "required": ["password"]}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_auth", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["added to the required list"], "avoids": ["maps to"]}
+    ],
+    "actions": [],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-06-nested-header-sensitive",
+    "why": "A header on a nested token still applies to the input schema.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_profile", "inputSchema": {"type": "object", "properties": {"credentials": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_profile", "inputSchema": {"type": "object", "properties": {"credentials": {"type": "object", "properties": {"token": {"type": "string"}}}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["existing credential-like input now maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-07-independent-edit-control",
+    "why": "A description edit does not change the existing sensitive header mapping.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_read", "description": "Read one item from the workspace.", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_read", "description": "Read an item from the workspace.", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["Changed description"], "avoids": ["now maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-08-multiple-tools-one-exposed",
+    "why": "Only the second tool introduces a sensitive header. Both warnings belong there.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"verbose": {"type": "boolean"}}}}, {"name": "BENCH_NAME_PRIVATE_submit", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"verbose": {"type": "boolean"}}}}, {"name": "BENCH_NAME_PRIVATE_submit", "inputSchema": {"type": "object", "properties": {"token": {"type": "string"}}}}]},
+    "tools": 2,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[2]", "mentions": ["existing credential-like input now maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[2].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ],
+    "delta": [0, 1, 0]
+  },
+  {
+    "id": "tool-09-added-tool-sensitive-header",
+    "why": "A newly added tool with a sensitive header-mapped input is both an added definition and an exposure, with the current tool location used for both findings.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}}}, {"name": "BENCH_NAME_PRIVATE_exchange", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "X-Session"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_lookup", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}}}]},
+    "tools": 2,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[2]", "mentions": ["Tool added", "new credential-like input maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[2].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ],
+    "delta": [1, 0, 0]
+  },
+  {
+    "id": "tool-10-removed-tool-sensitive",
+    "why": "A removed tool leaves evidence at the previous position without current exposure.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}}}, {"name": "BENCH_NAME_PRIVATE_update", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "tools": 1,
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "Previous list tools[2]", "mentions": ["Tool removed", "previous definition mapped"]}
+    ],
+    "actions": [],
+    "delta": [0, 0, 1]
+  },
+  {
+    "id": "tool-different-tools",
+    "why": "A requirement added on the second tool cannot explain the first tool’s header.",
+    "tools": 2,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}, {"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}, "required": ["password"]}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}, {"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"},
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[2]", "mentions": ["added to the required list"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-other-property",
+    "why": "The representative exposure is unchanged. A new mapping on a different property cannot explain it.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_set", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "X-First"}, "token": {"type": "string", "x-mcp-header": "X-Second"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_set", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "X-First"}, "token": {"type": "string"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["existing credential-like input now maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-required-relaxed",
+    "why": "Removing a local requirement leaves the same optional header mapping.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}, "required": ["token"]}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["removed from the required list"], "avoids": ["no longer maps"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-page-token",
+    "why": "A pagination field can change its mapping without becoming a credential.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_query", "inputSchema": {"type": "object", "properties": {"page_token": {"type": "string", "x-mcp-header": "X-Page"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_query", "inputSchema": {"type": "object", "properties": {"page_token": {"type": "string"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["An input now maps"], "avoids": ["credential-like"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-header-with-required",
+    "why": "The same input can acquire both a requirement and a header.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string", "x-mcp-header": "Authorization"}}, "required": ["password"]}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["existing credential-like input now maps", "added to the required list"]},
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": [
+      {"action": "REVIEW_HEADER", "addresses": [2], "related": [1], "mentions": ["Remove unnecessary header forwarding"]}
+    ]
+  },
+  {
+    "id": "tool-mapping-removed-with-field",
+    "why": "Removing the whole credential field also removes the mapping.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["header mapping was removed or disabled"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-output-only",
+    "why": "An output schema change cannot explain an unchanged input mapping.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}, "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "delta": [0, 1, 0],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"},
+      {"label": "TOOL_DEFINITION_CHANGE:WARN", "at": "tools[1]", "mentions": ["Changed outputSchema"], "avoids": ["now maps"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "tool-unchanged",
+    "why": "An unchanged definition retains the original exposure without a change alert.",
+    "tools": 1,
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]},
+    "delta": [0, 0, 0],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  }
+]

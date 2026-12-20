@@ -96,6 +96,7 @@ jobs:
           npm run benchmark -- --check
           npm run benchmark -- --v2 --check
           npm run benchmark -- --supplement --check
+          npm run benchmark -- --v3 --check
       - name: Annotate an example environment reference with the local action
         if: matrix.os == 'ubuntu-latest' && matrix.node == 24
         uses: ./
