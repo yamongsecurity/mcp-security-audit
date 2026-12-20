@@ -181,6 +181,7 @@ export function filesystemToolLimits(policy?: ToolPolicy) {
 
 interface RootScope {
   broad?: 'read' | 'write'
+  possibleHome: boolean
   writable: boolean
   protected: boolean
 }
@@ -247,7 +248,9 @@ export function checkApprovals(server: Server, policy: ToolPolicy | undefined, a
     let message = alert.message
     if (!policy?.invalid) {
       if (alert === file || alert === directory)
-        message += ' This approval applies to a broad or sensitive root.'
+        message += scope?.possibleHome
+          ? ' Check whether this approval covers an entire user home.'
+          : ' This approval applies to a broad or sensitive root.'
       if (scope) message += fileApprovalAdvice(scope, alert.approved)
       if (alert === alerts[0]) message += containerAdvice
       if ((scope || containerAdvice) && declaredEnabled(server) === false)

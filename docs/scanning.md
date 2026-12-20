@@ -538,6 +538,22 @@ Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliase
 
 The scanner interprets options in their launch context. For example, `-p` selects a Python interpreter in [uv tool run](https://docs.astral.sh/uv/reference/cli/#uv-tool-run) and a package in [npx](https://docs.npmjs.com/cli/v11/commands/npm-exec/). For Docker and Podman, the scanner checks host options before the image. A server argument following the image cannot grant the container host network access.
 
+### Home directories in local and CI scans
+
+The scanner compares paths as written. It never opens the directory or looks up the account that owns it. A developer and a CI runner can have different home directories, so the same setting can produce different severities.
+
+| Example path | Result | Why |
+| --- | --- | --- |
+| `~`, `$HOME` or the scanning account's home | HIGH | A recognized home reference or an exact home match covers the whole directory. |
+| `/home/alex`, `/Users/alex` or `C:\Users\alex` when running as another user | WARN | The path looks like a home directory. A shared folder can have the same shape. Check the target account. |
+| `/home/alex/project` | No home warning | The grant covers a subdirectory. Other checks still apply. |
+| `/home/alex/.ssh` or `/home/alex/.git-credentials` | HIGH | These sensitive locations qualify independently of the scanning account. |
+
+- `FILESYSTEM_SCOPE` checks arguments and recognized scope variables such as `ALLOWED_DIRECTORIES`. An exact match with a server's explicit `HOME` also qualifies as HIGH. Scope variables share one finding per server. A HIGH takes precedence over a WARN anywhere in those lists.
+- `DOCKER_PRIVILEGED` checks the source of a Docker or Podman host bind, including a read-only bind. The container's home and the mount destination cannot establish the host account's home.
+- The WARN check recognizes one name directly under `/home`, `/Users` or a Windows drive's `Users` directory after normalizing separators and dot segments. It skips UNC shares and unresolved placeholders. A custom path such as `/profiles/alex` needs an exact home match.
+- Review the path on the target system and grant only the project directory. A WARN alone leaves the CLI exit code at 0. A policy that blocks warnings may need review. Changing the scanning account alone does not change the baseline's grants.
+
 ### Runtime and container option boundaries
 
 The scanner recognizes Docker and Podman `run` and `container run` forms, along with selected global connection options and resource or health-check options before the image. For example, `docker --context local container run --cpuset-cpus 0 --privileged example.invalid/mcp:1` requests a privileged container. After the image, `--privileged` belongs to the server process. Server-level checks still apply there. These checks are based on recognized command syntax and do not connect to an engine.

@@ -33,6 +33,8 @@ function guidance({ action, addresses, related }: Cause) {
       message += ' Check the new recipient before accepting the baseline change.'
   }
   if (action === 'NARROW_ROOTS') {
+    if (addresses.some(f => f.severity === 'WARN'))
+      message = 'Check whether the roots include an entire home directory. Limit access to dedicated project directories.'
     if (related.some(f => f.rule === 'AUTO_APPROVE')) message += ' Review automatic approvals separately.'
     if (related.some(f => f.rule === 'UNPINNED')) message += ' Restrict writes and pin the launch target separately.'
   }

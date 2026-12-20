@@ -53,6 +53,8 @@
 
 如果本地 Notion 服务器的 [`OPENAPI_MCP_HEADERS`](../scanning.md#notion-headers-in-environment-values) 中存在明文凭据，扫描器会报告 `REMOTE_SECRET`（HIGH）。普通请求头和完整的变量引用不会触发该警告。JSON 或请求头格式有误时，扫描器会保留已发现的警告，报告 `PARTIAL` 并返回退出码 2。`env.NOTION_TOKEN` 仍按 INFO 级别报告。
 
+[主目录判定](../scanning.md#home-directories-in-local-and-ci-scans)取决于运行扫描的账号。当前主目录和 `~`、`$HOME` 触发 HIGH。使用其他账号时，`/home/alex`、`/Users/alex`、`C:\Users\alex` 这类可能指向整个主目录的路径触发 WARN。普通项目子目录不会触发此警告。`.ssh` 等敏感路径仍触发 HIGH。
+
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 启动参数或环境变量中的数据库或消息服务 URI 含有明文密码。无论环境变量名称如何，都会检查连接字符串。请移除密码并使用服务支持的凭据提供程序。同一环境变量不会重复计入 `ENV_CREDENTIALS`。 |
@@ -60,7 +62,7 @@
 | `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI 和 Qwen Code 的 `oauth.clientSecret`、OpenCode 远程配置中的 `oauth.clientSecret` 或 `oauth.client_secret`，以及 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。OpenCode 请求头和 OAuth 秘密字段中的完整 `{env:NAME}` 或 `{file:PATH}` 会按引用处理。LibreChat 普通请求头中的 `customUserVars` 变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)也会被识别。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
 | `AUTO_APPROVE` | HIGH / WARN | 检查各客户端对应的 `autoApprove`、`alwaysAllow`，Gemini CLI 和 Qwen Code 的 `trust: true`，以及 Codex 的 `approve`。全局批准或批准 `writeFile` 等高风险操作时为 HIGH，仅批准普通工具时为 WARN。先应用允许和拒绝列表，Roo Code 的 `disabledTools` 项不计入批准风险。实际工作区信任状态和 Roo 的全局批准开关无法从配置文件确认。请查看[客户端工具可用性和批准优先级](../scanning.md#tool-approval-settings)。 |
-| `FILESYSTEM_SCOPE` | HIGH | 路径包含根目录、整个用户目录、SSH 密钥，以及可能保存 Git 凭据的 `~/.git-credentials` 或 `~/.config/git`。也检查[支持的客户端语法](../scanning.md#xdg-git-credential-paths)中以 `/git` 或 `/git/credentials` 结尾的 XDG 引用。只授予必要的项目子目录。 |
+| `FILESYSTEM_SCOPE` | HIGH 或 WARN | 路径包含根目录、整个用户目录、SSH 密钥，以及可能保存 Git 凭据的 `~/.git-credentials` 或 `~/.config/git`。也检查[支持的客户端语法](../scanning.md#xdg-git-credential-paths)中以 `/git` 或 `/git/credentials` 结尾的 XDG 引用。只授予必要的项目子目录。 |
 | `GIT_SCOPE` | HIGH | Git 服务器未指定仓库范围。显式设置受限的仓库路径。 |
 | `MEMORY_PATH` | HIGH | Memory 服务器没有非空 `MEMORY_FILE_PATH`。请指定自己管理的专用绝对路径，并单独检查文件权限。相对路径按服务器安装目录解析。扫描器不会检查该路径的实际文件或权限。 |
 
@@ -93,7 +95,7 @@ Deno 的 `-W` 是 `--allow-write` 的别名。不受限的写入权限为 WARN�
 
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
-| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力、敏感主机挂载或 Podman API 套接字挂载（例如 `/run/podman/podman.sock`）。如果镜像名前[最后一个有效的 `--privileged` 选项](../scanning.md#runtime-and-container-option-boundaries)开启了特权模式，该选项只触发一次警告。只读挂载 Git 凭据文件、父目录或受支持的 XDG Git 凭据路径也会触发此规则。不要向 MCP 服务器暴露容器引擎 API 套接字。 |
+| `DOCKER_PRIVILEGED` | HIGH 或 WARN | 容器请求 privileged、主机 PID、高危能力、敏感主机挂载或 Podman API 套接字挂载（例如 `/run/podman/podman.sock`）。如果镜像名前[最后一个有效的 `--privileged` 选项](../scanning.md#runtime-and-container-option-boundaries)开启了特权模式，该选项只触发一次警告。只读挂载 Git 凭据文件、父目录或受支持的 XDG Git 凭据路径也会触发此规则。不要向 MCP 服务器暴露容器引擎 API 套接字。 如果主机上的挂载源可能是整个主目录，即使为只读挂载也会触发 WARN。 |
 | `DOCKER_HOST_NET` | WARN | 容器使用主机网络。优先使用隔离网络，并确认其满足服务需求。 |
 | `DOCKER_SECURITY_PROFILE` | HIGH | 检测 `seccomp=unconfined`、`apparmor=unconfined` 或 `label=disable`。保持容器隔离配置启用；如需例外，请审查范围受限的配置。扫描器不检查主机上的实际配置。 |
 | `DOCKER_DEVICE` | WARN | `--device` 请求访问主机设备。无需时删除映射；需要时限制设备和访问模式。扫描器不检查硬件或实际权限。 |
