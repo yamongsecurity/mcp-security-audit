@@ -1,10 +1,11 @@
 import { allExcept, digest, isDigest, readOnlyGrant, type Baseline, type Current, type Permission, type State } from './baseline'
 import { inputError } from './inputs'
-import { isMap, type Finding } from './model'
+import { isMap, type Finding, type TargetReview } from './model'
 import type { Scan } from './report'
 
+const newTarget = 'New server target or additional instance.'
 const messages = {
-  NEW_SERVER: 'New server target or additional instance. Review its source and permissions.',
+  NEW_SERVER: newTarget + ' Review its source and permissions.',
   PERMISSION_EXPANSION: 'Declared access has increased. Confirm the additional permissions are required.',
   AMBIGUOUS_SERVER: 'Cannot safely match this launch. Review duplicate targets or use an explicit entry point.',
 }
@@ -140,6 +141,20 @@ function expansions(previous: State, current: Current, salt: string) {
   return { changes, write }
 }
 
+function explainTarget(finding: Finding, review: TargetReview) {
+  if (review.sources.length) {
+    finding.riskContext = 'NEW_TARGET_CREDENTIAL'
+    finding.message = newTarget
+    if (review.transport === 'http') finding.message += ' Switch to HTTPS first.'
+    if (review.transport === 'ws') finding.message += ' Switch to WSS first.'
+    if (review.transport === 'unverified') finding.message += ' Restore certificate verification first.'
+    finding.message += ' Review the source and permissions. Verify the ' + review.destination +
+      ' is an intended recipient of the configured credentials (' + review.sources.join(', ') + ').'
+  }
+  if (review.oauth) finding.message += ' Check the OAuth client, authorization server and token endpoint separately.'
+  if (review.listenerKey) finding.message += ' Review the listener key separately for inbound access.'
+}
+
 export function compare(scan: Scan, baseline: Baseline, current: Current[], policy: Policy): Comparison {
   const exceptions = [...policy.exceptions.values()]
   const result: Comparison = {
@@ -172,10 +187,7 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
     const severity = policy.rules[rule] ?? 'WARN'
     const point = points.get(grants.values().next().value ?? 'server') ?? points.get('server')
     const finding: Finding = { severity, rule, location, message, ...(point && { point }) }
-    if (rule === 'NEW_SERVER' && item.remoteCredential) {
-      finding.riskContext = 'NEW_TARGET_CREDENTIAL'
-      finding.message += ' This endpoint has a credential configured. Verify the destination and credential audience before accepting it.'
-    }
+    if (rule === 'NEW_SERVER' && item.targetReview) explainTarget(finding, item.targetReview)
     scan.findings.push(finding)
     scan.counts[severity]++
     const entry = inventory.get(location)

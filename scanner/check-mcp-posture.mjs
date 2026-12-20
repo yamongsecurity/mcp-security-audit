@@ -9665,13 +9665,14 @@ var Capture = class {
       roots: sorted(roots),
       capabilities: sorted(capabilities)
     };
-    this.current.push({ state, remoteCredential: entry.remoteCredential, toolPermission, location, ancestors, writable, points });
+    this.current.push({ state, targetReview: entry.targetReview, toolPermission, location, ancestors, writable, points });
   }
 };
 
 // scanner/src/comparison.ts
+var newTarget = "New server target or additional instance.";
 var messages = {
-  NEW_SERVER: "New server target or additional instance. Review its source and permissions.",
+  NEW_SERVER: newTarget + " Review its source and permissions.",
   PERMISSION_EXPANSION: "Declared access has increased. Confirm the additional permissions are required.",
   AMBIGUOUS_SERVER: "Cannot safely match this launch. Review duplicate targets or use an explicit entry point."
 };
@@ -9770,6 +9771,18 @@ function expansions(previous, current, salt) {
   }
   return { changes, write };
 }
+function explainTarget(finding, review) {
+  if (review.sources.length) {
+    finding.riskContext = "NEW_TARGET_CREDENTIAL";
+    finding.message = newTarget;
+    if (review.transport === "http") finding.message += " Switch to HTTPS first.";
+    if (review.transport === "ws") finding.message += " Switch to WSS first.";
+    if (review.transport === "unverified") finding.message += " Restore certificate verification first.";
+    finding.message += " Review the source and permissions. Verify the " + review.destination + " is an intended recipient of the configured credentials (" + review.sources.join(", ") + ").";
+  }
+  if (review.oauth) finding.message += " Check the OAuth client, authorization server and token endpoint separately.";
+  if (review.listenerKey) finding.message += " Review the listener key separately for inbound access.";
+}
 function compare(scan, baseline, current, policy) {
   const exceptions = [...policy.exceptions.values()];
   const result = {
@@ -9803,10 +9816,7 @@ function compare(scan, baseline, current, policy) {
     const severity = policy.rules[rule] ?? "WARN";
     const point = points.get(grants.values().next().value ?? "server") ?? points.get("server");
     const finding = { severity, rule, location, message, ...point && { point } };
-    if (rule === "NEW_SERVER" && item.remoteCredential) {
-      finding.riskContext = "NEW_TARGET_CREDENTIAL";
-      finding.message += " This endpoint has a credential configured. Verify the destination and credential audience before accepting it.";
-    }
+    if (rule === "NEW_SERVER" && item.targetReview) explainTarget(finding, item.targetReview);
     scan.findings.push(finding);
     scan.counts[severity]++;
     const entry = inventory.get(location);
@@ -9995,16 +10005,18 @@ function parseUrl(rawUrl) {
     return void 0;
   }
 }
-function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp", credentialBinding = false) {
+function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp", review) {
   const parsed = parseUrl(rawUrl);
-  if (!parsed) return false;
+  if (!parsed) return;
   const proto = parsed.protocol.toLowerCase();
   const hostnameReference = kind === "oauth" && reference.test(parsed.hostname);
   const embedded = literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout);
-  const credential2 = embedded || credentialBinding;
+  if (embedded) review?.sources.unshift("URL credentials");
+  const credential2 = embedded || Boolean(review?.sources.length);
   if (kind !== "header" && (proto === "http:" || kind === "mcp" && proto === "ws:") && !isLoopbackHost(parsed.hostname) && !hostnameReference) {
     const message = kind === "oauth" ? "OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange." : "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.";
     const evidence = embedded ? "A credential in this URL" : "A credential configured for this endpoint";
+    if (review) review.transport = proto === "ws:" ? "ws" : "http";
     add(
       "HIGH",
       "INSECURE_REMOTE_URL",
@@ -10022,7 +10034,7 @@ function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp", credentialBi
       { value: MASK }
     );
   }
-  return credential2;
+  return review;
 }
 var libreChatUserFields = /* @__PURE__ */ new Set([
   "ID",
@@ -10084,12 +10096,23 @@ function checkEndpoints(server, options, add, auth) {
   const direct2 = !server.command && fields.length === 1;
   const ragflow = layout === "ragflow" && server.ragflowVariables ? ragflowCredentials(server.ragflowVariables, server.headers) : void 0;
   const key = auth?.adminKey?.value.trim();
-  const binding = direct2 && Boolean(auth?.bearerTokenEnvVar?.trim() || ragflow?.bound || auth?.adminKey?.header && key || Object.entries(auth?.envHttpHeaders ?? {}).some(([key2, value]) => sensitive.test(key2) && value.trim()) || Object.entries(server.headers ?? {}).some(([key2, value]) => headerBinding(key2, value, layout)) || layout === "continue" && server.url && server.apiKey?.trim());
-  let remoteCredential = false;
+  let review;
+  if (direct2) {
+    const sources = [];
+    if (auth?.bearerTokenEnvVar?.trim()) sources.push("bearer token variable");
+    if (Object.entries(auth?.envHttpHeaders ?? {}).some(([name, value]) => sensitive.test(name) && value.trim()))
+      sources.push("environment-backed headers");
+    if (ragflow?.bound && !server.headers) sources.push("authorization token");
+    if (auth?.adminKey?.header && key || layout === "continue" && server.url && server.apiKey?.trim())
+      sources.push("API key");
+    if (ragflow?.bound && server.headers || Object.entries(server.headers ?? {}).some(([name, value]) => headerBinding(name, value, layout)))
+      sources.push("request headers");
+    const oauth = Boolean(auth?.clientSecret?.value.trim() || auth?.endpoints?.some((e) => e.value.trim()) || Object.entries(auth?.oauthHeaders ?? {}).some(([name, value]) => headerBinding(name, value, layout)));
+    review = { destination: "MCP endpoint", sources, oauth };
+  }
   for (const field of fields) {
     const url = credentialValue(server[field].trim(), layout);
-    const credential2 = inspectRemoteUrl(url, "." + field, add, layout, "mcp", binding);
-    remoteCredential = direct2 && credential2;
+    review = inspectRemoteUrl(url, "." + field, add, layout, "mcp", review);
   }
   for (const { key: key2, value } of auth?.endpoints ?? [])
     inspectRemoteUrl(credentialValue(value.trim(), layout), ".oauth." + key2, add, layout, "oauth");
@@ -10126,7 +10149,7 @@ function checkEndpoints(server, options, add, auth) {
       ragflow.variable
     );
   checkHeaders(server.headers, codex ? ".http_headers" : ".headers", add, layout, auth);
-  return remoteCredential;
+  return review;
 }
 function parseHeaderLine(header) {
   const colon = header.indexOf(":");
@@ -10141,8 +10164,14 @@ function argumentHeader(arg) {
 function bridgeHeaders(network, env, layout) {
   const parsed = /* @__PURE__ */ new Map();
   const headers = /* @__PURE__ */ new Map();
-  const token = network.bridge === "mcp-proxy" ? env.API_ACCESS_TOKEN : network.bearer;
-  let bound = [token, network.basicPassword].some((value) => value && headerBinding("Authorization", value, layout));
+  const proxy = network.bridge === "mcp-proxy";
+  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer;
+  const sources = [];
+  if (token && headerBinding("Authorization", token, layout)) sources.push(proxy ? "access token" : "bearer token");
+  if (network.basicPassword && headerBinding("Authorization", network.basicPassword, layout))
+    sources.push("Basic authentication");
+  let oauth = Boolean(network.oauthClient || network.oauthUrl?.value.trim());
+  let bound = false;
   for (const line of network.headerLines ?? []) {
     const header = parseHeaderLine(line);
     if (header) headers.set(header.name.toLowerCase(), header.value);
@@ -10152,6 +10181,8 @@ function bridgeHeaders(network, env, layout) {
       const result = serializedCredentials(auth.value, layout);
       parsed.set(index, result);
       bound = Boolean(result.binding);
+    } else if (auth.kind === "clientInfo" && auth.value.trim()) {
+      oauth = true;
     } else if (auth.kind === "header") {
       const name = auth.key.toLowerCase();
       if (network.bridge === "aws" && /^(authorization|date|x-amz-date|x-amz-security-token)$/.test(name)) continue;
@@ -10161,7 +10192,9 @@ function bridgeHeaders(network, env, layout) {
   for (const [key, value] of headers) {
     if (headerBinding(key, value, layout)) bound = true;
   }
-  return { parsed, bound };
+  if (bound) sources.push("request headers");
+  const review = { destination: "bridge upstream", sources, oauth, listenerKey: network.listenerKey };
+  return { parsed, review };
 }
 var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
@@ -10170,7 +10203,7 @@ function checkArguments(server, env, add, network, layout, headerArgs) {
   const { command: command2 = "", args = [] } = server;
   const headers = network.upstream && bridgeHeaders(network, env, layout);
   const unique = !server.url?.trim() && !server.serverUrl?.trim() && !server.httpUrl?.trim();
-  let bridgeCredential = false;
+  let bridgeReview;
   let invalid2 = false;
   const argument = (value) => layout === "flowise" ? credentialValue(value, layout) : value;
   const expansion = "A credential reference may expand into process arguments. Use a credential provider outside argv.";
@@ -10223,8 +10256,8 @@ function checkArguments(server, env, add, network, layout, headerArgs) {
     const url = endpoint2 ? argument(endpoint2.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, "");
     if (/^(?:https?|wss?):\/\//i.test(url)) {
       const upstream = unique && !token && network.upstream?.index === i && /^https?:\/\//i.test(url);
-      const credential2 = inspectRemoteUrl(url, at, add, layout, token ? "oauth" : "mcp", upstream && headers?.bound);
-      if (upstream) bridgeCredential = credential2;
+      const review = inspectRemoteUrl(url, at, add, layout, token ? "oauth" : "mcp", upstream ? headers?.review : void 0);
+      if (upstream) bridgeReview = review;
       continue;
     }
     const password = (dbPassword.exec(arg) ?? passwordQuery.exec(arg))?.[1];
@@ -10246,7 +10279,7 @@ function checkArguments(server, env, add, network, layout, headerArgs) {
     if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue;
     reportSecret(separate && flagValue ? i + 1 : i, Boolean(value && isCredentialReference(value.trim())));
   }
-  return { invalid: invalid2, bridgeCredential };
+  return { invalid: invalid2, bridgeReview };
 }
 function hasDatabasePassword(value, layout) {
   if (dbScheme.exec(value)?.index !== 0) return false;
@@ -10333,6 +10366,7 @@ function pythonProxy(args, start, end) {
   let username = "";
   let password = "";
   let basic = true;
+  let oauthClient = false;
   for (let i = start; i < end; i++) {
     const arg = args[i];
     if (!arg.startsWith("-")) {
@@ -10363,7 +10397,10 @@ function pythonProxy(args, start, end) {
     if (key === "--host") host = { value, index: i };
     if (key === "--sse-host") legacyHost = { value, index: i };
     if (key === "--named-server-config") named = Boolean(value);
-    if (key === "--client-id" || key === "--client-secret" || key === "--token-url") basic = false;
+    if (key === "--client-id" || key === "--client-secret" || key === "--token-url") {
+      basic = false;
+      if (value.trim()) oauthClient = true;
+    }
     if (key === "--username") username = value;
     if (key === "--password") password = value;
     if (key === "--token-url") tokenUrl = { value, index: i };
@@ -10371,7 +10408,7 @@ function pythonProxy(args, start, end) {
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 };
   if (target && /^https?:\/\//.test(target.value)) {
     const basicPassword = basic && username.trim() ? password : void 0;
-    return { bridge: "mcp-proxy", authArgs, upstream: target, oauthUrl: tokenUrl, tlsDisabled, basicPassword };
+    return { bridge: "mcp-proxy", authArgs, upstream: target, oauthUrl: tokenUrl, oauthClient, tlsDisabled, basicPassword };
   }
   return { authArgs, wildcard: target || named ? wildcard(host ?? legacyHost) : void 0 };
 }
@@ -10440,6 +10477,7 @@ function mcpoLaunch(args, start, end) {
   let host;
   let config = false;
   let remote = false;
+  let listenerKey = false;
   for (let i = start; i < end; i++) {
     const arg = args[i];
     if (!arg.startsWith("-")) continue;
@@ -10448,6 +10486,7 @@ function mcpoLaunch(args, start, end) {
     if (key === "--config" || key === "-c") config = Boolean(value);
     if (key === "--type" || key === "--server-type") remote = /^(sse|streamable[-_]?http)$/.test(value);
     if (key === "--header" || key === "-H") headers.push({ index, value });
+    if (key === "-k" || key === "--api-key") listenerKey = Boolean(value.trim());
     if (key === "-k") authArgs.set(index, { kind: "secret", value });
   }
   const target = args[end + 1];
@@ -10456,7 +10495,7 @@ function mcpoLaunch(args, start, end) {
     upstream = { index: end + 1, value: target };
     for (const { index, value } of headers) authArgs.set(index, { kind: "headers", value });
   }
-  return { bridge: "mcpo", upstream, authArgs, wildcard: config || target ? wildcard(host) : void 0 };
+  return { bridge: "mcpo", upstream, authArgs, listenerKey, wildcard: config || target ? wildcard(host) : void 0 };
 }
 function networkLaunch(launch2, args) {
   if (launch2.containerOptions || launch2.shellCommand !== void 0) return {};
@@ -10479,6 +10518,7 @@ function networkLaunch(launch2, args) {
   let upstream;
   const headerLines = [];
   let bearer;
+  let oauthClient = false;
   let output2;
   let inactive = false;
   let stdio = false;
@@ -10495,6 +10535,7 @@ function networkLaunch(launch2, args) {
     if (gateway) {
       if (key === "--header") headerLines.push(value);
       if (key === "--oauth2Bearer" || key === "--oauth2-bearer") bearer = value;
+      if (key === "--oauthClientSecret" && value.trim()) oauthClient = true;
       if (key === "--oauth2Bearer" || key === "--oauthClientSecret")
         authArgs.set(index, { kind: "secret", value });
       if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) && (arg.includes("=") || args[i + 1] !== "false")) inactive = true;
@@ -10519,12 +10560,12 @@ function networkLaunch(launch2, args) {
     if (host?.value === "[::]") host.value = "::";
   }
   const listener = listen ? wildcard(host) : void 0;
-  return gateway ? { bridge: "supergateway", upstream, authArgs, headerLines, bearer, wildcard: listener } : { wildcard: listener, tlsDisabled };
+  return gateway ? { bridge: "supergateway", upstream, authArgs, headerLines, bearer, oauthClient, wildcard: listener } : { wildcard: listener, tlsDisabled };
 }
 function disablesTLS(key, value) {
   return key === "GIT_SSL_NO_VERIFY" ? value !== void 0 : value === "0";
 }
-function checkTransport(args, serverFlagStart, launch2, network, context, envLocation, add, bridgeCredential) {
+function checkTransport(args, serverFlagStart, launch2, network, context, envLocation, add, review) {
   if (network.wildcard !== void 0)
     add(
       "WARN",
@@ -10539,7 +10580,8 @@ function checkTransport(args, serverFlagStart, launch2, network, context, envLoc
   if (key || index !== -1) {
     const node = network.bridge === "mcp-remote" || network.bridge === "supergateway";
     const affectsBridge = key ? node && key === "NODE_TLS_REJECT_UNAUTHORIZED" && !["bun", "bunx", "deno"].includes(launch2.runner) : network.bridge === "mcp-proxy" && network.tlsDisabled !== void 0;
-    const combined = bridgeCredential && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? "");
+    const combined = review?.sources.length && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? "");
+    if (combined) review.transport = "unverified";
     const message = "A setting disables TLS verification. Remove the override and configure trusted certificates.";
     add(
       "HIGH",
@@ -10912,14 +10954,14 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
   if (requested === notionServer)
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
-  const directCredential = checkEndpoints(server, options, add, auth);
+  const directReview = checkEndpoints(server, options, add, auth);
   if (command2) {
     inspectShellAndContainer(command2, args, launchInfo, context, home, add, syntax);
   }
   const network = networkLaunch(launchInfo, args);
   const notion = name === notionServer;
-  const { invalid: invalid2, bridgeCredential } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : void 0);
-  const remoteCredential = directCredential || bridgeCredential;
+  const { invalid: invalid2, bridgeReview } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : void 0);
+  const targetReview = directReview ?? bridgeReview;
   let invalidHeaders = invalid2;
   if (notion && Object.hasOwn(configured, notionHeaders)) {
     const checked = checkNotionHeaders(configured[notionHeaders], add, options.layout);
@@ -10976,7 +11018,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       envLocation("MEMORY_FILE_PATH"),
       "Set MEMORY_FILE_PATH to a private absolute path. Relative paths resolve from the server directory."
     );
-  checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeCredential);
+  checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeReview);
   let unrestricted = launchInfo.denoAllIndex ?? -1;
   let broad = launchInfo.denoWriteIndex ?? -1;
   const capabilities = [];
@@ -11030,7 +11072,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
   checkEnvironment(configured, env, args, command2, add, options.layout);
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, syntax, filesystem, remoteCredential, invalidHeaders };
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, syntax, filesystem, targetReview, invalidHeaders };
 }
 
 // scanner/src/supply-chain.ts

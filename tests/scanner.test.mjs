@@ -3820,6 +3820,8 @@ test('new target context preserves exceptions and does not put credential eviden
   assert.deepEqual(updated.comparison, plain.comparison)
   assert.equal(updated.inventory[0].findingCount, 1)
   assert.deepEqual(updated.findings.map(f => [f.rule, f.riskContext]), [['NEW_SERVER', 'NEW_TARGET_CREDENTIAL']])
+  assert.match(updated.findings[0].message, /MCP endpoint.*request headers/)
+  assert.doesNotMatch(updated.findings[0].message, /bridge|OAuth|listener|TLS|HTTPS/)
   const { rule, changeId } = plain.comparison.changes.find(c => c.rule === 'NEW_SERVER')
   write('policy', { policyVersion: 1, rules: { NEW_SERVER: 'HIGH' }, exceptions: [
     { rule, changeId, reason: 'DEMO_REASON_PRIVATE', expires: '9999-12-31' },
@@ -3853,9 +3855,87 @@ test('new bridge target context follows one upstream without changing its baseli
   const results = JSON.parse(sarif.stdout).runs[0].results
   assert.deepEqual(results.map(r => [r.ruleId, r.properties.riskContext, point(r)[2]]),
     [['NEW_SERVER/WARN', 'NEW_TARGET_CREDENTIAL', 4]])
+  assert.match(results[0].message.text, /bridge upstream.*request headers/)
+  assert.equal(results[0].message.text, updated.findings[0].message)
   const { rule, changeId } = plain.comparison.changes.find(c => c.rule === 'NEW_SERVER')
   write('policy', { policyVersion: 1, exceptions: [{ rule, changeId, reason: 'Reviewed', expires: '9999-12-31' }] })
   assert.deepEqual(run(['--policy', 'policy']).findings, [])
+})
+
+test('new targets explain only the declared recipient and prioritize its transport risks', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
+  const headers = { Authorization: 'Bearer $DEMO_TOKEN_PRIVATE' }
+  const proxy = (...args) => ({ command: 'mcp-proxy', args: [...args, url] })
+  const listener = (...args) => ({ command: 'mcpo', args: ['--type', 'sse', ...args, '--', url] })
+  const key = ['--api-key', '$DEMO_KEY_PRIVATE']
+  const map = JSON.stringify(headers)
+  const oauth = ['--client-id', 'demo', '--client-secret', '$DEMO_SECRET_PRIVATE', '--token-url', url + '/oauth']
+  const cases = [
+    [{ url: url + '?token=DEMO_VALUE_PRIVATE', headers }, /URL credentials.*request headers/],
+    [{ url: 'ws://DEMO_HOST_PRIVATE.invalid', headers }, /WSS.*MCP endpoint.*request headers/],
+    [proxy('--no-verify-ssl', '--username', 'demo', '--password', '$DEMO_PASSWORD_PRIVATE'),
+      /certificate verification.*bridge upstream.*Basic authentication/],
+    [proxy('--username', 'demo', '--password', '$DEMO_PASSWORD_PRIVATE', ...oauth), /OAuth/, false],
+    [listener(...key), /listener key/, false],
+    [listener(...key, '-H', map), /bridge upstream.*request headers.*listener key/],
+    [listener('-H', map, '-H', '{}'), undefined, false],
+    [{ command: 'mcp-remote', args: [url, '--header', 'Authorization: $DEMO_PRIVATE', '--token-endpoint', url + '/oauth'] },
+      /bridge upstream.*request headers.*OAuth/],
+    [{ url, headers: { 'X-Key': '$DEMO_PRIVATE' } }, undefined, false],
+    [{ url }, undefined, false],
+  ]
+  servers({})
+  emit()
+  servers(Object.fromEntries(cases.map(([server], i) => ['DEMO_SERVER_PRIVATE' + i, server])))
+  const report = run([], 1)
+  const additions = report.findings.filter(f => f.rule === 'NEW_SERVER')
+  assert.equal(additions.length, cases.length)
+  assert.doesNotMatch(JSON.stringify(report), /DEMO_\w+_PRIVATE|\.invalid/)
+  cases.forEach(([, pattern, bound = true], i) => {
+    const finding = additions.find(f => f.location.endsWith('servers[' + (i + 1) + ']'))
+    assert.equal(finding.riskContext, bound ? 'NEW_TARGET_CREDENTIAL' : undefined)
+    if (pattern) assert.match(finding.message, pattern)
+    if (!bound) assert.doesNotMatch(finding.message, /request headers|Basic authentication|intended recipient/)
+    if (!pattern) assert.doesNotMatch(finding.message, /OAuth|listener key|TLS|certificate verification/)
+  })
+})
+
+test('new target advice lists Codex credential sources once without their values or names', t => {
+  const { write, emit, run } = comparisonFixture(t, ['--client', 'codex', '--path', 'config.toml'])
+  write('config.toml', '[mcp_servers.demo]\nurl = "https://old.invalid/mcp"')
+  emit()
+  write('config.toml', [
+    '[mcp_servers.DEMO_ALIAS_PRIVATE]',
+    'url = "https://new.invalid/mcp"',
+    'bearer_token_env_var = "DEMO_TOKEN_PRIVATE"',
+    'env_http_headers = { Authorization = "DEMO_HEADER_PRIVATE", "X-Api-Key" = "DEMO_KEY_PRIVATE" }',
+    'http_headers = { "DEMO_NAME_PRIVATE" = "Bearer $DEMO_VALUE_PRIVATE" }',
+  ].join('\n'))
+  const result = run()
+  assert.doesNotMatch(JSON.stringify(result), /DEMO_|\.invalid/)
+  assert.deepEqual(result.findings.map(f => f.riskContext), ['NEW_TARGET_CREDENTIAL'])
+  assert.match(result.findings[0].message, /\(bearer token variable, environment-backed headers, request headers\)/)
+})
+
+test('new target advice distinguishes client credentials from MCP authentication', t => {
+  const { write, emit, run } = comparisonFixture(t, ['--client', 'gemini-cli', '--path', 'input.json'])
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
+  const oauth = { clientSecret: '$DEMO_SECRET_PRIVATE', tokenUrl: url + '/token' }
+  const set = server => write('input.json', { mcpServers: { demo: server } })
+  set({ url, oauth })
+  emit()
+  set({ url, oauth: { ...oauth, tokenUrl: url + '/other' } })
+  assert.deepEqual(run().comparison.changes, [])
+  set({ url: url + '/new', oauth })
+  const [only] = run().findings
+  assert.equal(only.riskContext, undefined)
+  assert.match(only.message, /OAuth.*token endpoint/)
+  set({ url: url + '/new', oauth, headers: { Authorization: 'Bearer $DEMO_TOKEN_PRIVATE' } })
+  const [mixed] = run().findings
+  assert.equal(mixed.riskContext, 'NEW_TARGET_CREDENTIAL')
+  assert.match(mixed.message, /MCP endpoint.*request headers.*OAuth.*token endpoint/)
+  assert.doesNotMatch(mixed.message, /DEMO_|\.invalid/)
 })
 
 test('combined context enriches the same CLI, inventory and SARIF findings, including partial scans', t => {
@@ -3869,6 +3949,7 @@ test('combined context enriches the same CLI, inventory and SARIF findings, incl
   assert.deepEqual(report.counts, { HIGH: 2, WARN: 4, INFO: 0 })
   assert.deepEqual(report.inventory.map(e => e.findingCount), [2, 4])
   const findings = report.findings.filter(f => f.riskContext)
+  assert.match(findings.find(f => f.rule === 'NEW_SERVER').message, /HTTPS.*MCP endpoint.*request headers/)
   const cli = execute(args, dir)
   assert.equal(cli.status, 1)
   for (const f of findings) assert.ok(cli.stdout.includes(f.message))

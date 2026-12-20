@@ -5,7 +5,7 @@ import {
 import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
 import { serverName, type Context, type Launch } from './launch'
-import { isMap, type Origin, type Server } from './model'
+import { isMap, type Origin, type Server, type TargetReview } from './model'
 import type { NetworkLaunch } from './network'
 import type { Locate, Point } from './source-lines'
 import { genericApprovalLists, type ToolPolicy } from './approvals'
@@ -24,7 +24,7 @@ interface Observation {
   capabilities: number[]
   syntax: PathSyntax
   filesystem?: FilesystemAccess
-  remoteCredential: boolean
+  targetReview?: TargetReview
   unrestrictedGit: boolean
   locate?: Locate
 }
@@ -52,7 +52,7 @@ type ToolPermission = 'CODEX_TOOLS' | 'MCP_TOOLS'
 export type Permission = 'ENABLEMENT' | 'AUTO_APPROVE' | ToolPermission | 'FORWARDED_ENV' | 'DIRECTORY' | 'CAPABILITY'
 export interface Current {
   state: State
-  remoteCredential: boolean
+  targetReview?: TargetReview
   toolPermission?: ToolPermission
   location: string
   ancestors: Map<string, string[]>
@@ -323,6 +323,6 @@ export class Capture {
       tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
-    this.current.push({ state, remoteCredential: entry.remoteCredential, toolPermission, location, ancestors, writable, points })
+    this.current.push({ state, targetReview: entry.targetReview, toolPermission, location, ancestors, writable, points })
   }
 }

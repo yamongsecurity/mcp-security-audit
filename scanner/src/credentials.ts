@@ -1,7 +1,7 @@
 import type { Layout } from './clients'
 import type { NetworkLaunch } from './network'
 import { notionHeaders } from './packages'
-import { decodeJsonField, isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
+import { decodeJsonField, isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server, type TargetReview } from './model'
 
 const MASK = '<redacted>'
 const sensitive =
@@ -180,19 +180,21 @@ function parseUrl(rawUrl: string) {
 }
 
 function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout,
-  kind: 'mcp' | 'oauth' | 'header' = 'mcp', credentialBinding = false) {
+  kind: 'mcp' | 'oauth' | 'header' = 'mcp', review?: TargetReview) {
   const parsed = parseUrl(rawUrl)
-  if (!parsed) return false
+  if (!parsed) return
   const proto = parsed.protocol.toLowerCase()
   const hostnameReference = kind === 'oauth' && reference.test(parsed.hostname)
   const embedded = literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)
-  const credential = embedded || credentialBinding
+  if (embedded) review?.sources.unshift('URL credentials')
+  const credential = embedded || Boolean(review?.sources.length)
   if (kind !== 'header' && (proto === 'http:' || (kind === 'mcp' && proto === 'ws:')) &&
     !isLoopbackHost(parsed.hostname) && !hostnameReference) {
     const message = kind === 'oauth'
       ? 'OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange.'
       : 'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.'
     const evidence = embedded ? 'A credential in this URL' : 'A credential configured for this endpoint'
+    if (review) review.transport = proto === 'ws:' ? 'ws' : 'http'
     add('HIGH', 'INSECURE_REMOTE_URL', field,
       credential ? message + ' ' + evidence + ' could travel in cleartext. Require TLS before sending credentials.' : message,
       credential ? { riskContext: 'CLEARTEXT_CREDENTIAL' } : undefined)
@@ -206,7 +208,7 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layo
       { value: MASK },
     )
   }
-  return credential
+  return review
 }
 
 // Match exact LibreChat placeholders. Unknown names can remain literal.
@@ -259,16 +261,25 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
   const ragflow = layout === 'ragflow' && server.ragflowVariables
     ? ragflowCredentials(server.ragflowVariables, server.headers) : undefined
   const key = auth?.adminKey?.value.trim()
-  const binding = direct && Boolean(auth?.bearerTokenEnvVar?.trim() || ragflow?.bound ||
-    (auth?.adminKey?.header && key) ||
-    Object.entries(auth?.envHttpHeaders ?? {}).some(([key, value]) => sensitive.test(key) && value.trim()) ||
-    Object.entries(server.headers ?? {}).some(([key, value]) => headerBinding(key, value, layout)) ||
-    (layout === 'continue' && server.url && server.apiKey?.trim()))
-  let remoteCredential = false
+  let review: TargetReview | undefined
+  if (direct) {
+    const sources: TargetReview['sources'] = []
+    if (auth?.bearerTokenEnvVar?.trim()) sources.push('bearer token variable')
+    if (Object.entries(auth?.envHttpHeaders ?? {}).some(([name, value]) => sensitive.test(name) && value.trim()))
+      sources.push('environment-backed headers')
+    if (ragflow?.bound && !server.headers) sources.push('authorization token')
+    if ((auth?.adminKey?.header && key) || (layout === 'continue' && server.url && server.apiKey?.trim()))
+      sources.push('API key')
+    if ((ragflow?.bound && server.headers) ||
+      Object.entries(server.headers ?? {}).some(([name, value]) => headerBinding(name, value, layout)))
+      sources.push('request headers')
+    const oauth = Boolean(auth?.clientSecret?.value.trim() || auth?.endpoints?.some(e => e.value.trim()) ||
+      Object.entries(auth?.oauthHeaders ?? {}).some(([name, value]) => headerBinding(name, value, layout)))
+    review = { destination: 'MCP endpoint', sources, oauth }
+  }
   for (const field of fields) {
     const url = credentialValue(server[field]!.trim(), layout)
-    const credential = inspectRemoteUrl(url, '.' + field, add, layout, 'mcp', binding)
-    remoteCredential = direct && credential
+    review = inspectRemoteUrl(url, '.' + field, add, layout, 'mcp', review)
   }
 
   // Check each endpoint independently of the MCP transport and browser callback.
@@ -303,7 +314,7 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
       { value: MASK }, ragflow.variable)
 
   checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
-  return remoteCredential
+  return review
 }
 
 function parseHeaderLine(header: string) {
@@ -323,8 +334,14 @@ function argumentHeader(arg: string) {
 function bridgeHeaders(network: NetworkLaunch, env: Record<string, string>, layout?: Layout) {
   const parsed = new Map<number, ReturnType<typeof serializedCredentials>>()
   const headers = new Map<string, string>()
-  const token = network.bridge === 'mcp-proxy' ? env.API_ACCESS_TOKEN : network.bearer
-  let bound = [token, network.basicPassword].some(value => value && headerBinding('Authorization', value, layout))
+  const proxy = network.bridge === 'mcp-proxy'
+  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer
+  const sources: TargetReview['sources'] = []
+  if (token && headerBinding('Authorization', token, layout)) sources.push(proxy ? 'access token' : 'bearer token')
+  if (network.basicPassword && headerBinding('Authorization', network.basicPassword, layout))
+    sources.push('Basic authentication')
+  let oauth = Boolean(network.oauthClient || network.oauthUrl?.value.trim())
+  let bound = false
   for (const line of network.headerLines ?? []) {
     const header = parseHeaderLine(line)
     if (header) headers.set(header.name.toLowerCase(), header.value)
@@ -334,6 +351,8 @@ function bridgeHeaders(network: NetworkLaunch, env: Record<string, string>, layo
       const result = serializedCredentials(auth.value, layout)
       parsed.set(index, result)
       bound = Boolean(result.binding)
+    } else if (auth.kind === 'clientInfo' && auth.value.trim()) {
+      oauth = true
     } else if (auth.kind === 'header') {
       const name = auth.key.toLowerCase()
       // The AWS signer owns these fields regardless of the supplied value.
@@ -344,7 +363,9 @@ function bridgeHeaders(network: NetworkLaunch, env: Record<string, string>, layo
   for (const [key, value] of headers) {
     if (headerBinding(key, value, layout)) bound = true
   }
-  return { parsed, bound }
+  if (bound) sources.push('request headers')
+  const review: TargetReview = { destination: 'bridge upstream', sources, oauth, listenerKey: network.listenerKey }
+  return { parsed, review }
 }
 
 const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
@@ -358,7 +379,7 @@ export function checkArguments(
   const { command = '', args = [] } = server
   const headers = network.upstream && bridgeHeaders(network, env, layout)
   const unique = !server.url?.trim() && !server.serverUrl?.trim() && !server.httpUrl?.trim()
-  let bridgeCredential = false
+  let bridgeReview: TargetReview | undefined
   let invalid = false
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
@@ -411,8 +432,8 @@ export function checkArguments(
     const url = endpoint ? argument(endpoint.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
     if (/^(?:https?|wss?):\/\//i.test(url)) {
       const upstream = unique && !token && network.upstream?.index === i && /^https?:\/\//i.test(url)
-      const credential = inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp', upstream && headers?.bound)
-      if (upstream) bridgeCredential = credential
+      const review = inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp', upstream ? headers?.review : undefined)
+      if (upstream) bridgeReview = review
       continue
     }
     const password = (dbPassword.exec(arg) ?? passwordQuery.exec(arg))?.[1]
@@ -430,7 +451,7 @@ export function checkArguments(
     if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
     reportSecret(separate && flagValue ? i + 1 : i, Boolean(value && isCredentialReference(value.trim())))
   }
-  return { invalid, bridgeCredential }
+  return { invalid, bridgeReview }
 }
 
 function hasDatabasePassword(value: string, layout?: Layout) {

@@ -247,15 +247,15 @@ export function checkServer(
   if (requested === notionServer)
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  const directCredential = checkEndpoints(server, options, add, auth)
+  const directReview = checkEndpoints(server, options, add, auth)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add, syntax)
   }
 
   const network = networkLaunch(launchInfo, args)
   const notion = name === notionServer
-  const { invalid, bridgeCredential } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : undefined)
-  const remoteCredential = directCredential || bridgeCredential
+  const { invalid, bridgeReview } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : undefined)
+  const targetReview = directReview ?? bridgeReview
   let invalidHeaders = invalid
   if (notion && Object.hasOwn(configured, notionHeaders)) {
     const checked = checkNotionHeaders(configured[notionHeaders], add, options.layout)
@@ -321,7 +321,7 @@ export function checkServer(
     )
 
   // Runtime option values and inline code are not server flags.
-  checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeCredential)
+  checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeReview)
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
   let broad = launchInfo.denoWriteIndex ?? -1
@@ -379,5 +379,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add, options.layout)
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, syntax, filesystem, remoteCredential, invalidHeaders }
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, syntax, filesystem, targetReview, invalidHeaders }
 }

@@ -45,6 +45,17 @@ export interface RemoteAuth {
   customUserVars?: unknown
 }
 
+// Only fixed categories may reach a comparison message. These facts belong to
+// the current declaration and are never serialized into baseline state.
+export interface TargetReview {
+  destination: 'MCP endpoint' | 'bridge upstream'
+  sources: ('URL credentials' | 'request headers' | 'environment-backed headers' | 'bearer token variable' |
+    'API key' | 'authorization token' | 'access token' | 'bearer token' | 'Basic authentication')[]
+  transport?: 'http' | 'ws' | 'unverified'
+  oauth?: boolean
+  listenerKey?: boolean
+}
+
 export interface Server {
   command?: string
   args?: string[]

@@ -69,6 +69,20 @@ Paths are compared lexically without resolving variables, links or OS permission
 
 Baseline and policy inputs must be local JSON files within the 8 MiB input limit. Comparison supports up to 10,000 servers and 30,000 grant entries per side. Read-only restrictions and their nested boundaries count toward the grant limit. Project keys and directory grants are limited to 4,096 code units. Directory comparison checks at most 64 ancestors per path and 100,000 per scan. Exceeding these budgets stops comparison.
 
+### Review authentication for a new target
+
+A `NEW_SERVER` message can include a review of the current declaration. It applies to a new target or an additional instance. The scanner cannot identify a previous owner of the credentials or tell whether any value was sent.
+
+1. Fix the transport issue named in the message first. Use HTTPS for HTTP, WSS for WS, or restore certificate verification on the affected HTTPS bridge.
+2. Check the source and permissions. Verify that the direct MCP endpoint or [bridge upstream](scanning.md#bridge-credentials) is an intended recipient of each credential. The message lists categories such as request headers, environment-backed headers, a bearer token variable or URL credentials. It omits the values, variable names, aliases and addresses.
+3. Review the OAuth client, authorization server and token endpoint separately when prompted. A listener key on a remote `mcpo` launch protects inbound access. Neither setting alone supplies evidence for `NEW_TARGET_CREDENTIAL`.
+
+For example, changing a server's path while retaining an authorization header can produce a `NEW_SERVER` warning with this message.
+
+> New server target or additional instance. Review the source and permissions. Verify the MCP endpoint is an intended recipient of the configured credentials (request headers).
+
+Changing only a header, query string or OAuth endpoint does not change the MCP target. These checks use the current configuration during comparison. They add no fields to stored baselines. Existing exceptions apply to the original finding.
+
 ### XDG paths in older baselines
 
 Older scanners could split an OpenCode reference such as `{env:XDG_CONFIG_HOME}` at the colon inside a scope variable or truncate the host path of a `-v` or `--volume` mount. An unchanged declaration can therefore produce a `DIRECTORY` expansion on the first comparison. Review the actual scope and regenerate the baseline from the approved settings. A new baseline does not suppress a [Git credential path finding](scanning.md#xdg-git-credential-paths).
