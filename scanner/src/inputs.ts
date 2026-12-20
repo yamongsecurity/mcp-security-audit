@@ -60,6 +60,7 @@ const templates = clients.flatMap(profile => {
 const projects = templates.filter(t => t.base === '.')
 const exportProfiles = new Map(clients.map(client => [client.id, client]))
 const sharedProjectLabel = 'Claude Code / VS Code'
+const vscodeProfile = /^-?[0-9a-f]{1,8}$/
 const qwenPawCards = ['workspaces', 'default', 'drivers', 'mcp']
 
 function exportsDirectory(root: string, scope: 'project' | 'user', join: typeof path.join): Candidate {
@@ -96,7 +97,15 @@ export function explicitInput(source: string, file: string): Input {
   const project = name === '.mcp.json' || (name === 'mcp.json' && parent === '.github')
   // Apply client rules at conventional paths without changing the
   // inventory label or the identity used by existing file baselines.
-  const clientHint = name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
+  const profile = vscodeProfile.test(parent) && path.basename(path.dirname(directory)) === 'profiles'
+  const user = profile ? path.dirname(path.dirname(directory)) : directory
+  const editor = parent === '.vscode' || (path.basename(user) === 'User' &&
+    ['Code', 'Code - Insiders'].includes(path.basename(path.dirname(user))))
+  const clientHint = name === 'mcp.json' && parent === '.cursor' ? 'Cursor' :
+    (name === 'mcp.json' || name === 'settings.json') && editor ? 'VS Code' :
+    name === '.claude.json' || name === 'managed-mcp.json' ? 'Claude Code' :
+    name === 'mcp-config.json' && parent === '.copilot' ? 'GitHub Copilot CLI' :
+    name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
     name === 'settings.json' && parent === '.qwen' ? 'Qwen Code' :
     name === 'mcp.json' && parent === 'settings' && path.basename(path.dirname(directory)) === '.kiro' ? 'Kiro' :
     name === 'librechat.yaml' ? 'LibreChat' : undefined
@@ -377,7 +386,7 @@ function expandDirectory(input: Candidate, onError: (error: unknown) => void, li
     let file: string
     if (input.directory === 'studio' && /^AndroidStudio(?:Preview)?[0-9]{4}\.[0-9]{1,2}(?:\.[0-9]{1,2})?$/.test(name))
       file = path.join(dir, name, 'mcp.json')
-    else if (input.directory === 'vscode' && /^-?[0-9a-f]{1,8}$/.test(name))
+    else if (input.directory === 'vscode' && vscodeProfile.test(name))
       file = path.join(dir, name, 'mcp.json')
     else if (input.directory === 'archon' && /^[^.].*\.json$/.test(name))
       file = path.join(dir, name)

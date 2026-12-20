@@ -69,6 +69,10 @@ Paths are compared lexically without resolving variables, links or OS permission
 
 Baseline and policy inputs must be local JSON files within the 8 MiB input limit. Comparison supports up to 10,000 servers and 30,000 grant entries per side. Read-only restrictions and their nested boundaries count toward the grant limit. Project keys and directory grants are limited to 4,096 code units. Directory comparison checks at most 64 ancestors per path and 100,000 per scan. Exceeding these budgets stops comparison.
 
+### XDG paths in older baselines
+
+Older scanners could split an OpenCode reference such as `{env:XDG_CONFIG_HOME}` at the colon inside a scope variable or truncate the host path of a `-v` or `--volume` mount. An unchanged declaration can therefore produce a `DIRECTORY` expansion on the first comparison. Review the actual scope and regenerate the baseline from the approved settings. A new baseline does not suppress a [Git credential path finding](scanning.md#xdg-git-credential-paths).
+
 ## Policy format
 
 A policy can set the severity of each comparison rule and define expiring exceptions. The [policy v1 schema](../schemas/policy-v1.json) defines the JSON structure.

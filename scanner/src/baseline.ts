@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { directoryPath, maxAncestors, maxGrants, type FilesystemAccess } from './filesystem'
+import {
+  directoryPath, maxAncestors, maxGrants, scopeEnvKey, splitScopePaths, type FilesystemAccess, type PathSyntax,
+} from './filesystem'
 import { inputError, MAX_BYTES } from './inputs'
 import { declaredEnabled } from './inventory'
 import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import type { NetworkLaunch } from './network'
-import { scopeEnvKey, splitScopePaths } from './rules'
 import type { Locate, Point } from './source-lines'
 import { approvalLists, type ToolPolicy } from './approvals'
 
@@ -21,6 +22,7 @@ interface Observation {
   container: string
   project?: string
   capabilities: number[]
+  syntax: PathSyntax
   filesystem?: FilesystemAccess
   remoteCredential: boolean
   unrestrictedGit: boolean
@@ -275,7 +277,7 @@ export class Capture {
     }
     const directory = (value: string, point?: Point, mode?: string) => {
       if (!value) return
-      const dir = directoryPath(value)
+      const dir = directoryPath(value, entry.syntax)
       if (!dir) inputError('COMPARISON_LIMIT')
       recordPath(dir, point, mode)
     }
@@ -289,7 +291,7 @@ export class Capture {
       if (!scopeEnvKey.test(key)) continue
       const index = context.positions.get(key)
       const point = index === undefined ? locate?.('.env', key) : locate?.('.args', index)
-      for (const root of splitScopePaths(value)) directory(root, point)
+      for (const root of splitScopePaths(value, entry.syntax)) directory(root, point)
     }
     const capabilities: string[] = []
     if (entry.network.wildcard !== undefined)
