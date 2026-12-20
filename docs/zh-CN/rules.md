@@ -92,6 +92,8 @@
 
 ## 包状态与已知风险
 
+检查 [npm 别名和 Git 地址](../supply-chain.md#npm-aliases-and-git-sources) 时，扫描器使用别名指向的实际包匹配安全公告。支持的 Git 地址指定完整的 40 位十六进制提交 ID 时，扫描器会将其视为已固定版本。仅凭 Git 地址无法匹配注册表公告。`uvx --version` 显示启动器版本。请用 `uvx tool@1.2.3` 指定工具版本。
+
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` 找到精选公告范围内的版本。HIGH 或 CRITICAL 为 HIGH，中等严重度或仅 lockfile 命中为 WARN。检查公告并更新声明和 lockfile。 |

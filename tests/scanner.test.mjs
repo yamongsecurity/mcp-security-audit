@@ -1518,6 +1518,16 @@ test('only attributable launcher specs can drive supply chain findings', () => {
     ['npx', ['--userconfig', './DEMO_CONFIG_PRIVATE', remote], 'MATCH'],
     ['npx', ['--loglevel=error', '--userconfig=./DEMO_CONFIG_PRIVATE', remote], 'MATCH'],
     ['npx', ['mcp-remote@0.1.16', '--package', remote], 'NO_MATCH'],
+    ['npx', ['DEMO_ALIAS_PRIVATE@npm:' + remote], 'MATCH'],
+    ['npm', ['x', '--', '@scope/demo@npm:@playwright/mcp@0.0.39'], 'MATCH'],
+    ['npm', ['exec', '--package=demo@npm:mcp-remote@0.1.16', '--', 'tool'], 'NO_MATCH'],
+    ['npx', ['-p', 'demo@npm:mcp-remote@^0.1.15', 'tool'], 'UNKNOWN_VERSION'],
+    ['npx', ['demo@npm:mcp-remote'], 'UNKNOWN_VERSION'],
+    ['npx', ['mcp-remote@npm:DEMO_OTHER_PRIVATE@0.1.15'], 'UNSUPPORTED'],
+    ['npx', ['mcp-remote@npm:b@npm:mcp-remote@0.1.15'], 'UNSUPPORTED'],
+    ['npx', ['demo@npm:mcp-remote@file:./local'], 'UNSUPPORTED'],
+    ['npx', ['unknown@1.0.0', 'demo@npm:' + remote], 'UNSUPPORTED'],
+    ['npx', ['mcp-remote@git+https://example.invalid/repo#main'], 'UNSUPPORTED'],
     ['uvx', ['--index', 'https://pypi.org/simple', git], 'MATCH'],
     ['uvx', ['--default-index', 'https://pypi.org/simple', git], 'MATCH'],
     ['uvx', ['--cache-dir', './DEMO_CACHE_PRIVATE', git], 'MATCH'],
@@ -1526,7 +1536,13 @@ test('only attributable launcher specs can drive supply chain findings', () => {
     ['deno', ['run', 'npm:mcp-remote@0.1.15'], 'MATCH'],
     ['pipx', ['run', '--spec', 'MCP_Server_Git==2025.12.18', 'mcp-server-git'], 'MATCH'],
     ['uvx', ['mcp-server-git@2025.12.18'], 'MATCH'],
-    ['uvx', ['--version', '2025.12.18', 'mcp-server-git'], 'MATCH'],
+    ['uvx', ['--version', '2025.12.18', 'mcp-server-git'], 'UNSUPPORTED'],
+    ['uvx', ['--from', 'mcp-server-git==2025.12.18', '-V'], 'UNSUPPORTED'],
+    ['uvx', ['--version=2025.12.18', 'mcp-server-git'], 'UNSUPPORTED'],
+    ['uv', ['tool', 'run', '--version', '2025.12.18', 'mcp-server-git'], 'UNSUPPORTED'],
+    ['pipx', ['run', '--version', '2025.12.18', 'mcp-server-git'], 'UNSUPPORTED'],
+    ['uvx', ['--from', 'mcp-server-git==2025.12.18', 'mcp-server-git', '--version'], 'MATCH'],
+    ['uvx', ['--', git, '-V'], 'MATCH'],
     ['uv', ['tool', 'run', '--from', 'mcp-server-git==2025.12.18', 'mcp-server-git'], 'MATCH'],
     ['npx', ['mcp-server-git@2025.12.18'], 'NO_DATA'],
     ['uvx', ['mcp-remote==0.1.15'], 'NO_DATA'],
@@ -1549,9 +1565,34 @@ test('only attributable launcher specs can drive supply chain findings', () => {
     assert.equal(result.entries[0].declared.status, status, command + ' ' + args[0])
     assert.equal(advisoryFindings(result).length, status === 'MATCH' ? 1 : 0)
   }
+  const other = supply('npx', ['--package', 'demo@npm:@playwright/mcp@0.0.39', 'other'])
+  assert.deepEqual(other.findings.map(f => f.rule), ['PACKAGE_ADVISORY'])
   const multi = supply('env', ['npx', '-p', 'mcp-remote@0.1.15', '--package=@playwright/mcp@0.0.39',
     '-p', 'mcp-remote@0.1.15', 'example'])
   assert.deepEqual(advisoryFindings(multi).map(f => f.package), ['mcp-remote', '@playwright/mcp'])
+})
+
+test('npm alias lock evidence needs the install name and the matching canonical name', () => {
+  const alias = 'DEMO_ALIAS_PRIVATE'
+  const requested = alias + '@npm:mcp-remote@0.1.16'
+  const canonical = { name: 'mcp-remote', version: '0.1.15' }
+  for (const [record, status] of [
+    [undefined, 'MISSING'], [{ version: '0.1.15' }, 'UNSUPPORTED'],
+    [{ ...canonical, name: 'other' }, 'UNSUPPORTED'], [{ ...canonical, link: true }, 'UNSUPPORTED'],
+    [{ ...canonical, resolved: 'file:./local' }, 'UNSUPPORTED'],
+    [{ ...canonical, resolved: 'https://registry.npmjs.org/mcp-remote/-/mcp-remote-0.1.15.tgz' }, 'MATCH'],
+  ]) {
+    const lock = { 'node_modules/mcp-remote': canonical }
+    if (record) lock['node_modules/' + alias] = record
+    const result = supply('npx', [requested], { snapshot, lock })
+    const [entry] = result.entries
+    assert.equal(entry.package, 'mcp-remote')
+    assert.equal(entry.declared.status, 'NO_MATCH')
+    assert.equal(entry.locked.status, status)
+    assert.equal(entry.conflict, status === 'MATCH')
+    assert.deepEqual(advisoryFindings(result).map(f => f.severity), status === 'MATCH' ? ['WARN'] : [])
+    assert.doesNotMatch(JSON.stringify(result), /DEMO_ALIAS_PRIVATE/)
+  }
 })
 
 test('lock evidence never replaces the declared version or identifies an installed package', () => {
@@ -1895,24 +1936,29 @@ test('repository SARIF tracks Zed, Continue, dotted keys, Codex arrays and neste
   ])
 })
 
-test('advisory locations distinguish explicit requests, separate version flags and lock-only matches', t => {
+test('advisory locations distinguish explicit npm and uv requests and lock-only matches', t => {
   const root = temp(t)
   fs.writeFileSync(path.join(root, 'mcp.json'), [
     '{"servers":{"one":{"command":"env","args":["npx","--loglevel","error",',
-    '"--package=mcp-remote@0.1.15", "-p",',
+    '"--package=DEMO_ALIAS_PRIVATE@npm:mcp-remote@0.1.15", "-p",',
     '"@modelcontextprotocol/server-filesystem@0.6.2",',
-    '"-p","@playwright/mcp@0.0.40", "tool"]},',
-    '"two":{"command":"uvx","args":["--cache-dir","./DEMO_CACHE_PRIVATE","--version",',
-    '"2025.12.18",',
+    '"-p","DEMO_BROWSER_PRIVATE@npm:@playwright/mcp@0.0.40", "tool"]},',
+    '"two":{"command":"uvx","args":["--cache-dir","./DEMO_CACHE_PRIVATE","--from",',
+    '"mcp-server-git==2025.12.18",',
     '"mcp-server-git", "--repository", "./docs"]}}}',
   ].join('\n'))
-  fs.copyFileSync(fixture('npm-evidence'), path.join(root, 'lock.json'))
+  fs.writeFileSync(path.join(root, 'lock.json'), [
+    '{"lockfileVersion":3,"packages":{',
+    '"node_modules/@playwright/mcp":{"version":"0.0.40"},',
+    '"node_modules/DEMO_BROWSER_PRIVATE":{"name":"@playwright/mcp",',
+    '"version":"0.0.39"}}}',
+  ].join('\n'))
   const result = execute([...repoArgs, '--path', 'mcp.json', '--supply-chain', '--lockfile', 'lock.json'], root)
   const [run] = JSON.parse(result.stdout).runs
   const matches = run.results.filter(f => f.properties.advisory)
   assert.equal(result.status, 1)
   assert.deepEqual(matches.map(f => point(f).slice(1)), [
-    ['mcp.json', 2], ['mcp.json', 3], ['mcp.json', 3], ['lock.json', 9], ['mcp.json', 6],
+    ['mcp.json', 2], ['mcp.json', 3], ['mcp.json', 3], ['lock.json', 4], ['mcp.json', 6],
   ])
   assert.equal(new Set(matches.map(f => f.ruleId)).size, 5)
   for (const f of matches)
@@ -2288,6 +2334,17 @@ test('universal filesystem roots, profile aliases and credential directories on 
   }
 })
 test('scope checks for Git, memory and browser packages', () => {
+  const from = ['--from', 'mcp-server-git==1.2.3', 'mcp-server-git']
+  assert.deepEqual(rules('uvx', from), ['GIT_SCOPE'])
+  assert.deepEqual(rules('uvx', ['--from', 'mcp-server-git==1.2.3', 'other']), [])
+  const memory = ['-p', 'demo@npm:@modelcontextprotocol/server-memory@1.2.3']
+  assert.deepEqual(rules('npx', [...memory, 'other']), [])
+  assert.deepEqual(rules('npx', [...memory, 'mcp-server-memory']), ['MEMORY_PATH'])
+  assert.deepEqual(rules('uvx', [...from, '-r', './checkout']), [])
+  assert.deepEqual(rules('uvx', ['--version', '1.2.3', 'mcp-server-git']), [])
+  assert.deepEqual(rules('uvx', ['--cache-dir', './cache', '-V', 'mcp-server-git', '/']), [])
+  assert.deepEqual(rules('env', ['uvx', '--help', 'mcp-server-git', '--unsafe', '--insecure']), [])
+  assert.deepEqual(rules('uvx', ['--version', '--token', 'DEMO_TOKEN_PRIVATE']), ['ARG_SECRET'])
   assert.deepEqual(rules('mcp-server-git', ['--repository']), ['GIT_SCOPE'])
   assert.deepEqual(rules('mcp-server-git', ['--', '--repository', './ignored']), ['GIT_SCOPE'])
   assert.deepEqual(rules('mcp-server-git', ['--repository=./scoped']), [])
@@ -2429,6 +2486,33 @@ test('local Python runners recognize modules and project commands without assumi
   }
   assert.deepEqual(rules('npm', ['exec', '-p', '--', 'demo@1.0.0']), [])
 })
+test('Git source pins affect reproducibility without inventing registry evidence', () => {
+  const sha = 'a1234567'.repeat(5)
+  const base = 'git+https://example.invalid/team/DEMO_PROJECT_PRIVATE.git'
+  for (const [command, args] of [
+    ['npx', [base + '#' + sha]],
+    ['npm', ['exec', '--package=' + base + '#' + sha, '--', 'demo']],
+    ['uvx', ['--from', base + '@' + sha, 'demo']],
+    ['uv', ['tool', 'run', '--from=git+ssh://git@example.invalid/team/repo@' + sha, 'demo']],
+  ]) {
+    const result = supply(command, args)
+    assert.deepEqual(result.findings, [])
+    assert.equal(result.entries[0].declared.status, 'UNSUPPORTED')
+    assert.doesNotMatch(JSON.stringify(result), /DEMO_PROJECT_PRIVATE/)
+  }
+  for (const ref of ['', 'main', 'v1.2.3', sha.slice(0, 12), sha + 'a', 'g'.repeat(40)]) {
+    assert.deepEqual(rules('npx', [base + '#' + ref]), ['UNPINNED'])
+    assert.deepEqual(rules('uvx', ['--from', base + '@' + ref, 'demo']), ['UNPINNED'])
+  }
+  for (const [command, args] of [
+    ['npx', [base + '@' + sha]],
+    ['uvx', ['--from', base + '#' + sha, 'demo']],
+    ['npx', ['https://example.invalid/file.tgz#' + sha]],
+    ['npx', ['-p', base + '#' + sha, '-p', 'demo@latest', 'demo']],
+    ['uvx', ['--from', base + '@main?ref=@' + sha, 'demo']],
+  ]) assert.deepEqual(rules(command, args), ['UNPINNED'])
+})
+
 test('floating runner specs across npx, bunx, pnpm dlx, pipx, go run, deno and docker', () => {
   for (const [command, args] of [
     ['npx', ['--loglevel', 'warn', '--userconfig', './config', 'demo@1.0.0']],
@@ -2468,7 +2552,7 @@ test('floating runner specs across npx, bunx, pnpm dlx, pipx, go run, deno and d
     'RUNTIME_INSTALL',
   ])
   assert.deepEqual(
-    rules('uvx', ['--version', '2026.12.11', 'mcp-server-fetch', '--no-readability-js']),
+    rules('uvx', ['mcp-server-fetch@2026.12.11', '--no-readability-js']),
     [],
   )
 })
@@ -3316,6 +3400,35 @@ test('private baselines ignore aliases, project order, credentials and registry 
   assert.equal(comparison.added, 3)
   assert.equal(comparison.removed, 3)
   assert.equal(comparison.expanded, 0)
+})
+
+test('npm aliases use the actual package for inventory, checks and baseline identity', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const request = spec => ({ command: 'npx', args: ['DEMO_ALIAS_PRIVATE@npm:' + spec] })
+  servers({ a: request('@playwright/mcp@0.0.40') })
+  emit()
+  servers({ a: request('@playwright/mcp@0.0.39') })
+  const result = run(['--inventory', '--supply-chain'], 1)
+  assert.deepEqual(result.comparison.changes, [])
+  assert.equal(result.inventory[0].package, '@playwright/mcp')
+  assert.equal(result.inventory[0].declaredVersion, '0.0.39')
+  assert.deepEqual(result.findings.map(f => f.rule), ['BROWSER_SCOPE', 'PACKAGE_ADVISORY'])
+  servers({ a: request('other@0.0.39') })
+  assert.equal(run().comparison.added, 1)
+})
+
+test('launcher-only requests do not acquire package identities or Git grants', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  servers({ a: { command: 'uvx', args: ['--version', '1.2.3', 'mcp-server-git'] } })
+  const [record] = emit().servers
+  assert.equal(record.target, null)
+  assert.deepEqual(record.capabilities, [])
+  const report = run(['--inventory'])
+  assert.equal(report.inventory[0].package, null)
+  assert.equal(report.inventory[0].declaredVersion, null)
+  assert.equal(report.comparison.ambiguous, 1)
+  servers({ a: { command: 'uvx', args: ['mcp-server-git@1.2.3', '-r', './checkout'] } })
+  assert.equal(run().comparison.added, 1)
 })
 
 test('network baselines compare WebSocket and bridge targets separately from wildcard binds', t => {

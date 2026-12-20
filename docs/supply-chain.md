@@ -23,11 +23,23 @@ In `npx --loglevel error mcp-remote@0.1.15`, the scanner checks `mcp-remote@0.1.
 | `npx`, `npm exec`, `npm x` | `--loglevel`, `--userconfig`, `--workspace`, `-w` (workspace) |
 | `uvx`, `uv tool run` | `--index`, `--default-index`, `--cache-dir`, `-w` (additional dependency) |
 
+Use `uvx mcp-server-git@2025.12.18` or `uvx --from mcp-server-git==2025.12.18 mcp-server-git` to declare a version. The [uvx version flag](https://github.com/astral-sh/uv/blob/3f339bd8176a51e7cc1d810b81a0dac46e79b722/crates/uv-cli/src/lib.rs#L5239-L5246) prints the launcher's version and exits. Before a tool name, `--version`, `-V`, `--help` and `-h` on `uvx`, `uv tool run` or `pipx run` display launcher information or are invalid. The scanner reports no package, marks declared evidence `UNSUPPORTED` and cannot match a baseline target. Credentials in the arguments are still checked. After the tool name, these flags leave the package request intact.
+
 Inventory and package-specific checks use the same normalized PyPI names. For example, `RETIRED` applies to [PyPI's archived `mcp-server-sqlite`](https://pypi.org/project/mcp-server-sqlite/). The [npm package](https://github.com/madnh/mcp-server-sqlite) is a separate project. Both declarations can appear in the inventory. Check `supplyChain.entries[].ecosystem` for the registry family. Both packages return `NO_DATA` for exact versions because the snapshot contains no advisories for either project. Local commands and modules retain their existing checks.
+
+### npm aliases and Git sources
+
+- For `npx`, `npm exec` and `npm x`, the [npm alias](https://github.com/npm/cli/blob/bfacd33ccbcd908480610703b60455d2da5b57a9/docs/lib/content/using-npm/package-spec.md#L31-L41) `demo@npm:mcp-remote@0.1.15` requests `mcp-remote@0.1.15`. That version triggers HIGH with `--supply-chain`. A tag or range remains unpinned. Nested aliases and non-registry alias targets do not supply package evidence.
+- A package requested with `--package`, `--from` or `--spec` can provide more than one executable. Advisory checks still apply to the package. Server-specific scope checks require a matching executable.
+- For direct `git+https://` and `git+ssh://` requests, the scanner recognizes a full 40-digit hexadecimal commit ID after `#` in an [npm Git spec](https://github.com/npm/cli/blob/bfacd33ccbcd908480610703b60455d2da5b57a9/docs/lib/content/using-npm/package-spec.md#L75-L87) or after `@` in [uvx or uv tool run with --from](https://github.com/astral-sh/uv/blob/3f339bd8176a51e7cc1d810b81a0dac46e79b722/docs/guides/tools.md#L122-L143). Branches, tags, abbreviated IDs and URLs with a query or extra fragment still trigger `UNPINNED`.
+- A declared Git pin only suppresses the floating-version warning for that request. The scanner does not verify the commit or its contents. A Git URL alone leaves registry evidence `UNSUPPORTED` and baseline identity unresolved.
+
+### npm lockfile evidence
 
 **Locked** is optional evidence from a single [npm package-lock v2 or v3](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages). Pass `--lockfile` with `--supply-chain` and exactly one `--path`. Choose the matching project yourself. The scanner never discovers lockfiles, follows paths in a configuration or reads installed packages.
 
-- Only `packages["node_modules/<name>"]` for a recognized npm request is eligible. Nested dependencies and unrelated records are ignored. The scanner skips links, mismatched names and resolved locations outside the expected npm registry tarball URL. npm can omit the URL. A matching record cannot establish the registry used at runtime.
+- Only `packages["node_modules/<name>"]` for a recognized npm request is eligible. An alias uses its own installation directory and the entry must explicitly name the registry package. For `demo@npm:mcp-remote@0.1.15`, check `node_modules/demo` with `"name": "mcp-remote"`. The scanner never substitutes `node_modules/mcp-remote` for that alias.
+- Nested dependencies and unrelated records are ignored. The scanner skips links, mismatched names and resolved locations outside the expected npm registry tarball URL. npm can omit the URL. A matching record cannot establish the registry used at runtime.
 - `locked.integrity` is `RECORDED` for a recognized SHA-512 or SHA-1 metadata shape, `MISSING` for an absent field, `UNRECOGNIZED` for other values and `null` without usable evidence. The scanner never downloads or hashes package contents.
 - `conflict` is true when both exact versions are known and differ. Keep both in view. A launcher can resolve packages independently of the supplied lockfile.
 - The same 8 MiB limit and local file protections apply to both inputs. An unreadable or malformed lockfile or unsupported format gives exit 2. Findings from the configuration remain available.

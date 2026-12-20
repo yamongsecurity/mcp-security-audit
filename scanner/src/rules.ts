@@ -1,4 +1,4 @@
-import { invokesPackage, launch, serverName, unwrapEnv, type Context, type Launch } from './launch'
+import { launch, requestedName, serverName, unwrapEnv, type Context, type Launch } from './launch'
 import { filesystemAccess, normalizePosixPath } from './filesystem'
 import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
@@ -222,9 +222,12 @@ export function checkServer(
     ? launch(context.command, args, start)
     : { name: '', runner: '', floating: false, offset: 0 }
   const { runner, floating, offset } = launchInfo
-  const name = serverName(launchInfo)
+  const requested = requestedName(launchInfo)
+  const name = serverName(launchInfo, args)
   const toolArgs = args.slice(offset)
   const add: Add = (severity, rule, field, message, details = {}, member) => {
+    const maintenance = rule === 'RETIRED' || rule === 'UNMAINTAINED'
+    const subject = maintenance ? requested : name
     const target = launchInfo.targetIndex
     const index = rule === 'UNPINNED' ? launchInfo.floatingIndex ?? target : target
     const source = field || (index === undefined ? '.command' : '.args')
@@ -233,7 +236,7 @@ export function checkServer(
       rule,
       location: location + field,
       ...(locate && { point: locate(source, member ?? (source === '.args' ? index : undefined)) }),
-      ...(known.has(name) ? { package: name } : {}),
+      ...(known.has(subject) ? { package: subject } : {}),
       message,
       ...details,
     })
@@ -247,9 +250,9 @@ export function checkServer(
       'Could not identify the command inside env. Review the launch arguments directly.',
     )
   }
-  if (retired.has(name))
+  if (retired.has(requested))
     add('HIGH', 'RETIRED', '', 'Archived or retired package. Review a supported replacement.')
-  if (name === '@notionhq/notion-mcp-server')
+  if (requested === '@notionhq/notion-mcp-server')
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
   const remoteCredential = checkEndpoints(server, options, add, auth)
@@ -319,7 +322,7 @@ export function checkServer(
     )
 
   // Host option values can look like server flags. Keep the original argument indexes.
-  const serverFlagStart = launchInfo.containerOptions ? offset : 0
+  const serverFlagStart = launchInfo.containerOptions || launchInfo.launcherOnly ? offset : 0
   checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add)
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
@@ -349,8 +352,7 @@ export function checkServer(
 
   let broadScope: 'read' | 'write' | undefined
   let writeAccess: string | undefined
-  if (typeof filesystem === 'object' && launchInfo.shellCommand === undefined &&
-    invokesPackage(launchInfo, args, name)) {
+  if (typeof filesystem === 'object' && launchInfo.shellCommand === undefined) {
     for (const dir of filesystem.directories) {
       if (broadPaths.has(dir.index) && broadScope !== 'write') broadScope = dir.restricted ? 'read' : 'write'
     }
@@ -359,7 +361,7 @@ export function checkServer(
   }
   checkApprovals(server, policy, add, broadScope)
 
-  checkProxy(launchInfo, context, toolArgs, options, envLocation, add)
+  checkProxy(launchInfo, context, args, options, envLocation, add)
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
     if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly && /[\\/]/.test(o.source)))

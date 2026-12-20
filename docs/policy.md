@@ -38,11 +38,12 @@ The scanner groups declarations by client, container, project and launch target.
 
 - The target uses the executable and recognized package requests, script, module or container image. Changes to recognized npm or PyPI package versions and image tags alone do not create new targets. Use [package checks](supply-chain.md) for version risks.
 - Declared HTTP, HTTPS, WS and WSS endpoints use the scheme, host, port and path. Credentials, query parameters and fragments are excluded. Targets distinguished only by query parameters can look identical. The scanner also compares the upstream HTTP(S) URL for `mcp-remote`, Python `mcp-proxy` in client mode and Supergateway with `--sse` or `--streamableHttp`. Arbitrary arguments, environment values and code changes are outside this comparison.
+- A Python tool launcher version or help query has no identifiable package target. A comparison reports `AMBIGUOUS_SERVER` for the current query. If a previous scanner recorded a package for it, review the configuration and regenerate the baseline from a trusted revision after correcting the command.
 - Within a group the scanner first matches identical permission profiles, ignoring aliases and order. It compares a single remaining pair. A surplus on only one side means new instances or removals. Multiple possible pairings and opaque current launches such as inline shell commands produce `AMBIGUOUS_SERVER`. Unidentifiable prior targets cannot establish a removal.
 
 A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in the change list only. Each matched declaration with additional access produces one `PERMISSION_EXPANSION` finding, even when several categories change.
 
-An older scanner may have recorded a [launcher option value](supply-chain.md#two-sources-of-evidence) as the target. After upgrading, an unchanged declaration can then appear as `NEW_SERVER`, sometimes alongside `SERVER_REMOVED`. Check the command and permissions against the trusted configuration before refreshing the baseline.
+An older scanner may have recorded the npm install alias instead of its registry package, or a [launcher option value](supply-chain.md#two-sources-of-evidence) as the target. After upgrading, an unchanged declaration can then appear as `NEW_SERVER`, sometimes alongside `SERVER_REMOVED`. Check the command and permissions against the trusted configuration before refreshing the baseline.
 
 | Permission category | What the scanner compares |
 | --- | --- |

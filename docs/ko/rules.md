@@ -95,6 +95,8 @@ Docker·Podman의 `run` 명령에서 이미지 이름 앞에 오는 옵션을 �
 
 ## 패키지와 공급망
 
+[npm 별칭과 Git 주소](../supply-chain.md#npm-aliases-and-git-sources)를 검사할 때는 별칭이 가리키는 실제 패키지로 권고를 대조합니다. 지원하는 Git 주소에 40자리 커밋 ID를 지정하면 고정으로 판단합니다. Git 주소만으로는 패키지 권고를 확인할 수 없습니다. `uvx --version`은 실행기 버전을 표시합니다. 도구 버전은 `uvx tool@1.2.3`처럼 지정하세요.
+
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
 | `RETIRED` | HIGH | `@modelcontextprotocol/server-postgres`처럼 지원 종료 목록에 있는 패키지입니다. 유지보수되는 대체 수단을 검토하세요. 버전을 고정해도 이 경고는 남습니다. |

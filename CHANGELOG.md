@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resolve [npm aliases and full Git commit pins](docs/supply-chain.md#npm-aliases-and-git-sources). A declared alias can now trigger existing package findings, including HIGH with `--supply-chain`. Separate package requests from the executable used for server-specific checks.
+- Stop treating Python tool launcher version queries as package requests. This removes false Git access and advisory findings. Review [affected baselines](docs/policy.md) and the [updated supplement score](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement#the-uvx-version-query).
+
 - Report a direct HTTP(S) download piped into Python program input as `REMOTE_CODE_PIPE` (HIGH). This replaces `SHELL_WRAPPER` (WARN) and can change the default exit code from 0 to 1. Clarify [which launches require proxy settings](docs/scanning.md#proxy-checks) without changing proxy decisions.
 
 - Add a [63-case supplement](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) for sparsely sampled rules, combined risks and proxy scope. Keep prior labels fixed and report the updated v2 measurement separately.

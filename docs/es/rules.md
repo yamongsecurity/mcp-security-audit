@@ -44,6 +44,8 @@ Estas cuatro reglas WARN solo se ejecutan cuando selecciona explícitamente una 
 
 ## Cadena de suministro
 
+Para los [alias de npm y las URL de Git](../supply-chain.md#npm-aliases-and-git-sources), el escáner contrasta los avisos con el paquete al que apunta el alias. Un identificador de commit de 40 dígitos hexadecimales fija la revisión en las URL admitidas. La URL por sí sola no permite comprobar avisos del registro. `uvx --version` muestra la versión del lanzador. Para indicar la versión de la herramienta, use `uvx tool@1.2.3`.
+
 | Regla | Qué detecta | Qué revisar |
 |---|---|---|
 | `PACKAGE_ADVISORY` · HIGH o WARN | Con `--supply-chain`, una versión exacta coincide con un aviso incluido. Por ejemplo, `mcp-remote@0.1.15` coincide con [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). Coincidencias de gravedad alta o crítica en la declaración generan HIGH. Las moderadas o solo presentes en el lockfile generan WARN. | Revise el aviso original, actualice la declaración y el lockfile pertinente, y vuelva a ejecutar la comprobación. Solo se evalúan los rangos seleccionados y versiones numéricas exactas. |
