@@ -473,6 +473,38 @@ This example produces HIGH on the last line. Change `"approve"` to `"prompt"` to
 
 **Upgrading from an earlier scanner.** A v1 baseline captured before tool filters were tracked for Gemini CLI, Qwen Code, Kiro or Roo Code cannot show that a restriction was removed. Older baselines may also count unrelated approval fields, masking a later expansion. Review the settings and [capture a fresh baseline](policy.md#create-and-compare-a-baseline) from a known safe state. The scanner cannot establish actual folder trust, Roo’s global approval switch or combined policy from other files.
 
+### Review tool and host access
+
+Start with one server declaration. For example, consider this entry in Gemini CLI settings in a trusted folder.
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "command": "mcp-server-filesystem",
+      "args": ["/"],
+      "includeTools": ["read_text_file", "write_file"],
+      "trust": true
+    }
+  }
+}
+```
+
+Here `AUTO_APPROVE` explains that both reads and changes can bypass confirmation. `FILESYSTEM_SCOPE` points to the broad root. Try each change separately and scan again with `--client gemini-cli --path FILE --inventory`.
+
+| Change | Risk reduced | What remains |
+| --- | --- | --- |
+| Remove `write_file` from this allowlist | This client can no longer call the selected writer. | Reading file contents can still bypass confirmation. |
+| Set `trust` to `false` | The server loses its explicit confirmation bypass. | The client’s normal approval policy applies. The process keeps its filesystem access. |
+| Set `args` to `["--read-only", "/"]` | The [filesystem server](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md#L33-L60) disables changes across its roots. | Readable data can still be disclosed. The client still declares automatic approval. |
+| Replace `/` with a dedicated project folder | Fewer paths are in scope. | Files inside that folder may still be changed. Use `--read-only-dir` for a protected subtree. |
+
+The scanner distinguishes file contents, changes and directory information for recognized filesystem tools. It describes a group as blocked only when filters exclude all known members. It describes confirmation as required only when all remaining members explicitly request it. A disabled declaration can still carry a warning for review before enabling it.
+
+**Docker and Podman.** A prompt controls tool calls. The container process keeps its own permissions. Remove unnecessary `--privileged` access and limit each host bind to the smallest useful folder. Use [`:ro` or `readonly`](https://docs.docker.com/engine/storage/bind-mounts/#use-a-read-only-bind-mount) to reduce writes through that bind. The container’s `--read-only` flag applies to its root filesystem. Remove an unnecessary engine socket mount even when it is read-only, as the [engine API](https://docs.podman.io/en/latest/markdown/podman-system-service.1.html#security) can still accept requests.
+
+These explanations use the declared settings. The scanner never launches the server, checks actual OS permissions or infers from an image name that a tool can reach a mount. [Compare a baseline](policy.md#how-changes-are-matched) to see which permissions expanded together.
+
 ## Scanning dotfiles
 
 Use regular files on local storage. The scanner rejects UNC paths. Text inputs have an 8 MiB file limit. YAML files have a smaller **512 KiB** limit because the parser builds a syntax tree. Supply one YAML 1.2 document with string keys, at most 64 levels deep. Quote environment and header values that look like numbers or booleans. Duplicate keys, anchors, aliases, merge keys, explicit tags, directives and document end markers are unsupported. A network mount can still appear local to the OS.

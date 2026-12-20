@@ -8720,7 +8720,11 @@ function containerAccess(runner, key, value, syntax) {
   if (runner === "podman" && (key === "--env-host" && enabled || (key === "-e" || key === "--env") && value === "*")) return { kind: "host-env" };
   if (key === "--mount" || key === "--volume" || key === "-v") {
     const mount = key === "--mount" ? longMount(runner, value) : volumeMount(value, syntax);
-    if (mount?.source) return { kind: "mount", ...mount };
+    if (mount?.source) {
+      const { source } = mount;
+      const host = /[\\/](?:docker|podman)\.sock$/i.test(source) ? "socket" : source === "." || source === ".." || /[\\/]/.test(source) ? "path" : void 0;
+      return { kind: "mount", ...mount, host };
+    }
   }
 }
 var enabledBooleans = /* @__PURE__ */ new Set(["1", "t", "T", "true", "True", "TRUE"]);
@@ -9319,18 +9323,19 @@ function toolPolicy(raw, client2) {
     client: client2,
     invalid: invalid2,
     approved: /* @__PURE__ */ new Map(),
+    decision: (name) => (allowed ? !allowed.has(name) : denied.has(name)) ? "BLOCKED" : overrides.get(name) ?? fallback,
     tools: { restricted: allowed !== void 0, field: "." + (allowed ? allowField : denyField), names: allowed ?? denied }
   };
   if (!allowed && typeof fallback === "object") policy.broad = { ...fallback, except: /* @__PURE__ */ new Set() };
   const counts = { blocked: 0, autoApprove: 0, prompt: 0, clientPolicy: 0 };
   for (const name of overrides.keys()) named.add(name);
   for (const name of named) {
-    if (allowed ? !allowed.has(name) : denied.has(name)) {
+    const decision = policy.decision(name);
+    if (decision === "BLOCKED") {
       counts.blocked++;
       policy.broad?.except.add(name);
       continue;
     }
-    const decision = overrides.get(name) ?? fallback;
     if (typeof decision === "object") {
       counts.autoApprove++;
       if (!policy.broad) policy.approved.set(name, decision);
@@ -9372,7 +9377,44 @@ var writers = [
   "delete_file",
   "delete_directory"
 ];
-function checkApprovals(server, policy, add, broadScope) {
+function joinLabels(labels) {
+  return labels.length < 2 ? labels[0] : labels.slice(0, -1).join(", ") + " and " + labels.at(-1);
+}
+function filesystemToolLimits(policy) {
+  if (!policy?.summary) return "";
+  const blocked = [], prompted = [];
+  for (const [label, names2] of [
+    ["file reads", readers],
+    ["file changes", writers],
+    ["directory inspection", directoryTools]
+  ]) {
+    const visible = names2.map(policy.decision).filter((decision) => decision !== "BLOCKED");
+    if (!visible.length) blocked.push(label);
+    else if (visible.every((decision) => decision === "PROMPT")) prompted.push(label);
+  }
+  let message = "";
+  if (blocked.length) message += " Client filters block the recognized tools for " + joinLabels(blocked) + ".";
+  if (prompted.length) message += " The client requests confirmation for " + joinLabels(prompted) + ".";
+  return message;
+}
+function fileApprovalAdvice(scope, approved) {
+  const reads = readers.some(approved);
+  const changes = writers.some(approved);
+  const metadata = directoryTools.some(approved);
+  if (!reads && !changes && !metadata) return "";
+  const operations = [];
+  if (reads) operations.push("reading file contents");
+  if (changes && scope.writable) operations.push("file changes on writable roots");
+  if (metadata) operations.push("listing names and metadata");
+  let message = operations.length ? " Approval can cover " + joinLabels(operations) + "." : "";
+  if (!scope.writable && changes)
+    message += " All declared roots are read-only, so this approval alone cannot grant writes there.";
+  else if (changes)
+    message += " Use --read-only to prevent changes across all roots.";
+  if (reads || metadata) message += scope.protected ? " Read-only roots can still disclose data. Narrow the roots to limit disclosure." : " Narrow the roots to limit disclosure.";
+  return message;
+}
+function checkApprovals(server, policy, add, scope, containerAdvice = "") {
   const alerts = [];
   if (policy) {
     if (!policy.broad && !policy.approved.size) return;
@@ -9400,16 +9442,21 @@ function checkApprovals(server, policy, add, broadScope) {
       });
     }
   }
+  const broadScope = scope?.broad;
   const scoped = broadScope && !policy?.invalid;
   const file = scoped && alerts.find(({ approved }) => readers.some(approved) || broadScope === "write" && writers.some(approved));
   const directory = scoped && !file && alerts.find(({ approved }) => directoryTools.some(approved));
   for (const alert of alerts) {
     const { source, dangerous } = alert;
     let message = alert.message;
-    if (alert === file)
-      message += " File operations can be approved automatically across a broad or sensitive path. Narrow the directory scope.";
-    if (alert === directory)
-      message += " Directory listings or file metadata can be approved across a broad or sensitive path. Narrow the roots and require confirmation.";
+    if (!policy?.invalid) {
+      if (alert === file || alert === directory)
+        message += " This approval applies to a broad or sensitive root.";
+      if (scope) message += fileApprovalAdvice(scope, alert.approved);
+      if (alert === alerts[0]) message += containerAdvice;
+      if ((scope || containerAdvice) && declaredEnabled(server) === false)
+        message = "This declaration is disabled. Review before enabling it. " + message;
+    }
     const riskContext = alert === file ? "BROAD_FILE_APPROVAL" : alert === directory ? "BROAD_DIRECTORY_APPROVAL" : void 0;
     add(
       dangerous ? "HIGH" : "WARN",
@@ -9615,7 +9662,7 @@ var Capture = class {
       if (!value) return;
       const dir = directoryPath(value, entry.syntax);
       if (!dir) inputError("COMPARISON_LIMIT");
-      recordPath(dir, point, mode);
+      return recordPath(dir, point, mode);
     };
     let writable;
     if (entry.filesystem) {
@@ -9635,11 +9682,15 @@ var Capture = class {
     const capabilities = [];
     if (entry.network.wildcard !== void 0)
       capabilities.push(grant("CAPABILITY", "wildcard-bind", locate?.(".args", entry.network.wildcard)));
+    const writableBinds = [];
     for (const option2 of launch2.containerOptions ?? []) {
       const point = locate?.(".args", option2.valueIndex);
       if (option2.kind === "mount") {
         directory(option2.source, point, "mount-read");
-        if (!option2.readOnly) directory(option2.source, point, "mount-write");
+        if (!option2.readOnly) {
+          const key = directory(option2.source, point, "mount-write");
+          if (key && option2.host === "path") writableBinds.push(key);
+        }
       } else if (option2.kind === "env-file" || option2.kind === "host-env") {
         const source = option2.kind === "env-file" ? ["env-file", option2.value] : ["host-env"];
         forwarded.push(grant("FORWARDED_ENV", source, point));
@@ -9665,7 +9716,16 @@ var Capture = class {
       roots: sorted(roots),
       capabilities: sorted(capabilities)
     };
-    this.current.push({ state, targetReview: entry.targetReview, toolPermission, location, ancestors, writable, points });
+    this.current.push({
+      state,
+      targetReview: entry.targetReview,
+      toolPermission,
+      location,
+      ancestors,
+      writable,
+      writableBinds,
+      points
+    });
   }
 };
 
@@ -9759,17 +9819,19 @@ function expansions(previous, current, salt) {
   added("FORWARDED_ENV", previous.forwarded, state.forwarded);
   const oldRoots = new Set(previous.roots);
   const write = expandedWrite(oldRoots, current, salt);
-  const directory = write ?? state.roots.find((key) => {
+  const newRoot = (key) => {
     const parents = current.ancestors.get(key);
     return parents && !oldRoots.has(key) && !parents.some((p) => oldRoots.has(p));
-  });
+  };
+  const directory = write ?? state.roots.find(newRoot);
   if (directory) changes.set("DIRECTORY", directory);
   added("CAPABILITY", previous.capabilities, state.capabilities);
   if (toolPermission) {
     const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission);
     if (tool) changes.set(toolPermission, tool);
   }
-  return { changes, write };
+  const bindWrite = directory !== void 0 && current.writableBinds.some(newRoot);
+  return { changes, write, bindWrite };
 }
 function explainTarget(finding, review) {
   if (review.sources.length) {
@@ -9782,6 +9844,18 @@ function explainTarget(finding, review) {
   }
   if (review.oauth) finding.message += " Check the OAuth client, authorization server and token endpoint separately.";
   if (review.listenerKey) finding.message += " Review the listener key separately for inbound access.";
+}
+function expansionAdvice({ changes: grants, write, bindWrite }) {
+  let message = write ? "Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir." : messages.PERMISSION_EXPANSION;
+  if (bindWrite)
+    message += " A host bind gained write access. Use :ro or readonly to limit host changes.";
+  if (grants.has("MCP_TOOLS") || grants.has("CODEX_TOOLS"))
+    message += " Restore tool filters to limit which tools can be called.";
+  if (grants.has("AUTO_APPROVE"))
+    message += " Require confirmation to limit unattended calls.";
+  if (grants.has("AUTO_APPROVE") && (grants.has("DIRECTORY") || grants.has("CAPABILITY")))
+    message += " Review server permissions separately. Prompts do not limit process access.";
+  return message;
 }
 function compare(scan, baseline, current, policy) {
   const exceptions = [...policy.exceptions.values()];
@@ -9857,8 +9931,9 @@ function compare(scan, baseline, current, policy) {
       }
     } else if (prior.length === 1 && unmatched.length === 1) {
       const before = prior[0].state;
-      const { changes, write } = expansions(before, unmatched[0], baseline.salt);
-      if (changes.size) report("PERMISSION_EXPANSION", unmatched[0], before, changes, write ? "Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir." : void 0);
+      const expansion = expansions(before, unmatched[0], baseline.salt);
+      if (expansion.changes.size)
+        report("PERMISSION_EXPANSION", unmatched[0], before, expansion.changes, expansionAdvice(expansion));
     } else {
       for (const item of unmatched) report("AMBIGUOUS_SERVER", item);
     }
@@ -10831,12 +10906,17 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
       );
     }
   }
-  for (const option2 of launchInfo.containerOptions ?? []) {
+  if (!launchInfo.containerOptions) return;
+  let writable = false;
+  const advice = /* @__PURE__ */ new Set();
+  const isolation = "Review the container isolation and host access options.";
+  for (const option2 of launchInfo.containerOptions) {
     const flag = ".args[" + option2.index + "]";
     const value = ".args[" + option2.valueIndex + "]";
     if (option2.kind === "privileged" || option2.kind === "host-pid" || option2.kind === "cap" && (option2.value === "ALL" || option2.value === "SYS_ADMIN")) {
       const combined = launchInfo.floating && option2.kind === "privileged";
-      const message = "A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.";
+      advice.add(option2.kind === "privileged" ? "Remove --privileged to reduce host access." : isolation);
+      const message = option2.kind === "host-pid" ? "The container shares the host process namespace. Remove --pid=host to isolate process visibility." : option2.kind === "cap" ? "A powerful capability weakens isolation. Remove the broad --cap-add grant." : "Privileged mode weakens host isolation. Remove --privileged and grant only required capabilities.";
       add(
         "HIGH",
         "DOCKER_PRIVILEGED",
@@ -10845,6 +10925,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         combined ? { riskContext: "UNPINNED_PRIVILEGED" } : void 0
       );
     } else if (option2.kind === "host-network") {
+      advice.add(isolation);
       add(
         "WARN",
         "DOCKER_HOST_NET",
@@ -10852,6 +10933,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container shares the host network. Use an isolated network if possible."
       );
     } else if (option2.kind === "host-ipc") {
+      advice.add(isolation);
       add(
         "WARN",
         "DOCKER_HOST_IPC",
@@ -10859,6 +10941,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container requests host shared memory and IPC resources. Use a private IPC namespace."
       );
     } else if (option2.kind === "profile") {
+      advice.add(isolation);
       add(
         "HIGH",
         "DOCKER_SECURITY_PROFILE",
@@ -10866,6 +10949,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "A container security option disables confinement. Keep the default protection or use a reviewed profile."
       );
     } else if (option2.kind === "cap" && reviewCapabilities.has(option2.value)) {
+      advice.add(isolation);
       add(
         "WARN",
         "DOCKER_CAPABILITY",
@@ -10873,6 +10957,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container requests " + option2.value + ". Remove this capability unless the server needs it."
       );
     } else if (option2.kind === "device") {
+      advice.add(isolation);
       add(
         "WARN",
         "DOCKER_DEVICE",
@@ -10894,17 +10979,19 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "Podman requests the entire host environment. Pass only the variables required by the server."
       );
     } else if (option2.kind === "mount") {
-      const { source } = option2;
-      if (broadDirectory(source, home) || xdgGitPath(source, syntax) || /[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home))) {
-        add(
-          "HIGH",
-          "DOCKER_PRIVILEGED",
-          value,
-          "A bind mount may expose a sensitive host path. Mount only a dedicated project directory."
-        );
+      const { source, host, readOnly } = option2;
+      const engine = host === "socket";
+      if (host && !readOnly) writable = true;
+      if (engine) advice.add("Remove the engine socket mount to limit API access.");
+      else if (host) advice.add(readOnly ? "Narrow read-only host binds to limit disclosure." : "Use :ro or readonly on each writable host bind that needs no writes.");
+      if (broadDirectory(source, home) || xdgGitPath(source, syntax) || /[\\/]/.test(source) && (engine || sensitiveHostPath(source, home))) {
+        const message = engine ? "Remove the engine socket mount. A read-only bind can still allow API calls to the engine." : readOnly ? "This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory." : "This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.";
+        add("HIGH", "DOCKER_PRIVILEGED", value, message);
       }
     }
   }
+  const approvalAdvice = advice.size ? " Tool confirmation does not restrict the container process. " + [...advice].join(" ") : "";
+  return { writable, approvalAdvice };
 }
 function checkServer(server, location, inherited, home, findings, options, { auth, policy, syntax }, locate) {
   const configured = server.env || {};
@@ -10955,9 +11042,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   if (requested === notionServer)
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
   const directReview = checkEndpoints(server, options, add, auth);
-  if (command2) {
-    inspectShellAndContainer(command2, args, launchInfo, context, home, add, syntax);
-  }
+  const container = command2 ? inspectShellAndContainer(command2, args, launchInfo, context, home, add, syntax) : void 0;
   const network = networkLaunch(launchInfo, args);
   const notion = name === notionServer;
   const { invalid: invalid2, bridgeReview } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : void 0);
@@ -10969,19 +11054,23 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   }
   const unsafeScope = (value, envField = false) => xdgGitPath(value, syntax, envField) || broadDirectory(value, home) || sensitiveHostPath(value, home) || env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME));
   const filesystem = name === "@modelcontextprotocol/server-filesystem" && !launchInfo.containerOptions ? filesystemAccess(args, offset, syntax) : void 0;
-  const broadPaths = /* @__PURE__ */ new Set();
+  const roots = typeof filesystem === "object" && launchInfo.shellCommand === void 0 ? filesystem : void 0;
+  const rootModes = new Map(roots?.directories.map((dir) => [dir.index, dir.restricted]));
+  const toolLimits = roots ? filesystemToolLimits(policy) : "";
+  let broadScope;
   if (runner !== "docker" && runner !== "podman") {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, "");
       if (!a || a.startsWith("-") || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return;
       if (unsafeScope(a)) {
-        if (filesystem) broadPaths.add(offset + i);
-        add(
-          "HIGH",
-          "FILESYSTEM_SCOPE",
-          ".args[" + (offset + i) + "]",
-          "A root, home, system or credential path is in scope. Limit access to a dedicated project folder."
-        );
+        const restricted = rootModes.get(offset + i);
+        let message = "A root, home, system or credential path is in scope. Limit access to a dedicated project folder.";
+        if (restricted !== void 0) {
+          if (broadScope !== "write") broadScope = restricted ? "read" : "write";
+          message = restricted ? "This broad or sensitive root is read-only. Narrow it to limit disclosure." : message + " Use --read-only-dir to limit changes to this root.";
+          message += toolLimits;
+        }
+        add("HIGH", "FILESYSTEM_SCOPE", ".args[" + (offset + i) + "]", message);
       }
     });
   }
@@ -11040,20 +11129,18 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       unrestricted !== -1 ? "Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access." : "Broad network or write capability. Restrict access to the required destinations or directories."
     );
   }
-  let broadScope;
   let writeAccess;
-  if (typeof filesystem === "object" && launchInfo.shellCommand === void 0) {
-    for (const dir of filesystem.directories) {
-      if (broadPaths.has(dir.index) && broadScope !== "write") broadScope = dir.restricted ? "read" : "write";
-    }
-    if (filesystem.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
-      writeAccess = "a filesystem directory without a read-only restriction";
-  }
-  checkApprovals(server, policy, add, broadScope);
+  if (roots?.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
+    writeAccess = "a filesystem directory without a read-only restriction";
+  checkApprovals(server, policy, add, roots?.directories.length ? {
+    broad: broadScope,
+    writable: roots.writable.size > 0,
+    protected: roots.protectedRoots.size > 0
+  } : void 0, container?.approvalAdvice);
   checkProxy(launchInfo, network, context, args, options, envLocation, add);
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = "Deno write permission";
-    if (launchInfo.containerOptions?.some((o) => o.kind === "mount" && !o.readOnly && (o.source === "." || o.source === ".." || /[\\/]/.test(o.source))))
+    if (container?.writable)
       writeAccess = "a host bind mount without a read-only restriction";
     const message = "Pin the runner package or image to an exact version.";
     add(

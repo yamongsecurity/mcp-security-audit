@@ -2,7 +2,7 @@ import { launch, requestedName, serverName, unwrapEnv, type Context, type Launch
 import {
   filesystemAccess, normalizePosixPath, scopeEnvKey, splitScopePaths, xdgGitPath, type PathSyntax,
 } from './filesystem'
-import { checkApprovals, type ToolPolicy } from './approvals'
+import { checkApprovals, filesystemToolLimits, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment, checkNotionHeaders } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
@@ -142,29 +142,43 @@ function inspectShellAndContainer(
     }
   }
 
-  for (const option of launchInfo.containerOptions ?? []) {
+  if (!launchInfo.containerOptions) return
+  let writable = false
+  const advice = new Set<string>()
+  const isolation = 'Review the container isolation and host access options.'
+  for (const option of launchInfo.containerOptions) {
     const flag = '.args[' + option.index + ']'
     const value = '.args[' + option.valueIndex + ']'
     if (option.kind === 'privileged' || option.kind === 'host-pid' ||
       (option.kind === 'cap' && (option.value === 'ALL' || option.value === 'SYS_ADMIN'))) {
       const combined = launchInfo.floating && option.kind === 'privileged'
-      const message = 'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.'
+      advice.add(option.kind === 'privileged' ? 'Remove --privileged to reduce host access.' : isolation)
+      const message = option.kind === 'host-pid'
+        ? 'The container shares the host process namespace. Remove --pid=host to isolate process visibility.'
+        : option.kind === 'cap'
+          ? 'A powerful capability weakens isolation. Remove the broad --cap-add grant.'
+          : 'Privileged mode weakens host isolation. Remove --privileged and grant only required capabilities.'
       add('HIGH', 'DOCKER_PRIVILEGED', flag,
         combined ? message + ' The image is also unpinned. Pin a reviewed image digest before granting privileges.' : message,
         combined ? { riskContext: 'UNPINNED_PRIVILEGED' } : undefined)
     } else if (option.kind === 'host-network') {
+      advice.add(isolation)
       add('WARN', 'DOCKER_HOST_NET', flag,
         'The container shares the host network. Use an isolated network if possible.')
     } else if (option.kind === 'host-ipc') {
+      advice.add(isolation)
       add('WARN', 'DOCKER_HOST_IPC', value,
         'The container requests host shared memory and IPC resources. Use a private IPC namespace.')
     } else if (option.kind === 'profile') {
+      advice.add(isolation)
       add('HIGH', 'DOCKER_SECURITY_PROFILE', value,
         'A container security option disables confinement. Keep the default protection or use a reviewed profile.')
     } else if (option.kind === 'cap' && reviewCapabilities.has(option.value)) {
+      advice.add(isolation)
       add('WARN', 'DOCKER_CAPABILITY', value,
         'The container requests ' + option.value + '. Remove this capability unless the server needs it.')
     } else if (option.kind === 'device') {
+      advice.add(isolation)
       add('WARN', 'DOCKER_DEVICE', value,
         'The container requests device access. Review the device and restrict the requested permissions.')
     } else if (option.kind === 'env-file') {
@@ -174,14 +188,29 @@ function inspectShellAndContainer(
       add('WARN', 'DOCKER_ENV_PASSTHROUGH', value,
         'Podman requests the entire host environment. Pass only the variables required by the server.')
     } else if (option.kind === 'mount') {
-      const { source } = option
+      const { source, host, readOnly } = option
+      const engine = host === 'socket'
+      if (host && !readOnly) writable = true
+      if (engine) advice.add('Remove the engine socket mount to limit API access.')
+      else if (host) advice.add(readOnly ? 'Narrow read-only host binds to limit disclosure.'
+        : 'Use :ro or readonly on each writable host bind that needs no writes.')
       if (broadDirectory(source, home) || xdgGitPath(source, syntax) ||
-        (/[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home)))) {
-        add('HIGH', 'DOCKER_PRIVILEGED', value,
-          'A bind mount may expose a sensitive host path. Mount only a dedicated project directory.')
+        (/[\\/]/.test(source) && (engine || sensitiveHostPath(source, home)))) {
+        const message = engine
+          ? 'Remove the engine socket mount. A read-only bind can still allow API calls to the engine.'
+          : readOnly
+            ? 'This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory.'
+            : 'This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.'
+        add('HIGH', 'DOCKER_PRIVILEGED', value, message)
       }
     }
   }
+
+  // An image name cannot establish which tools reach a particular bind.
+  // Describe the independent process permissions on this launch instead.
+  const approvalAdvice = advice.size
+    ? ' Tool confirmation does not restrict the container process. ' + [...advice].join(' ') : ''
+  return { writable, approvalAdvice }
 }
 
 // Only constants, ordinal locations and conservative variable names can reach a report.
@@ -248,9 +277,7 @@ export function checkServer(
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
   const directReview = checkEndpoints(server, options, add, auth)
-  if (command) {
-    inspectShellAndContainer(command, args, launchInfo, context, home, add, syntax)
-  }
+  const container = command ? inspectShellAndContainer(command, args, launchInfo, context, home, add, syntax) : undefined
 
   const network = networkLaunch(launchInfo, args)
   const notion = name === notionServer
@@ -267,19 +294,25 @@ export function checkServer(
     (env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME)))
   const filesystem = name === '@modelcontextprotocol/server-filesystem' && !launchInfo.containerOptions
     ? filesystemAccess(args, offset, syntax) : undefined
-  const broadPaths = new Set<number>()
+  const roots = typeof filesystem === 'object' && launchInfo.shellCommand === undefined ? filesystem : undefined
+  const rootModes = new Map(roots?.directories.map(dir => [dir.index, dir.restricted]))
+  const toolLimits = roots ? filesystemToolLimits(policy) : ''
+  let broadScope: 'read' | 'write' | undefined
   if (runner !== 'docker' && runner !== 'podman') {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, '')
       if (!a || a.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return
       if (unsafeScope(a)) {
-        if (filesystem) broadPaths.add(offset + i)
-        add(
-          'HIGH',
-          'FILESYSTEM_SCOPE',
-          '.args[' + (offset + i) + ']',
-          'A root, home, system or credential path is in scope. Limit access to a dedicated project folder.',
-        )
+        const restricted = rootModes.get(offset + i)
+        let message = 'A root, home, system or credential path is in scope. Limit access to a dedicated project folder.'
+        if (restricted !== undefined) {
+          if (broadScope !== 'write') broadScope = restricted ? 'read' : 'write'
+          message = restricted
+            ? 'This broad or sensitive root is read-only. Narrow it to limit disclosure.'
+            : message + ' Use --read-only-dir to limit changes to this root.'
+          message += toolLimits
+        }
+        add('HIGH', 'FILESYSTEM_SCOPE', '.args[' + (offset + i) + ']', message)
       }
     })
   }
@@ -348,22 +381,17 @@ export function checkServer(
     )
   }
 
-  let broadScope: 'read' | 'write' | undefined
   let writeAccess: string | undefined
-  if (typeof filesystem === 'object' && launchInfo.shellCommand === undefined) {
-    for (const dir of filesystem.directories) {
-      if (broadPaths.has(dir.index) && broadScope !== 'write') broadScope = dir.restricted ? 'read' : 'write'
-    }
-    if (filesystem.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
-      writeAccess = 'a filesystem directory without a read-only restriction'
-  }
-  checkApprovals(server, policy, add, broadScope)
+  if (roots?.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
+    writeAccess = 'a filesystem directory without a read-only restriction'
+  checkApprovals(server, policy, add, roots?.directories.length ? {
+    broad: broadScope, writable: roots.writable.size > 0, protected: roots.protectedRoots.size > 0,
+  } : undefined, container?.approvalAdvice)
 
   checkProxy(launchInfo, network, context, args, options, envLocation, add)
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
-    if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly &&
-      (o.source === '.' || o.source === '..' || /[\\/]/.test(o.source))))
+    if (container?.writable)
       writeAccess = 'a host bind mount without a read-only restriction'
     const message = 'Pin the runner package or image to an exact version.'
     add('WARN', 'UNPINNED', '.args',

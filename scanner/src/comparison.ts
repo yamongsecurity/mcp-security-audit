@@ -127,10 +127,11 @@ function expansions(previous: State, current: Current, salt: string) {
   const oldRoots = new Set(previous.roots)
   const write = expandedWrite(oldRoots, current, salt)
   // Only actual grants have ancestor lists. New restrictions cannot add access.
-  const directory = write ?? state.roots.find(key => {
+  const newRoot = (key: string) => {
     const parents = current.ancestors.get(key)
     return parents && !oldRoots.has(key) && !parents.some(p => oldRoots.has(p))
-  })
+  }
+  const directory = write ?? state.roots.find(newRoot)
   if (directory) changes.set('DIRECTORY', directory)
   added('CAPABILITY', previous.capabilities, state.capabilities)
 
@@ -138,7 +139,8 @@ function expansions(previous: State, current: Current, salt: string) {
     const tool = wider(previous.tools, !previous.restricted, state.tools, !state.restricted, toolPermission)
     if (tool) changes.set(toolPermission, tool)
   }
-  return { changes, write }
+  const bindWrite = directory !== undefined && current.writableBinds.some(newRoot)
+  return { changes, write, bindWrite }
 }
 
 function explainTarget(finding: Finding, review: TargetReview) {
@@ -153,6 +155,21 @@ function explainTarget(finding: Finding, review: TargetReview) {
   }
   if (review.oauth) finding.message += ' Check the OAuth client, authorization server and token endpoint separately.'
   if (review.listenerKey) finding.message += ' Review the listener key separately for inbound access.'
+}
+
+function expansionAdvice({ changes: grants, write, bindWrite }: ReturnType<typeof expansions>) {
+  let message = write
+    ? 'Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir.'
+    : messages.PERMISSION_EXPANSION
+  if (bindWrite)
+    message += ' A host bind gained write access. Use :ro or readonly to limit host changes.'
+  if (grants.has('MCP_TOOLS') || grants.has('CODEX_TOOLS'))
+    message += ' Restore tool filters to limit which tools can be called.'
+  if (grants.has('AUTO_APPROVE'))
+    message += ' Require confirmation to limit unattended calls.'
+  if (grants.has('AUTO_APPROVE') && (grants.has('DIRECTORY') || grants.has('CAPABILITY')))
+    message += ' Review server permissions separately. Prompts do not limit process access.'
+  return message
 }
 
 export function compare(scan: Scan, baseline: Baseline, current: Current[], policy: Policy): Comparison {
@@ -233,10 +250,9 @@ export function compare(scan: Scan, baseline: Baseline, current: Current[], poli
       }
     } else if (prior.length === 1 && unmatched.length === 1) {
       const before = prior[0].state
-      const { changes, write } = expansions(before, unmatched[0], baseline.salt)
-      if (changes.size) report('PERMISSION_EXPANSION', unmatched[0], before, changes, write
-        ? 'Declared write access now includes a previously read-only directory. Review --read-only and --read-only-dir.'
-        : undefined)
+      const expansion = expansions(before, unmatched[0], baseline.salt)
+      if (expansion.changes.size)
+        report('PERMISSION_EXPANSION', unmatched[0], before, expansion.changes, expansionAdvice(expansion))
     } else {
       for (const item of unmatched) report('AMBIGUOUS_SERVER', item)
     }

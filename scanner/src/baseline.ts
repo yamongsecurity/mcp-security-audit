@@ -57,6 +57,7 @@ export interface Current {
   location: string
   ancestors: Map<string, string[]>
   writable?: Map<string, string[]>
+  writableBinds: string[]
   points: Map<string, Point>
 }
 
@@ -279,7 +280,7 @@ export class Capture {
       if (!value) return
       const dir = directoryPath(value, entry.syntax)
       if (!dir) inputError('COMPARISON_LIMIT')
-      recordPath(dir, point, mode)
+      return recordPath(dir, point, mode)
     }
     let writable: Current['writable']
     if (entry.filesystem) {
@@ -296,11 +297,15 @@ export class Capture {
     const capabilities: string[] = []
     if (entry.network.wildcard !== undefined)
       capabilities.push(grant('CAPABILITY', 'wildcard-bind', locate?.('.args', entry.network.wildcard)))
+    const writableBinds: string[] = []
     for (const option of launch.containerOptions ?? []) {
       const point = locate?.('.args', option.valueIndex)
       if (option.kind === 'mount') {
         directory(option.source, point, 'mount-read')
-        if (!option.readOnly) directory(option.source, point, 'mount-write')
+        if (!option.readOnly) {
+          const key = directory(option.source, point, 'mount-write')
+          if (key && option.host === 'path') writableBinds.push(key)
+        }
       } else if (option.kind === 'env-file' || option.kind === 'host-env') {
         const source = option.kind === 'env-file' ? ['env-file', option.value] : ['host-env']
         forwarded.push(grant('FORWARDED_ENV', source, point))
@@ -323,6 +328,7 @@ export class Capture {
       tools: sorted(tools), forwarded: sorted(forwarded),
       roots: sorted(roots), capabilities: sorted(capabilities),
     }
-    this.current.push({ state, targetReview: entry.targetReview, toolPermission, location, ancestors, writable, points })
+    this.current.push({ state, targetReview: entry.targetReview, toolPermission, location, ancestors, writable,
+      writableBinds, points })
   }
 }
