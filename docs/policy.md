@@ -43,6 +43,8 @@ The scanner groups declarations by client, container, project and launch target.
 
 A new instance produces `NEW_SERVER`. A removal appears as `SERVER_REMOVED` in the change list only. Each matched declaration with additional access produces one `PERMISSION_EXPANSION` finding, even when several categories change.
 
+When a server declaration expands tool availability, automatic approval and write access to a previously read-only directory together, the message explains [which controls to restore](scanning.md#review-tool-and-host-access). Restoring the tool filter limits calls through that client. Requiring confirmation limits unattended calls. Restoring the directory restriction limits changes to files. A newly writable host bind has its own guidance for `:ro` or `readonly`. The same finding and exception ID cover the combined change.
+
 An older scanner may have recorded the npm install alias instead of its registry package, or a [launcher option value](supply-chain.md#two-sources-of-evidence) as the target. After upgrading, an unchanged declaration can then appear as `NEW_SERVER`, sometimes alongside `SERVER_REMOVED`. Check the command and permissions against the trusted configuration before refreshing the baseline.
 
 | Permission category | What the scanner compares |

@@ -3120,6 +3120,74 @@ test('file approval context follows the declared roots and effective tool select
   assert.deepEqual(scan({ files: { ...files, autoApprove: [] }, other: { ...files, args: ['/work'] } }), [])
 })
 
+test('filesystem advice separates visibility, confirmation and each root restriction', () => {
+  const scan = (args, settings, client) => inspect({
+    [client === 'Codex' ? 'mcp_servers' : 'mcpServers']: {
+      DEMO_ALIAS_PRIVATE: { command: 'mcp-server-filesystem', args, ...settings },
+    },
+  }, 'Test', {}, '', { origin: { client, scope: 'user' } }).findings
+  const approval = findings => findings.find(f => f.rule === 'AUTO_APPROVE')?.message ?? ''
+  const scope = findings => findings.filter(f => f.rule === 'FILESYSTEM_SCOPE').map(f => f.message)
+  const write = { autoApprove: ['write_file'] }
+  const both = { autoApprove: ['write_file', 'read_file'] }
+  const wide = scan(['/'], both)
+  assert.match(approval(wide), /file contents.*file changes/i)
+  assert.match(scope(wide)[0], /--read-only-dir/)
+  const restricted = scan(['--read-only', '/'], both)
+  assert.match(approval(restricted), /file contents/i)
+  assert.doesNotMatch(approval(restricted), /file changes on writable/)
+  assert.match(scope(restricted)[0], /read-only.*disclosure/i)
+  const inherited = scan(['~/.ssh', '--read-only-dir', '~'], write)
+  assert.match(approval(inherited), /all declared roots are read-only/i)
+  assert.equal(scope(inherited).filter(m => /root is read-only/.test(m)).length, 2)
+  const mixed = scan(['--read-only-dir', '~', '/work'], both)
+  assert.match(approval(mixed), /file changes on writable roots/)
+  assert.match(approval(mixed), /read-only roots/i)
+  assert.doesNotMatch(approval(scan(['--transport', '/'], both)), /file contents|writable roots/)
+  const selected = { trust: true, includeTools: ['read_file', 'write_file', 'list_directory'],
+    excludeTools: ['write_file', 'read_file'] }
+  const metadata = scan(['/'], selected, 'Gemini CLI')
+  assert.match(approval(metadata), /names and metadata/)
+  assert.doesNotMatch(approval(metadata), /file contents|file changes/)
+  assert.match(scope(metadata)[0], /filters block.*file reads.*file changes/)
+  const prompt = scan(['/'], { enabled_tools: ['read_file'], default_tools_approval_mode: 'prompt' }, 'Codex')
+  assert.equal(approval(prompt), '')
+  assert.match(scope(prompt)[0], /confirmation for file reads/)
+  assert.doesNotMatch(scope(scan(['/'], { enabled_tools: ['read_file'] }, 'Codex'))[0], /confirmation for file reads/)
+  assert.equal(approval(scan(['/'], { ...write, disabledTools: ['write_file'] }, 'Kiro')), '')
+  assert.doesNotMatch(approval(scan(['/'], { ...write, disabledTools: [0] }, 'Kiro')), /writable roots/)
+  assert.doesNotMatch(approval(scan(['/'], { autoApprove: ['DEMO_TOOL_PRIVATE'] })), /file contents|writable roots/)
+  assert.match(approval(scan(['/'], { ...both, disabled: true })), /disabled/i)
+})
+
+test('container advice keeps client confirmation separate from host grants', () => {
+  const rw = '/home/DEMO_USER_PRIVATE/.ssh:/data'
+  for (const command of ['docker', 'podman']) {
+    const scan = (options, tail = [], image = 'demo:1') => inspect({ servers: {
+      demo: { command, args: ['run', ...options, image, ...tail], autoApprove: ['write_file'] },
+    } }, 'Test').findings
+    const approval = fs => fs.find(f => f.rule === 'AUTO_APPROVE').message
+    const mount = fs => fs.find(f => f.rule === 'DOCKER_PRIVILEGED').message
+    const writable = scan(['--read-only', '-v', rw])
+    assert.match(mount(writable), /read-only.*bind/i)
+    assert.match(approval(writable), /writable host bind/)
+    const ro = scan(['-v', rw + ':ro'], [], 'registry.invalid/mcp-server-filesystem:1')
+    assert.match(mount(ro), /read-only.*disclos/i)
+    assert.match(approval(ro), /read-only host bind/)
+    assert.doesNotMatch(approval(ro), /writable host bind|file changes|file contents/)
+    const socket = scan(['-v', '/run/' + command + '.sock:/engine:ro'])
+    assert.match(mount(socket), /socket.*API/)
+    assert.doesNotMatch(approval(socket), /read-only host bind/)
+    const mixed = scan(['-v', '/run/' + command + '.sock:/engine', '-v', rw, '-v', '/work:/src:ro'])
+    assert.match(approval(mixed), /socket.*writable host bind.*read-only host bind/)
+    assert.match(approval(scan(['--privileged', '-v', rw])), /--privileged.*writable host bind/)
+    assert.doesNotMatch(approval(scan(['--privileged', '--privileged=false', '-v', rw])), /--privileged/)
+    for (const plain of [scan(['-v', 'cache:/data']), scan([], ['-v', rw])])
+      assert.doesNotMatch(approval(plain), /host bind|privileged/)
+    assert.doesNotMatch(JSON.stringify([writable, ro, socket]), /DEMO_|registry\.invalid/)
+  }
+})
+
 test('unpinned write context requires write access on the same launch', () => {
   const pkg = '@modelcontextprotocol/server-filesystem'
   for (const [command, args, expected] of [
@@ -4177,7 +4245,15 @@ test('container baselines compare bind modes and normalize equivalent launcher o
     assert.deepEqual(run().comparison.changes, [])
     emit()
     save('run', '--read-only', '--mount', mount)
-    assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['DIRECTORY']])
+    const report = run()
+    assert.deepEqual(report.comparison.changes.map(c => c.permissions), [['DIRECTORY']])
+    const advice = report => report.findings.find(f => f.rule === 'PERMISSION_EXPANSION').message
+    assert.match(advice(report), /host bind.*:ro/)
+    emit()
+    save('run', '--mount', mount, '-v', '/other:/extra:ro')
+    assert.doesNotMatch(advice(run()), /gained write access/)
+    save('run', '-v', 'cache:/data')
+    assert.doesNotMatch(advice(run()), /host bind/)
   }
 })
 
@@ -4305,6 +4381,27 @@ test('removing a nested read-only limit points to the writable directory and hon
   const result = execute([...args, '--policy', 'policy', '--sarif', '--repository-root', '.'], dir)
   assert.equal(result.status, 1, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout).runs[0].results.map(point), [['PERMISSION_EXPANSION', '.mcp.json', 6]])
+})
+
+test('tool and root expansions explain independent controls in one change', t => {
+  const { dir, write, emit, run, args } = comparisonFixture(t, ['--client', 'gemini-cli', '--path', '.mcp.json'])
+  const save = (args, includeTools) => write('.mcp.json', { mcpServers: {
+    demo: { command: 'mcp-server-filesystem', args, includeTools, trust: true },
+  } })
+  save(['--read-only', '/work'], [])
+  emit()
+  save(['/work'], ['write_file'])
+  const report = run([], 1)
+  assert.deepEqual(report.comparison.changes.map(c => c.permissions), [['AUTO_APPROVE', 'DIRECTORY', 'MCP_TOOLS']])
+  const changes = report.findings.filter(f => f.rule === 'PERMISSION_EXPANSION')
+  assert.equal(changes.length, 1)
+  assert.match(changes[0].message, /write access.*read-only.*tool filters.*confirmation/)
+  const text = execute(args, dir)
+  const sarif = execute([...args, ...repoArgs], dir)
+  assert.equal(text.status, 1)
+  assert.equal(sarif.status, 1)
+  assert.ok(text.stdout.includes(changes[0].message))
+  assert.deepEqual(JSON.parse(sarif.stdout).runs[0].results.map(r => r.message.text), report.findings.map(f => f.message))
 })
 
 test('Codex tool comparisons respect deny precedence, allow list removal and forwarded sources', t => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Access guidance](docs/scanning.md#review-tool-and-host-access) now explains how tool filters, confirmation prompts, filesystem restrictions and container options affect the same server. Baseline findings identify controls to restore when several permissions expand together. Rule IDs, severity and exit codes stay the same.
+
 - [Tool definition comparisons](docs/scanning.md#review-tool-input-changes) now explain when an input looks like a credential, becomes required or maps to a new or different HTTP header. These details use the existing `TOOL_DEFINITION_CHANGE` warning without disclosing input or header names.
 
 - [New server findings](docs/policy.md#review-authentication-for-a-new-target) now identify which credentials to review for a direct MCP endpoint or bridge upstream. Transport fixes come first. OAuth settings and inbound listener keys receive separate guidance. The comparison, policy and report formats are unchanged.

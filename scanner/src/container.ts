@@ -6,7 +6,7 @@ import { tlsVariables } from './model'
 type ContainerAccess =
   | { kind: 'privileged' | 'host-pid' | 'host-network' | 'host-ipc' | 'host-env' }
   | { kind: 'device' | 'profile' | 'cap' | 'env-file', value: string }
-  | { kind: 'mount', source: string, readOnly: boolean }
+  | { kind: 'mount', source: string, readOnly: boolean, host?: 'socket' | 'path' }
 
 export type ContainerOption = ContainerAccess & {
   index: number
@@ -121,7 +121,12 @@ function containerAccess(runner: string, key: string, value: string, syntax: Pat
     ((key === '-e' || key === '--env') && value === '*'))) return { kind: 'host-env' }
   if (key === '--mount' || key === '--volume' || key === '-v') {
     const mount = key === '--mount' ? longMount(runner, value) : volumeMount(value, syntax)
-    if (mount?.source) return { kind: 'mount', ...mount }
+    if (mount?.source) {
+      const { source } = mount
+      const host = /[\\/](?:docker|podman)\.sock$/i.test(source) ? 'socket'
+        : source === '.' || source === '..' || /[\\/]/.test(source) ? 'path' : undefined
+      return { kind: 'mount', ...mount, host }
+    }
   }
 }
 
