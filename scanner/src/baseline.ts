@@ -128,7 +128,7 @@ function identity({ server, launch, context, network }: Observation) {
   }
   if (runner === 'docker' || runner === 'podman') return null
   const bridge = network.upstream ? endpoint(network.upstream.value)
-    : serverName(launch) === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
+    : serverName(launch, args) === 'mcp-remote' ? endpoint(args[launch.offset] ?? '') : undefined
   if (bridge === null) return null
   if (packages?.length) {
     const requests = sorted(packages.map(p => p.ecosystem + ':' + p.name))

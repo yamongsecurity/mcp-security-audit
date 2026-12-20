@@ -1,7 +1,7 @@
 {
   "benchmarkVersion": 2,
   "dataset": "supplement",
-  "scannerSha256": "cd3b50702598d1a21aeadfeaf7befdeb10ccdce13bed6c6048e6b641d52fb6cb",
+  "scannerSha256": "6415ecc3e94534df7ab76a43267a4fce0a22a331adfa85d5466517bf9803ea93",
   "results": {
     "digests": {
       "runtime.json": "995bad27971ba35a0dafe8db4821f36ed8a1546ad64af84344c1341d1586c6bc",
@@ -10,22 +10,22 @@
     },
     "evaluation": {
       "cases": 63,
-      "exact": 63,
+      "exact": 62,
       "clean": 23,
       "falseAlarms": 0,
       "falseAlarmRate": 0,
-      "tp": 46,
+      "tp": 45,
       "fp": 0,
-      "fn": 0,
+      "fn": 1,
       "precision": 1,
-      "recall": 1,
+      "recall": 0.978261,
       "bySeverity": {
         "HIGH": {
-          "tp": 18,
+          "tp": 17,
           "fp": 0,
-          "fn": 0,
+          "fn": 1,
           "precision": 1,
-          "recall": 1
+          "recall": 0.944444
         },
         "WARN": {
           "tp": 27,
@@ -132,11 +132,11 @@
           "positiveCases": 2
         },
         "GIT_SCOPE": {
-          "tp": 1,
+          "tp": 0,
           "fp": 0,
-          "fn": 0,
-          "precision": 1,
-          "recall": 1,
+          "fn": 1,
+          "precision": null,
+          "recall": 0,
           "positiveCases": 1
         },
         "INLINE_CODE": {
@@ -260,7 +260,15 @@
           "positiveCases": 1
         }
       },
-      "differences": [],
+      "differences": [
+        {
+          "id": "cx-git-scope-open",
+          "extra": [],
+          "missing": [
+            "GIT_SCOPE:HIGH"
+          ]
+        }
+      ],
       "byArea": {
         "credentials": {
           "tp": 3,
@@ -277,11 +285,11 @@
           "recall": 1
         },
         "filesystem": {
-          "tp": 4,
+          "tp": 3,
           "fp": 0,
-          "fn": 0,
+          "fn": 1,
           "precision": 1,
-          "recall": 1
+          "recall": 0.75
         },
         "supply": {
           "tp": 4,

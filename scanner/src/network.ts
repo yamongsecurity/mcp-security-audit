@@ -1,4 +1,4 @@
-import { invokesPackage, runsPythonTool, serverName, tlsVariables, type Context, type Launch } from './launch'
+import { runsPythonTool, serverName, tlsVariables, type Context, type Launch } from './launch'
 import { direct, known } from './packages'
 import type { AddFinding as Add, Options } from './model'
 
@@ -83,12 +83,11 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   if (launch.containerOptions || launch.shellCommand !== undefined) return {}
   const proxy = runsPythonTool(launch, args, 'mcp-proxy')
   const mcpo = runsPythonTool(launch, args, 'mcpo')
-  const name = serverName(launch)
+  const name = serverName(launch, args)
   const browser = name === '@playwright/mcp'
   const gateway = name === 'supergateway'
   if (!proxy && !mcpo && !browser && !gateway) return {}
   const start = launch.offset
-  if ((browser || gateway) && !invokesPackage(launch, args, name)) return {}
   const separator = args.indexOf('--', start)
   const end = separator < 0 ? args.length : separator
   if (proxy) return pythonProxy(args, start, end)
@@ -165,10 +164,10 @@ const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
 const noProxyKeys = ['NO_PROXY', 'no_proxy']
 
 export function checkProxy(
-  launchInfo: Launch, context: Context, toolArgs: string[], options: Options, envLocation: EnvLocation, add: Add,
+  launchInfo: Launch, context: Context, args: string[], options: Options, envLocation: EnvLocation, add: Add,
 ) {
   const { env, host } = context
-  const name = serverName(launchInfo)
+  const name = serverName(launchInfo, args)
   const { runner, containerEnv } = launchInfo
   const value = (key: string) => env[key] ?? host[key]
   const proxy = proxyKeys.find(k => value(k)?.trim())
@@ -176,7 +175,7 @@ export function checkProxy(
     value('NODE_USE_ENV_PROXY') === '1' ||
     (value('NODE_OPTIONS') ?? '').split(/\s+/).includes('--use-env-proxy') ||
     launchInfo.useEnvProxy
-  const bridgeEnabled = name === 'mcp-remote' && toolArgs.includes('--enable-proxy')
+  const bridgeEnabled = name === 'mcp-remote' && args.includes('--enable-proxy', launchInfo.offset)
   const nodeLauncher = nodeLaunchers.has(runner)
   const unknownNode = !known.has(name) && nodeLauncher
   // Node uses the first nonempty lower-case value before the upper-case one.

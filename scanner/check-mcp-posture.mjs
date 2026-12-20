@@ -8510,16 +8510,39 @@ function specOf(text) {
   const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean);
   return { name: m?.[1] || "", version: m?.[2] || "" };
 }
-function packageSpec(text, index, python, version = "", uvShorthand = false) {
-  if (python) {
-    const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
-    const m2 = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
-    if (!m2) return null;
-    const name = m2[1].toLowerCase().replace(/[-_.]+/g, "-");
-    return { ecosystem: "PyPI", index, name, version: version && text !== m2[1] ? "" : version || m2[2] || "" };
+function pythonSpec(text, index, uvShorthand) {
+  const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
+  const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
+  if (!m) return null;
+  const name = m[1].toLowerCase().replace(/[-_.]+/g, "-");
+  return { ecosystem: "PyPI", index, name, version: m[2] || "" };
+}
+var npmRequest = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.*))?$/;
+function npmSpec(text, index, aliases) {
+  const request = npmRequest.exec(text);
+  if (!request) return null;
+  const [, name, version = ""] = request;
+  if (!version.startsWith("npm:")) return { ecosystem: "npm", index, name, version };
+  const target = aliases && npmRequest.exec(version.slice(4));
+  if (!target || /^[._]/.test(name) || /^[._]/.test(target[1]) || /[@:/\\#?]/.test(target[2] ?? "")) return null;
+  return {
+    ecosystem: "npm",
+    index,
+    alias: name === target[1] ? void 0 : name,
+    name: target[1],
+    version: target[2] || ""
+  };
+}
+function pinnedGitSource(source, uv) {
+  if (!/^git\+(?:https|ssh):\/\//.test(source) || /[\s\\?]/.test(source)) return false;
+  try {
+    const url = new URL(source.slice(4));
+    if (!url.hostname || url.pathname.length < 2) return false;
+    if (uv) return !url.hash && /^[^@]+[^/@]@[a-f\d]{40}$/i.test(url.pathname);
+    return /^#[a-f\d]{40}$/i.test(url.hash);
+  } catch {
+    return false;
   }
-  const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text);
-  return m ? { ecosystem: "npm", index, name: m[1], version: m[2] || "" } : null;
 }
 var containerValueFlags = /* @__PURE__ */ new Set([
   "-v",
@@ -8659,13 +8682,14 @@ var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
 function recognizedPackage(spec) {
   return known.get(spec.name) === spec.ecosystem;
 }
-function serverName({ name, packages }) {
+function requestedName({ name, packages }) {
   return packages ? packages.find(recognizedPackage)?.name ?? "" : name;
 }
-function invokesPackage(launch2, args, name) {
-  if (!launch2.packages || launch2.targetIndex === launch2.offset - 1) return true;
+function serverName(launch2, args) {
+  if (!launch2.packages || launch2.targetIndex === launch2.offset - 1) return requestedName(launch2);
   const binary2 = args[launch2.offset - 1];
-  return (binaries.get(binary2) ?? binary2) === name;
+  const name = binaries.get(binary2) ?? binary2;
+  return launch2.packages.some((pkg) => pkg.name === name && recognizedPackage(pkg)) ? name : "";
 }
 function runsPythonTool(launch2, args, name) {
   if (launch2.name !== name) return false;
@@ -8873,7 +8897,7 @@ function launch(command2, args, start) {
       if (denoValueFlags.has(flag)) i2++;
     }
     const target = args[i2] || "";
-    const spec = target.startsWith("npm:") ? packageSpec(target.slice(4), i2, false) : null;
+    const spec = target.startsWith("npm:") ? npmSpec(target.slice(4), i2, false) : null;
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target);
     const parsed2 = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: "", version: "" };
     const floating2 = /^https?:\/\//i.test(target) ? !/@v?\d+\.\d+\.\d+/i.test(target) : dynamicDeno && !exact.test(parsed2.version);
@@ -8906,8 +8930,6 @@ function launch(command2, args, start) {
   }
   if (uvTool) start += 2;
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++;
-  let version = "";
-  let versionIndex;
   let shellCommand;
   let shellIndex;
   const specs = [];
@@ -8931,9 +8953,8 @@ function launch(command2, args, start) {
       const value = val();
       const request = k === "--from" && uv || k === "--spec" && pipxRun || k === "--package" && npm || k === "-p" && (runner === "npx" || yarnDlx || bunX || runner === "bunx");
       specs.push({ text: value, index: i, request });
-    } else if (k === "--version" && python) {
-      version = val();
-      versionIndex = i;
+    } else if (python && ["--version", "-V", "--help", "-h"].includes(k)) {
+      return { runner, name: "", packages: [], floating: false, offset: args.length, launcherOnly: true };
     } else if ([
       "--with",
       "--with-requirements",
@@ -8950,18 +8971,32 @@ function launch(command2, args, start) {
   const source = specs.length ? specs : args[i] && shellCommand === void 0 ? [{ text: args[i], index: i, request: true }] : [];
   const packages = [];
   const parsed = source.map(({ text, index, request }) => {
-    const spec = request && packageSpec(text, versionIndex ?? index, python, uv ? version : "", uv && !specs.length);
-    if (!spec) return { ...specOf(text), index, recognized: false };
+    const git = npmLauncher && text.includes("@git+") ? npmRequest.exec(text)?.[2] ?? text : text;
+    if (git.startsWith("git+")) {
+      const pinned = request && (npmLauncher || uv && specs.length > 0) && pinnedGitSource(git, uv);
+      return { name: "", version: "", index, recognized: false, pinned };
+    }
+    const spec = request && (python ? pythonSpec(text, index, uv && !specs.length) : npmSpec(text, index, npmLauncher));
+    if (!spec) {
+      const fallback = text.includes("@npm:") ? { name: "", version: "" } : specOf(text);
+      return { ...fallback, index, recognized: false, pinned: exact.test(fallback.version) };
+    }
     packages.push(spec);
-    return { name: spec.name, version: spec.version, index, recognized: recognizedPackage(spec) };
+    return {
+      name: spec.name,
+      version: spec.version,
+      index,
+      recognized: recognizedPackage(spec),
+      pinned: exact.test(spec.version)
+    };
   });
   const selected = parsed.find((p) => p.recognized) ?? parsed[0];
-  const floating = parsed.find((p) => !exact.test(version || p.version));
+  const floating = parsed.find((p) => !p.pinned);
   return {
     name: selected?.name ?? "",
     packages,
     runner,
-    version: version || selected?.version,
+    version: selected?.version,
     targetIndex: selected?.index,
     floating: Boolean(floating),
     floatingIndex: floating?.index,
@@ -9541,12 +9576,11 @@ function networkLaunch(launch2, args) {
   if (launch2.containerOptions || launch2.shellCommand !== void 0) return {};
   const proxy = runsPythonTool(launch2, args, "mcp-proxy");
   const mcpo = runsPythonTool(launch2, args, "mcpo");
-  const name = serverName(launch2);
+  const name = serverName(launch2, args);
   const browser = name === "@playwright/mcp";
   const gateway = name === "supergateway";
   if (!proxy && !mcpo && !browser && !gateway) return {};
   const start = launch2.offset;
-  if ((browser || gateway) && !invokesPackage(launch2, args, name)) return {};
   const separator = args.indexOf("--", start);
   const end = separator < 0 ? args.length : separator;
   if (proxy) return pythonProxy(args, start, end);
@@ -9616,14 +9650,14 @@ function checkTransport(args, serverFlagStart, launch2, network, context, envLoc
 var nodeLaunchers = /* @__PURE__ */ new Set(["node", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "bun", "tsx", "ts-node"]);
 var proxyKeys = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 var noProxyKeys = ["NO_PROXY", "no_proxy"];
-function checkProxy(launchInfo, context, toolArgs, options, envLocation, add) {
+function checkProxy(launchInfo, context, args, options, envLocation, add) {
   const { env, host } = context;
-  const name = serverName(launchInfo);
+  const name = serverName(launchInfo, args);
   const { runner, containerEnv } = launchInfo;
   const value = (key) => env[key] ?? host[key];
   const proxy = proxyKeys.find((k) => value(k)?.trim());
   const nodeEnabled = value("NODE_USE_ENV_PROXY") === "1" || (value("NODE_OPTIONS") ?? "").split(/\s+/).includes("--use-env-proxy") || launchInfo.useEnvProxy;
-  const bridgeEnabled = name === "mcp-remote" && toolArgs.includes("--enable-proxy");
+  const bridgeEnabled = name === "mcp-remote" && args.includes("--enable-proxy", launchInfo.offset);
   const nodeLauncher = nodeLaunchers.has(runner);
   const unknownNode = !known.has(name) && nodeLauncher;
   let wildcardNoProxy;
@@ -9938,9 +9972,12 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   };
   const launchInfo = command2 && unresolved === void 0 ? launch(context.command, args, start) : { name: "", runner: "", floating: false, offset: 0 };
   const { runner, floating, offset } = launchInfo;
-  const name = serverName(launchInfo);
+  const requested = requestedName(launchInfo);
+  const name = serverName(launchInfo, args);
   const toolArgs = args.slice(offset);
   const add = (severity, rule, field, message, details = {}, member) => {
+    const maintenance = rule === "RETIRED" || rule === "UNMAINTAINED";
+    const subject = maintenance ? requested : name;
     const target = launchInfo.targetIndex;
     const index = rule === "UNPINNED" ? launchInfo.floatingIndex ?? target : target;
     const source = field || (index === void 0 ? ".command" : ".args");
@@ -9949,7 +9986,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       rule,
       location: location + field,
       ...locate && { point: locate(source, member ?? (source === ".args" ? index : void 0)) },
-      ...known.has(name) ? { package: name } : {},
+      ...known.has(subject) ? { package: subject } : {},
       message,
       ...details
     });
@@ -9962,9 +9999,9 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "Could not identify the command inside env. Review the launch arguments directly."
     );
   }
-  if (retired.has(name))
+  if (retired.has(requested))
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
-  if (name === "@notionhq/notion-mcp-server")
+  if (requested === "@notionhq/notion-mcp-server")
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
   const remoteCredential = checkEndpoints(server, options, add, auth);
   if (command2) {
@@ -10023,7 +10060,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       envLocation("MEMORY_FILE_PATH"),
       "Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory."
     );
-  const serverFlagStart = launchInfo.containerOptions ? offset : 0;
+  const serverFlagStart = launchInfo.containerOptions || launchInfo.launcherOnly ? offset : 0;
   checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add);
   let unrestricted = launchInfo.denoAllIndex ?? -1;
   let broad = launchInfo.denoWriteIndex ?? -1;
@@ -10048,7 +10085,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   }
   let broadScope;
   let writeAccess;
-  if (typeof filesystem === "object" && launchInfo.shellCommand === void 0 && invokesPackage(launchInfo, args, name)) {
+  if (typeof filesystem === "object" && launchInfo.shellCommand === void 0) {
     for (const dir of filesystem.directories) {
       if (broadPaths.has(dir.index) && broadScope !== "write") broadScope = dir.restricted ? "read" : "write";
     }
@@ -10056,7 +10093,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       writeAccess = "a filesystem directory without a read-only restriction";
   }
   checkApprovals(server, policy, add, broadScope);
-  checkProxy(launchInfo, context, toolArgs, options, envLocation, add);
+  checkProxy(launchInfo, context, args, options, envLocation, add);
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = "Deno write permission";
     if (launchInfo.containerOptions?.some((o) => o.kind === "mount" && !o.readOnly && /[\\/]/.test(o.source)))
@@ -10142,7 +10179,7 @@ function identity({ server, launch: launch2, context, network }) {
     return image ? [...base, "image", image] : null;
   }
   if (runner === "docker" || runner === "podman") return null;
-  const bridge = network.upstream ? endpoint(network.upstream.value) : serverName(launch2) === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
+  const bridge = network.upstream ? endpoint(network.upstream.value) : serverName(launch2, args) === "mcp-remote" ? endpoint(args[launch2.offset] ?? "") : void 0;
   if (bridge === null) return null;
   if (packages?.length) {
     const requests = sorted(packages.map((p) => p.ecosystem + ":" + p.name));
@@ -10565,16 +10602,16 @@ function compare2(a, b) {
 function affected(version, advisory) {
   return advisory.ranges.some((range) => (range.introduced === "0" || compare2(version, range.introduced) >= 0) && (range.fixed ? compare2(version, range.fixed) < 0 : range.last_affected && compare2(version, range.last_affected) <= 0));
 }
-function lockedEvidence(lock, name) {
+function lockedEvidence(lock, spec, key) {
   const absent = (status) => ({ status, version: null, integrity: null });
   if (lock === void 0) return absent("NOT_PROVIDED");
   if (lock === null) return absent("INVALID");
-  if (!name) return absent("UNSUPPORTED");
-  const key = "node_modules/" + name;
+  if (!spec || !key) return absent("UNSUPPORTED");
+  const { name, alias } = spec;
   if (!Object.hasOwn(lock, key)) return absent("MISSING");
   const record = lock[key];
-  if (!isMap2(record) || record.link || record.name !== void 0 && record.name !== name)
-    return absent("UNSUPPORTED");
+  if (!isMap2(record) || record.link) return absent("UNSUPPORTED");
+  if ((alias || record.name !== void 0) && record.name !== name) return absent("UNSUPPORTED");
   const version = numericVersion(record.version);
   if (!version) return absent("UNKNOWN_VERSION");
   const tarball = "https://registry.npmjs.org/" + name + "/-/" + name.split("/").pop() + "-" + version + ".tgz";
@@ -10593,7 +10630,8 @@ function assess(spec, location, { snapshot, lock, lines }, findings, locate) {
   const ecosystem = spec?.ecosystem ?? null;
   const version = numericVersion(spec?.version);
   const declared = { version, status: !name ? "UNSUPPORTED" : version ? "NO_DATA" : "UNKNOWN_VERSION" };
-  const locked = lockedEvidence(lock, ecosystem === "npm" ? name : null);
+  const lockKey = spec?.ecosystem === "npm" ? "node_modules/" + (spec.alias ?? spec.name) : void 0;
+  const locked = lockedEvidence(lock, spec, lockKey);
   const conflict = Boolean(version && locked.version && version !== locked.version);
   const entry = { location, ecosystem, package: name, declared, locked, conflict };
   if (!name) return entry;
@@ -10623,7 +10661,7 @@ function assess(spec, location, { snapshot, lock, lines }, findings, locate) {
       location,
       package: name,
       advisory: id,
-      ...locate && { point: inConfig ? locate(".args", spec?.index) : lines?.get(lock?.["node_modules/" + name], "version") },
+      ...locate && { point: inConfig ? locate(".args", spec?.index) : lines?.get(lockKey && lock?.[lockKey], "version") },
       message: id + " (" + cve + ") matches " + ecosystem + " " + name + " (" + sources + "). Review the advisory and update affected versions."
     });
   }
@@ -10633,7 +10671,7 @@ function checkSupplyChain(launch2, location, inputs, findings, entries, locate) 
   const seen = /* @__PURE__ */ new Set();
   for (const spec of launch2.packages ?? []) {
     if (!known.has(spec.name)) continue;
-    const key = spec.name + "@" + (numericVersion(spec.version) ?? "");
+    const key = JSON.stringify([spec.name, numericVersion(spec.version), inputs.lock && spec.alias]);
     if (seen.has(key)) continue;
     seen.add(key);
     entries.push(assess(spec, location, inputs, findings, locate));

@@ -15,10 +15,18 @@ type ContainerOption = ContainerAccess & {
 export const tlsVariables = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY']
 const containerNetworkVariables = new Set([...tlsVariables, 'NO_PROXY', 'no_proxy'])
 
-export type PackageSpec = { ecosystem: 'npm' | 'PyPI', name: string, version: string, index: number }
+export type PackageSpec = {
+  ecosystem: 'npm' | 'PyPI'
+  name: string
+  version: string
+  index: number
+  // Local npm install key. Only the registry name may appear in reports.
+  alias?: string
+}
 
 export interface Launch {
   packages?: PackageSpec[]
+  launcherOnly?: boolean
   targetIndex?: number
   floatingIndex?: number
   shellIndex?: number
@@ -61,16 +69,41 @@ function specOf(text: string) {
 
 // Keep ecosystem and package syntax together. A binary, image or similarly
 // named package from another registry is insufficient evidence for a match.
-function packageSpec(text: string, index: number, python: boolean, version = '', uvShorthand = false): PackageSpec | null {
-  if (python) {
-    const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, '$1==') : text
-    const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request)
-    if (!m) return null
-    const name = m[1].toLowerCase().replace(/[-_.]+/g, '-')
-    return { ecosystem: 'PyPI', index, name, version: version && text !== m[1] ? '' : version || m[2] || '' }
+function pythonSpec(text: string, index: number, uvShorthand: boolean): PackageSpec | null {
+  const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, '$1==') : text
+  const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request)
+  if (!m) return null
+  const name = m[1].toLowerCase().replace(/[-_.]+/g, '-')
+  return { ecosystem: 'PyPI', index, name, version: m[2] || '' }
+}
+
+const npmRequest = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.*))?$/
+
+function npmSpec(text: string, index: number, aliases: boolean): PackageSpec | null {
+  const request = npmRequest.exec(text)
+  if (!request) return null
+  const [, name, version = ''] = request
+  if (!version.startsWith('npm:')) return { ecosystem: 'npm', index, name, version }
+  // An alias can only point to a single registry spec. Never interpret a nested
+  // alias, filesystem path or VCS source as a request for the outer name.
+  const target = aliases && npmRequest.exec(version.slice(4))
+  if (!target || /^[._]/.test(name) || /^[._]/.test(target[1]) || /[@:/\\#?]/.test(target[2] ?? '')) return null
+  return { ecosystem: 'npm', index, alias: name === target[1] ? undefined : name,
+    name: target[1], version: target[2] || '' }
+}
+
+// A full revision pins the declared source only. Repository names cannot
+// identify a registry package, even if the last path segment looks familiar.
+function pinnedGitSource(source: string, uv: boolean) {
+  if (!/^git\+(?:https|ssh):\/\//.test(source) || /[\s\\?]/.test(source)) return false
+  try {
+    const url = new URL(source.slice(4))
+    if (!url.hostname || url.pathname.length < 2) return false
+    if (uv) return !url.hash && /^[^@]+[^/@]@[a-f\d]{40}$/i.test(url.pathname)
+    return /^#[a-f\d]{40}$/i.test(url.hash)
+  } catch {
+    return false
   }
-  const m = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.+))?$/.exec(text)
-  return m ? { ecosystem: 'npm', index, name: m[1], version: m[2] || '' } : null
 }
 
 const containerValueFlags = new Set([
@@ -181,15 +214,17 @@ function recognizedPackage(spec: PackageSpec) {
 
 // Direct binaries and local modules have no package request. For launchers,
 // a public name alone does not establish which server's rules apply.
-export function serverName({ name, packages }: Launch) {
+export function requestedName({ name, packages }: Launch) {
   return packages ? packages.find(recognizedPackage)?.name ?? '' : name
 }
 
-// An explicit --package can install one package and invoke a different binary.
-export function invokesPackage(launch: Launch, args: string[], name: string) {
-  if (!launch.packages || launch.targetIndex === launch.offset - 1) return true
+// --package, --from and --spec can provide a different executable.
+// The request still matters for maintenance and advisory checks.
+export function serverName(launch: Launch, args: string[]) {
+  if (!launch.packages || launch.targetIndex === launch.offset - 1) return requestedName(launch)
   const binary = args[launch.offset - 1]
-  return (binaries.get(binary) ?? binary) === name
+  const name = binaries.get(binary) ?? binary
+  return launch.packages.some(pkg => pkg.name === name && recognizedPackage(pkg)) ? name : ''
 }
 
 // An explicit package source (uvx --from or pipx --spec) can expose a
@@ -386,7 +421,7 @@ export function launch(command: string, args: string[], start: number): Launch {
       if (denoValueFlags.has(flag)) i++
     }
     const target = args[i] || ''
-    const spec = target.startsWith('npm:') ? packageSpec(target.slice(4), i, false) : null
+    const spec = target.startsWith('npm:') ? npmSpec(target.slice(4), i, false) : null
     const dynamicDeno = /^(?:npm|jsr):/.test(target) || /^https?:\/\//i.test(target)
     const parsed = dynamicDeno && !/^https?:\/\//i.test(target) ? specOf(target) : { name: '', version: '' }
     const floating =
@@ -413,8 +448,6 @@ export function launch(command: string, args: string[], start: number): Launch {
   }
   if (uvTool) start += 2
   if (npmExec || pnpmDlx || yarnDlx || bunX || pipxRun) start++
-  let version = ''
-  let versionIndex: number | undefined
   let shellCommand
   let shellIndex: number | undefined
   const specs: { text: string, index: number, request: boolean }[] = []
@@ -442,9 +475,10 @@ export function launch(command: string, args: string[], start: number): Launch {
       const request = (k === '--from' && uv) || (k === '--spec' && pipxRun) || (k === '--package' && npm) ||
         (k === '-p' && (runner === 'npx' || yarnDlx || bunX || runner === 'bunx'))
       specs.push({ text: value, index: i, request })
-    } else if (k === '--version' && python) {
-      version = val()
-      versionIndex = i
+    } else if (python && ['--version', '-V', '--help', '-h'].includes(k)) {
+      // These options display launcher information or fail before any tool runs.
+      // Discard even an earlier --from/--spec, but still inspect credentials in argv.
+      return { runner, name: '', packages: [], floating: false, offset: args.length, launcherOnly: true }
     } else if (
       [
         '--with',
@@ -463,18 +497,28 @@ export function launch(command: string, args: string[], start: number): Launch {
   const source = specs.length ? specs : args[i] && shellCommand === undefined
     ? [{ text: args[i], index: i, request: true }] : []
   // Use the same normalized request for inventory, rules and advisory evidence.
-  // A separate version flag locates the advisory, not the package argument.
   const packages: PackageSpec[] = []
   const parsed = source.map(({ text, index, request }) => {
-    const spec = request && packageSpec(text, versionIndex ?? index, python, uv ? version : '', uv && !specs.length)
-    if (!spec) return { ...specOf(text), index, recognized: false }
+    const git = npmLauncher && text.includes('@git+') ? npmRequest.exec(text)?.[2] ?? text : text
+    if (git.startsWith('git+')) {
+      const pinned = request && (npmLauncher || (uv && specs.length > 0)) && pinnedGitSource(git, uv)
+      return { name: '', version: '', index, recognized: false, pinned }
+    }
+    const spec = request && (python
+      ? pythonSpec(text, index, uv && !specs.length)
+      : npmSpec(text, index, npmLauncher))
+    if (!spec) {
+      const fallback = text.includes('@npm:') ? { name: '', version: '' } : specOf(text)
+      return { ...fallback, index, recognized: false, pinned: exact.test(fallback.version) }
+    }
     packages.push(spec)
-    return { name: spec.name, version: spec.version, index, recognized: recognizedPackage(spec) }
+    return { name: spec.name, version: spec.version, index, recognized: recognizedPackage(spec),
+      pinned: exact.test(spec.version) }
   })
   const selected = parsed.find(p => p.recognized) ?? parsed[0]
-  const floating = parsed.find(p => !exact.test(version || p.version))
+  const floating = parsed.find(p => !p.pinned)
   return {
-    name: selected?.name ?? '', packages, runner, version: version || selected?.version,
+    name: selected?.name ?? '', packages, runner, version: selected?.version,
     targetIndex: selected?.index, floating: Boolean(floating), floatingIndex: floating?.index,
     offset: i + 1, shellCommand, shellIndex,
   }

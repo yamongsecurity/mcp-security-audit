@@ -60,6 +60,8 @@ These four WARN rules run only when you explicitly select a saved tool list with
 
 ## Supply chain
 
+[Package identity and pinning](supply-chain.md#npm-aliases-and-git-sources) use the npm alias target. A supported full Git revision counts as pinned but supplies no registry advisory evidence. `uvx --version` displays the launcher version. Use `uvx tool@1.2.3` to request a package version.
+
 | Rule | Trigger example | Change and recheck | Limit |
 | --- | --- | --- | --- |
 | `PACKAGE_ADVISORY` · HIGH or WARN | With `--supply-chain`, `npx mcp-remote@0.1.15` matches [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). A declared high or critical match gives HIGH. Moderate or lockfile-only matches give WARN. | Check the upstream fix, update the declaration and relevant lockfile, and repeat the scan. `0.1.16` falls outside this advisory's range. | Only [selected ranges](supply-chain.md#included-advisories) and exact numeric versions are compared. Review the snapshot date and both evidence sources. |

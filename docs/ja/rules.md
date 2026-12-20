@@ -40,6 +40,8 @@
 
 ## 供給網
 
+[npm の別名と Git URL](../supply-chain.md#npm-aliases-and-git-sources) を調べる際は、別名が指すパッケージを勧告と照合します。対応する Git URL に 40 桁のコミット ID があれば固定済みと判定します。Git URL だけでは勧告を照合できません。`uvx --version` はランチャーのバージョンを表示します。ツールのバージョンは `uvx tool@1.2.3` のように指定します。
+
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
 | `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` で、選択された npm / PyPI 版が同梱勧告に一致する場合に報告します。宣言版で High / Critical は HIGH、Moderate または lockfile のみの一致は WARN です。修正版とスナップショットの有効期限を確認します。 |

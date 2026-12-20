@@ -78,19 +78,20 @@ function affected(version: string, advisory: Advisory) {
       range.last_affected && compare(version, range.last_affected) <= 0))
 }
 
-function lockedEvidence(lock: SupplyInputs['lock'], name: string | null): Locked {
+function lockedEvidence(lock: SupplyInputs['lock'], spec: PackageSpec | undefined, key: string | undefined): Locked {
   const absent = (status: Status): Locked => ({ status, version: null, integrity: null })
   if (lock === undefined) return absent('NOT_PROVIDED')
   if (lock === null) return absent('INVALID')
-  if (!name) return absent('UNSUPPORTED')
-  const key = 'node_modules/' + name
+  if (!spec || !key) return absent('UNSUPPORTED')
+  const { name, alias } = spec
   if (!Object.hasOwn(lock, key)) return absent('MISSING')
   const record = lock[key]
-  if (!isMap(record) || record.link || (record.name !== undefined && record.name !== name))
-    return absent('UNSUPPORTED')
+  if (!isMap(record) || record.link) return absent('UNSUPPORTED')
+  // An alias names the install directory. Its lock entry must identify the package.
+  if ((alias || record.name !== undefined) && record.name !== name) return absent('UNSUPPORTED')
   const version = numericVersion(record.version)
   if (!version) return absent('UNKNOWN_VERSION')
-  // Exclude local files, git sources, aliases and mirrors we cannot attribute.
+  // Exclude local files, git sources and mirrors we cannot attribute.
   // npm also supports omitting registry URLs entirely.
   const tarball = 'https://registry.npmjs.org/' + name + '/-/' + name.split('/').pop() + '-' + version + '.tgz'
   if (record.resolved !== undefined && record.resolved !== tarball) return absent('UNSUPPORTED')
@@ -115,7 +116,8 @@ function assess(
   const ecosystem = spec?.ecosystem ?? null
   const version = numericVersion(spec?.version)
   const declared: Evidence = { version, status: !name ? 'UNSUPPORTED' : version ? 'NO_DATA' : 'UNKNOWN_VERSION' }
-  const locked = lockedEvidence(lock, ecosystem === 'npm' ? name : null)
+  const lockKey = spec?.ecosystem === 'npm' ? 'node_modules/' + (spec.alias ?? spec.name) : undefined
+  const locked = lockedEvidence(lock, spec, lockKey)
   const conflict = Boolean(version && locked.version && version !== locked.version)
   const entry = { location, ecosystem, package: name, declared, locked, conflict }
   if (!name) return entry
@@ -146,7 +148,7 @@ function assess(
       rule: 'PACKAGE_ADVISORY', location, package: name, advisory: id,
       ...(locate && { point: inConfig
         ? locate('.args', spec?.index)
-        : lines?.get(lock?.['node_modules/' + name], 'version') }),
+        : lines?.get(lockKey && lock?.[lockKey], 'version') }),
       message: id + ' (' + cve + ') matches ' + ecosystem + ' ' + name + ' (' + sources +
         '). Review the advisory and update affected versions.',
     })
@@ -158,12 +160,11 @@ export function checkSupplyChain(
   launch: Launch, location: string, inputs: SupplyInputs, findings: Finding[], entries: SupplyEntry[],
   locate?: Locate,
 ) {
-  // A launcher may request multiple packages. Do not repeat identical public evidence
-  // or reveal how many unrecognized package names it contained.
+  // Different install names can supply different evidence in a selected lock.
   const seen = new Set<string>()
   for (const spec of launch.packages ?? []) {
     if (!known.has(spec.name)) continue
-    const key = spec.name + '@' + (numericVersion(spec.version) ?? '')
+    const key = JSON.stringify([spec.name, numericVersion(spec.version), inputs.lock && spec.alias])
     if (seen.has(key)) continue
     seen.add(key)
     entries.push(assess(spec, location, inputs, findings, locate))
