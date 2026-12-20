@@ -4,6 +4,7 @@ import type { InventoryEntry } from './inventory'
 import type { Finding, Severity } from './model'
 import type { SupplyEntry, SupplyInputs } from './supply-chain'
 import type { ToolLists } from './tool-lists'
+import { rankPriorities, type Cause } from './priorities'
 
 const statuses = {
   COMPLETE: 'Inspected all recognized entries in scope.',
@@ -19,6 +20,7 @@ export interface Scan {
   servers: number
   counts: Record<Severity, number>
   findings: Finding[]
+  causes: Cause[]
   inventory?: InventoryEntry[]
   toolLists?: ToolLists
   comparison?: Comparison
@@ -32,7 +34,7 @@ export interface Scan {
 }
 
 // Coverage and severity are independent. A partial scan may still find HIGH risks.
-function statusOf({ servers, errors, coverage, toolLists, files }: Scan): keyof typeof statuses {
+export function statusOf({ servers, errors, coverage, toolLists, files }: Scan): keyof typeof statuses {
   // A complete list may contain no tools and never implies a configured server.
   if (toolLists) return errors.length ? (files ? 'PARTIAL' : 'ERROR') : 'COMPLETE'
   const inspected = servers > 0 || coverage.empty.length > 0
@@ -44,7 +46,10 @@ function statusOf({ servers, errors, coverage, toolLists, files }: Scan): keyof 
 }
 
 export function finish(scan: Scan) {
-  return { schemaVersion: 1 as const, ...scan, coverage: { status: statusOf(scan), ...scan.coverage } }
+  const { causes, ...fields } = scan
+  const priorities = rankPriorities(causes, scan.findings)
+  return { schemaVersion: 1 as const, ...fields, ...(priorities.length && { priorities }),
+    coverage: { status: statusOf(scan), ...scan.coverage } }
 }
 
 export type Report = ReturnType<typeof finish>
@@ -79,6 +84,16 @@ export function render(report: Report) {
   for (const source of coverage.empty) output.push('[EMPTY] ' + source + ' | Empty server list.')
   for (const { source, code } of coverage.limits) {
     output.push('[' + code + '] ' + source + ' | Scan omitted subdirectories separately with --workspace.')
+  }
+  if (report.priorities) {
+    const labels = (ids: number[]) => [...new Set(ids.map(id => findings[id - 1].rule))].join(', ')
+    output.push('Shared actions for observed findings. Review other HIGH findings separately.')
+    for (const [i, group] of report.priorities.slice(0, 5).entries()) {
+      output.push('[PRIORITY ' + (i + 1) + '] ' + group.location + ' | ' + group.message,
+        '  Addresses ' + group.addresses.length + ' (' + labels(group.addresses) + ')' +
+        (group.related.length ? ' | Related ' + group.related.length + ' (' + labels(group.related) + ')' : ''))
+    }
+    if (report.priorities.length > 5) output.push('See --json for all shared actions.')
   }
   for (const entry of report.inventory ?? []) {
     const { location, client, scope, transport, runner, declaredVersion, enabled, findingCount } = entry

@@ -10,9 +10,9 @@ type AuthArgument =
 export interface NetworkLaunch {
   upstream?: Argument
   bridge?: 'mcp-proxy' | 'mcp-remote' | 'aws' | 'mcpo' | 'supergateway'
-  headerLines?: string[]
-  bearer?: string
-  basicPassword?: string
+  headerLines?: Argument[]
+  bearer?: Argument
+  basicPassword?: Argument
   oauthUrl?: Argument
   oauthClient?: boolean
   listenerKey?: boolean
@@ -52,7 +52,7 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
   let tlsDisabled: number | undefined
   let named = false
   let username = ''
-  let password = ''
+  let password: Argument | undefined
   let basic = true
   let oauthClient = false
   for (let i = start; i < end; i++) {
@@ -92,7 +92,7 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
       if (value.trim()) oauthClient = true
     }
     if (key === '--username') username = value
-    if (key === '--password') password = value
+    if (key === '--password') password = { value, index }
     if (key === '--token-url') tokenUrl = { value, index: i }
   }
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 }
@@ -109,12 +109,12 @@ function mcpRemote(args: string[], start: number): NetworkLaunch {
   const authArgs = new Map<number, AuthArgument>()
   let upstream: Argument | undefined
   let oauthUrl: Argument | undefined
-  const headerLines: string[] = []
+  const headerLines: Argument[] = []
   let enableProxy = false
   for (let i = start; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--header' || arg === '--header-command' || arg === '--header-file') {
-      if (arg === '--header' && args[i + 1]) headerLines.push(args[i + 1])
+      if (arg === '--header' && args[i + 1]) headerLines.push({ value: args[i + 1], index: i + 1 })
       i++
       continue
     }
@@ -213,8 +213,8 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   const authArgs = new Map<number, AuthArgument>()
   let host: Argument | undefined
   let upstream: Argument | undefined
-  const headerLines: string[] = []
-  let bearer: string | undefined
+  const headerLines: Argument[] = []
+  let bearer: Argument | undefined
   let oauthClient = false
   let output: string | undefined
   let inactive = false
@@ -230,8 +230,8 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     if (key === '--host') host = { value, index }
     if (browser && key === '--port') listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535
     if (gateway) {
-      if (key === '--header') headerLines.push(value)
-      if (key === '--oauth2Bearer' || key === '--oauth2-bearer') bearer = value
+      if (key === '--header') headerLines.push({ value, index })
+      if (key === '--oauth2Bearer' || key === '--oauth2-bearer') bearer = { value, index }
       if (key === '--oauthClientSecret' && value.trim()) oauthClient = true
       if (key === '--oauth2Bearer' || key === '--oauthClientSecret')
         authArgs.set(index, { kind: 'secret', value })
@@ -291,11 +291,14 @@ export function checkTransport(
       ? node && key === 'NODE_TLS_REJECT_UNAUTHORIZED' && !['bun', 'bunx', 'deno'].includes(launch.runner)
       : network.bridge === 'mcp-proxy' && network.tlsDisabled !== undefined
     const combined = review?.sources.length && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? '')
-    if (combined) review.transport = 'unverified'
     const message = 'A setting disables TLS verification. Remove the override and configure trusted certificates.'
-    add('HIGH', 'TLS_DISABLED', key ? envLocation(key) : '.args[' + index + ']',
+    const finding = add('HIGH', 'TLS_DISABLED', key ? envLocation(key) : '.args[' + index + ']',
       combined ? message + ' Verify the HTTPS destination before forwarding configured credentials.' : message,
       combined ? { riskContext: 'TLS_DISABLED_CREDENTIAL' } : undefined, key)
+    if (combined) {
+      review.transport = 'unverified'
+      review.transportFinding = finding
+    }
   }
 }
 

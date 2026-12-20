@@ -2,6 +2,7 @@ import type { Layout } from './clients'
 import type { Observer } from './baseline'
 import type { Point, SourceLines } from './source-lines'
 import type { SupplyInputs } from './supply-chain'
+import type { Cause } from './priorities'
 
 export const isMap = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
@@ -31,6 +32,7 @@ export interface Options {
   supplyChain?: SupplyInputs
   lines?: SourceLines
   observe?: Observer
+  causes?: Cause[]
 }
 
 export interface RemoteAuth {
@@ -52,6 +54,9 @@ export interface TargetReview {
   sources: ('URL credentials' | 'request headers' | 'environment-backed headers' | 'bearer token variable' |
     'API key' | 'authorization token' | 'access token' | 'bearer token' | 'Basic authentication')[]
   transport?: 'http' | 'ws' | 'unverified'
+  transportFinding?: Finding
+  urlSecret?: Finding
+  related: Finding[]
   oauth?: boolean
   listenerKey?: boolean
 }
@@ -97,4 +102,4 @@ export interface Finding extends FindingDetails {
 
 export type AddFinding = (
   severity: Severity, rule: string, field: string, message: string, details?: FindingDetails, member?: string | number,
-) => void
+) => Finding

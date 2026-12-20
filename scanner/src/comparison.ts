@@ -145,6 +145,9 @@ function expansions(previous: State, current: Current, salt: string) {
 
 function explainTarget(finding: Finding, review: TargetReview) {
   if (review.sources.length) {
+    // Only the unsuppressed finding reaches this point. It shares the
+    // transport evidence without treating a TLS change as baseline approval.
+    if (review.transportFinding) review.related.push(finding)
     finding.riskContext = 'NEW_TARGET_CREDENTIAL'
     finding.message = newTarget
     if (review.transport === 'http') finding.message += ' Switch to HTTPS first.'

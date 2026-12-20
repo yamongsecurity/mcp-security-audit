@@ -144,6 +144,7 @@ function inspectShellAndContainer(
 
   if (!launchInfo.containerOptions) return
   let writable = false
+  const imageAccess: Finding[] = []
   const advice = new Set<string>()
   const isolation = 'Review the container isolation and host access options.'
   for (const option of launchInfo.containerOptions) {
@@ -158,9 +159,10 @@ function inspectShellAndContainer(
         : option.kind === 'cap'
           ? 'A powerful capability weakens isolation. Remove the broad --cap-add grant.'
           : 'Privileged mode weakens host isolation. Remove --privileged and grant only required capabilities.'
-      add('HIGH', 'DOCKER_PRIVILEGED', flag,
+      const finding = add('HIGH', 'DOCKER_PRIVILEGED', flag,
         combined ? message + ' The image is also unpinned. Pin a reviewed image digest before granting privileges.' : message,
         combined ? { riskContext: 'UNPINNED_PRIVILEGED' } : undefined)
+      if (combined) imageAccess.push(finding)
     } else if (option.kind === 'host-network') {
       advice.add(isolation)
       add('WARN', 'DOCKER_HOST_NET', flag,
@@ -201,7 +203,8 @@ function inspectShellAndContainer(
           : readOnly
             ? 'This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory.'
             : 'This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.'
-        add('HIGH', 'DOCKER_PRIVILEGED', value, message)
+        const finding = add('HIGH', 'DOCKER_PRIVILEGED', value, message)
+        if (host && !readOnly) imageAccess.push(finding)
       }
     }
   }
@@ -210,7 +213,7 @@ function inspectShellAndContainer(
   // Describe the independent process permissions on this launch instead.
   const approvalAdvice = advice.size
     ? ' Tool confirmation does not restrict the container process. ' + [...advice].join(' ') : ''
-  return { writable, approvalAdvice }
+  return { writable, approvalAdvice, imageAccess }
 }
 
 // Only constants, ordinal locations and conservative variable names can reach a report.
@@ -252,7 +255,7 @@ export function checkServer(
     const target = launchInfo.targetIndex
     const index = rule === 'UNPINNED' ? launchInfo.floatingIndex ?? target : target
     const source = field || (index === undefined ? '.command' : '.args')
-    findings.push({
+    const finding = {
       severity,
       rule,
       location: location + field,
@@ -260,7 +263,9 @@ export function checkServer(
       ...(known.has(subject) ? { package: subject } : {}),
       message,
       ...details,
-    })
+    }
+    findings.push(finding)
+    return finding
   }
 
   if (unresolved !== undefined) {
@@ -298,6 +303,7 @@ export function checkServer(
   const rootModes = new Map(roots?.directories.map(dir => [dir.index, dir.restricted]))
   const toolLimits = roots ? filesystemToolLimits(policy) : ''
   let broadScope: 'read' | 'write' | undefined
+  const sensitiveRoots: Finding[] = []
   if (runner !== 'docker' && runner !== 'podman') {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, '')
@@ -312,7 +318,8 @@ export function checkServer(
             : message + ' Use --read-only-dir to limit changes to this root.'
           message += toolLimits
         }
-        add('HIGH', 'FILESYSTEM_SCOPE', '.args[' + (offset + i) + ']', message)
+        const finding = add('HIGH', 'FILESYSTEM_SCOPE', '.args[' + (offset + i) + ']', message)
+        if (restricted !== undefined) sensitiveRoots.push(finding)
       }
     })
   }
@@ -355,6 +362,15 @@ export function checkServer(
 
   // Runtime option values and inline code are not server flags.
   checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeReview)
+  if (targetReview?.transportFinding) {
+    const { transport, transportFinding, urlSecret, related } = targetReview
+    const addresses = [transportFinding]
+    if (urlSecret) {
+      if (transport === 'unverified') related.push(urlSecret)
+      else addresses.push(urlSecret)
+    }
+    options.causes?.push({ action: transport === 'unverified' ? 'VERIFY_TLS' : 'SECURE_URL', addresses, related })
+  }
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
   let broad = launchInfo.denoWriteIndex ?? -1
@@ -370,34 +386,46 @@ export function checkServer(
     } else return
     if (options.observe) capabilities.push(i)
   })
+  let denoGrant: Finding | undefined
   if (unrestricted !== -1 || broad !== -1) {
-    add(
+    const index = unrestricted !== -1 ? unrestricted : broad
+    const grant = add(
       unrestricted !== -1 ? 'HIGH' : 'WARN',
       'UNSAFE_CAPABILITY',
-      '.args[' + (unrestricted !== -1 ? unrestricted : broad) + ']',
+      '.args[' + index + ']',
       unrestricted !== -1
         ? 'Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access.'
         : 'Broad network or write capability. Restrict access to the required destinations or directories.',
     )
+    if (index === launchInfo.denoAllIndex || index === launchInfo.denoWriteIndex) denoGrant = grant
   }
 
   let writeAccess: string | undefined
   if (roots?.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
     writeAccess = 'a filesystem directory without a read-only restriction'
-  checkApprovals(server, policy, add, roots?.directories.length ? {
+  const approval = checkApprovals(server, policy, add, roots?.directories.length ? {
     broad: broadScope, writable: roots.writable.size > 0, protected: roots.protectedRoots.size > 0,
   } : undefined, container?.approvalAdvice)
 
   checkProxy(launchInfo, network, context, args, options, envLocation, add)
+  const rootLinks = approval ? [approval] : []
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
     if (container?.writable)
       writeAccess = 'a host bind mount without a read-only restriction'
     const message = 'Pin the runner package or image to an exact version.'
-    add('WARN', 'UNPINNED', '.args',
+    const pin = add('WARN', 'UNPINNED', '.args',
       writeAccess ? message + ' This launch also requests ' + writeAccess + '. Limit writes to required paths.' : message,
       writeAccess ? { riskContext: 'UNPINNED_WRITE' } : undefined)
+    if (container?.imageAccess.length)
+      options.causes?.push({ action: 'PIN_IMAGE', addresses: [pin], related: container.imageAccess })
+    else if (denoGrant && launchInfo.denoWrites)
+      options.causes?.push({ action: 'LIMIT_DENO_WRITE', addresses: [denoGrant], related: [pin] })
+    else if (broadScope === 'write' && writeAccess && launchInfo.floatingIndex === launchInfo.targetIndex)
+      rootLinks.push(pin)
   }
+  if (sensitiveRoots.length)
+    options.causes?.push({ action: 'NARROW_ROOTS', addresses: sensitiveRoots, related: rootLinks })
   if (name === 'mcp-server-fetch' && !toolArgs.includes('--no-readability-js'))
     add(
       'WARN',

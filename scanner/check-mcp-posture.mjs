@@ -10833,6 +10833,7 @@ function checkApprovals(server, policy, add, scope, containerAdvice = "") {
   const scoped = broadScope && !policy?.invalid;
   const file = scoped && alerts.find(({ approved }) => readers.some(approved) || broadScope === "write" && writers.some(approved));
   const directory = scoped && !file && alerts.find(({ approved }) => directoryTools.some(approved));
+  let scopedApproval;
   for (const alert of alerts) {
     const { source, dangerous } = alert;
     let message = alert.message;
@@ -10845,7 +10846,7 @@ function checkApprovals(server, policy, add, scope, containerAdvice = "") {
         message = "This declaration is disabled. Review before enabling it. " + message;
     }
     const riskContext = alert === file ? "BROAD_FILE_APPROVAL" : alert === directory ? "BROAD_DIRECTORY_APPROVAL" : void 0;
-    add(
+    const finding = add(
       dangerous ? "HIGH" : "WARN",
       "AUTO_APPROVE",
       source.field,
@@ -10853,7 +10854,9 @@ function checkApprovals(server, policy, add, scope, containerAdvice = "") {
       riskContext ? { riskContext } : void 0,
       source.member
     );
+    if (riskContext) scopedApproval = finding;
   }
+  return scopedApproval;
 }
 
 // scanner/src/baseline.ts
@@ -11222,6 +11225,7 @@ function expansions(previous, current, salt) {
 }
 function explainTarget(finding, review) {
   if (review.sources.length) {
+    if (review.transportFinding) review.related.push(finding);
     finding.riskContext = "NEW_TARGET_CREDENTIAL";
     finding.message = newTarget;
     if (review.transport === "http") finding.message += " Switch to HTTPS first.";
@@ -11479,22 +11483,24 @@ function inspectRemoteUrl(rawUrl, field, add, layout, kind = "mcp", review) {
     const message = kind === "oauth" ? "OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange." : "Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.";
     const evidence = embedded ? "A credential in this URL" : "A credential configured for this endpoint";
     if (review) review.transport = proto === "ws:" ? "ws" : "http";
-    add(
+    const finding = add(
       "HIGH",
       "INSECURE_REMOTE_URL",
       field,
       credential2 ? message + " " + evidence + " could travel in cleartext. Require TLS before sending credentials." : message,
       credential2 ? { riskContext: "CLEARTEXT_CREDENTIAL" } : void 0
     );
+    if (review && credential2) review.transportFinding = finding;
   }
   if (embedded) {
-    add(
+    const finding = add(
       "HIGH",
       "REMOTE_SECRET",
       field,
       "Credential embedded in remote endpoint URL. Move authentication to variable-backed headers.",
       { value: MASK }
     );
+    if (review) review.urlSecret = finding;
   }
   return review;
 }
@@ -11540,7 +11546,7 @@ function checkHeaders(headers, field, add, layout, auth) {
   for (const [key, value] of Object.entries(headers ?? {})) {
     if (!literalHeader(key, value, layout)) continue;
     if (auth?.client === "LibreChat" && libreChatReference(value.trim().replace(authScheme, ""), field, auth.customUserVars)) continue;
-    add(
+    return add(
       "HIGH",
       "REMOTE_SECRET",
       field,
@@ -11548,7 +11554,6 @@ function checkHeaders(headers, field, add, layout, auth) {
       { value: MASK },
       key
     );
-    break;
   }
 }
 function checkEndpoints(server, options, add, auth) {
@@ -11570,7 +11575,7 @@ function checkEndpoints(server, options, add, auth) {
     if (ragflow?.bound && server.headers || Object.entries(server.headers ?? {}).some(([name, value]) => headerBinding(name, value, layout)))
       sources.push("request headers");
     const oauth = Boolean(auth?.clientSecret?.value.trim() || auth?.endpoints?.some((e) => e.value.trim()) || Object.entries(auth?.oauthHeaders ?? {}).some(([name, value]) => headerBinding(name, value, layout)));
-    review = { destination: "MCP endpoint", sources, oauth };
+    review = { destination: "MCP endpoint", sources, oauth, related: [] };
   }
   for (const field of fields) {
     const url = credentialValue(server[field].trim(), layout);
@@ -11588,21 +11593,27 @@ function checkEndpoints(server, options, add, auth) {
       { value: MASK }
     );
   }
-  if (key && !reference.test(key))
-    add("HIGH", "REMOTE_SECRET", ".apiKey.key", "Literal admin API key. Use an environment variable reference.", { value: MASK });
+  if (key && !reference.test(key)) {
+    const finding = add("HIGH", "REMOTE_SECRET", ".apiKey.key", "Literal admin API key. Use an environment variable reference.", { value: MASK });
+    if (auth?.adminKey?.header) review?.related.push(finding);
+  }
   if (auth?.oauthHeaders) checkHeaders(auth.oauthHeaders, ".oauth_headers", add, layout, auth);
-  if (layout === "continue" && server.url && server.apiKey && literalHeader("Authorization", server.apiKey, layout))
-    add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
-  if (ragflow?.tokenLiteral)
-    add(
+  if (layout === "continue" && server.url && server.apiKey && literalHeader("Authorization", server.apiKey, layout)) {
+    const finding = add("HIGH", "REMOTE_SECRET", ".apiKey", "Literal API key for a remote MCP server. Use a secret reference.", { value: MASK });
+    review?.related.push(finding);
+  }
+  if (ragflow?.tokenLiteral) {
+    const finding = add(
       "HIGH",
       "REMOTE_SECRET",
       ".authorization_token",
       "Literal RAGFlow authorization token. Remove the token and keep exports private.",
       { value: MASK }
     );
-  if (ragflow?.variable)
-    add(
+    if (ragflow.bound && !server.headers) review?.related.push(finding);
+  }
+  if (ragflow?.variable) {
+    const finding = add(
       "HIGH",
       "REMOTE_SECRET",
       ".variables",
@@ -11610,7 +11621,10 @@ function checkEndpoints(server, options, add, auth) {
       { value: MASK },
       ragflow.variable
     );
-  checkHeaders(server.headers, codex ? ".http_headers" : ".headers", add, layout, auth);
+    review?.related.push(finding);
+  }
+  const header = checkHeaders(server.headers, codex ? ".http_headers" : ".headers", add, layout, auth);
+  if (header) review?.related.push(header);
   return review;
 }
 function parseHeaderLine(header) {
@@ -11626,37 +11640,47 @@ function argumentHeader(arg) {
 function bridgeHeaders(network, env, layout) {
   const parsed = /* @__PURE__ */ new Map();
   const headers = /* @__PURE__ */ new Map();
+  const bindings = /* @__PURE__ */ new Set();
   const proxy = network.bridge === "mcp-proxy";
-  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer;
+  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer?.value;
   const sources = [];
-  if (token && headerBinding("Authorization", token, layout)) sources.push(proxy ? "access token" : "bearer token");
-  if (network.basicPassword && headerBinding("Authorization", network.basicPassword, layout))
+  if (token && headerBinding("Authorization", token, layout)) {
+    sources.push(proxy ? "access token" : "bearer token");
+    if (network.bearer) bindings.add(network.bearer.index);
+  }
+  if (network.basicPassword?.value && headerBinding("Authorization", network.basicPassword.value, layout)) {
     sources.push("Basic authentication");
+    bindings.add(network.basicPassword.index);
+  }
   let oauth = Boolean(network.oauthClient || network.oauthUrl?.value.trim());
-  let bound = false;
-  for (const line of network.headerLines ?? []) {
-    const header = parseHeaderLine(line);
-    if (header) headers.set(header.name.toLowerCase(), header.value);
+  let serialized;
+  for (const { value, index } of network.headerLines ?? []) {
+    const header = parseHeaderLine(value);
+    if (header) headers.set(header.name.toLowerCase(), { value: header.value, index });
   }
   for (const [index, auth] of network.authArgs ?? []) {
     if (auth.kind === "headers") {
       const result = serializedCredentials(auth.value, layout);
       parsed.set(index, result);
-      bound = Boolean(result.binding);
+      serialized = result.binding ? index : void 0;
     } else if (auth.kind === "clientInfo" && auth.value.trim()) {
       oauth = true;
     } else if (auth.kind === "header") {
       const name = auth.key.toLowerCase();
       if (network.bridge === "aws" && /^(authorization|date|x-amz-date|x-amz-security-token)$/.test(name)) continue;
-      headers.set(name, auth.value);
+      headers.set(name, { value: auth.value, index });
     }
   }
-  for (const [key, value] of headers) {
-    if (headerBinding(key, value, layout)) bound = true;
+  let bound = serialized !== void 0;
+  if (serialized !== void 0) bindings.add(serialized);
+  for (const [key, { value, index }] of headers) {
+    if (!headerBinding(key, value, layout)) continue;
+    bound = true;
+    bindings.add(index);
   }
   if (bound) sources.push("request headers");
-  const review = { destination: "bridge upstream", sources, oauth, listenerKey: network.listenerKey };
-  return { parsed, review };
+  const review = { destination: "bridge upstream", sources, oauth, listenerKey: network.listenerKey, related: [] };
+  return { parsed, review, bindings };
 }
 var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
@@ -11673,13 +11697,14 @@ function checkArguments(server, env, add, network, layout, headerArgs) {
   const reportSecret = (index, reference2 = false) => {
     if (index === lastSecretIndex) return;
     lastSecretIndex = index;
-    add(
+    const finding = add(
       "HIGH",
       "ARG_SECRET",
       index === -1 ? ".command" : ".args[" + index + "]",
       reference2 ? expansion : "A secret argument can appear in process listings. Move it out of argv.",
       { value: MASK }
     );
+    if (headers?.bindings.has(index)) headers.review.related.push(finding);
   };
   for (let i = -1; i < args.length; i++) {
     const arg = argument(i === -1 ? command2 : args[i]);
@@ -11826,7 +11851,7 @@ function pythonProxy(args, start, end) {
   let tlsDisabled;
   let named = false;
   let username = "";
-  let password = "";
+  let password;
   let basic = true;
   let oauthClient = false;
   for (let i = start; i < end; i++) {
@@ -11864,7 +11889,7 @@ function pythonProxy(args, start, end) {
       if (value.trim()) oauthClient = true;
     }
     if (key === "--username") username = value;
-    if (key === "--password") password = value;
+    if (key === "--password") password = { value, index };
     if (key === "--token-url") tokenUrl = { value, index: i };
   }
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 };
@@ -11883,7 +11908,7 @@ function mcpRemote(args, start) {
   for (let i = start; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--header" || arg === "--header-command" || arg === "--header-file") {
-      if (arg === "--header" && args[i + 1]) headerLines.push(args[i + 1]);
+      if (arg === "--header" && args[i + 1]) headerLines.push({ value: args[i + 1], index: i + 1 });
       i++;
       continue;
     }
@@ -11995,8 +12020,8 @@ function networkLaunch(launch2, args) {
     if (key === "--host") host = { value, index };
     if (browser && key === "--port") listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535;
     if (gateway) {
-      if (key === "--header") headerLines.push(value);
-      if (key === "--oauth2Bearer" || key === "--oauth2-bearer") bearer = value;
+      if (key === "--header") headerLines.push({ value, index });
+      if (key === "--oauth2Bearer" || key === "--oauth2-bearer") bearer = { value, index };
       if (key === "--oauthClientSecret" && value.trim()) oauthClient = true;
       if (key === "--oauth2Bearer" || key === "--oauthClientSecret")
         authArgs.set(index, { kind: "secret", value });
@@ -12043,9 +12068,8 @@ function checkTransport(args, serverFlagStart, launch2, network, context, envLoc
     const node = network.bridge === "mcp-remote" || network.bridge === "supergateway";
     const affectsBridge = key ? node && key === "NODE_TLS_REJECT_UNAUTHORIZED" && !["bun", "bunx", "deno"].includes(launch2.runner) : network.bridge === "mcp-proxy" && network.tlsDisabled !== void 0;
     const combined = review?.sources.length && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? "");
-    if (combined) review.transport = "unverified";
     const message = "A setting disables TLS verification. Remove the override and configure trusted certificates.";
-    add(
+    const finding = add(
       "HIGH",
       "TLS_DISABLED",
       key ? envLocation(key) : ".args[" + index + "]",
@@ -12053,6 +12077,10 @@ function checkTransport(args, serverFlagStart, launch2, network, context, envLoc
       combined ? { riskContext: "TLS_DISABLED_CREDENTIAL" } : void 0,
       key
     );
+    if (combined) {
+      review.transport = "unverified";
+      review.transportFinding = finding;
+    }
   }
 }
 var nodeLaunchers = /* @__PURE__ */ new Set(["node", "npm", "npx", "pnpm", "pnpx", "yarn", "bunx", "bun", "tsx", "ts-node"]);
@@ -12295,24 +12323,26 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
   }
   if (!launchInfo.containerOptions) return;
   let writable = false;
-  const advice = /* @__PURE__ */ new Set();
+  const imageAccess = [];
+  const advice2 = /* @__PURE__ */ new Set();
   const isolation = "Review the container isolation and host access options.";
   for (const option2 of launchInfo.containerOptions) {
     const flag = ".args[" + option2.index + "]";
     const value = ".args[" + option2.valueIndex + "]";
     if (option2.kind === "privileged" || option2.kind === "host-pid" || option2.kind === "cap" && (option2.value === "ALL" || option2.value === "SYS_ADMIN")) {
       const combined = launchInfo.floating && option2.kind === "privileged";
-      advice.add(option2.kind === "privileged" ? "Remove --privileged to reduce host access." : isolation);
+      advice2.add(option2.kind === "privileged" ? "Remove --privileged to reduce host access." : isolation);
       const message = option2.kind === "host-pid" ? "The container shares the host process namespace. Remove --pid=host to isolate process visibility." : option2.kind === "cap" ? "A powerful capability weakens isolation. Remove the broad --cap-add grant." : "Privileged mode weakens host isolation. Remove --privileged and grant only required capabilities.";
-      add(
+      const finding = add(
         "HIGH",
         "DOCKER_PRIVILEGED",
         flag,
         combined ? message + " The image is also unpinned. Pin a reviewed image digest before granting privileges." : message,
         combined ? { riskContext: "UNPINNED_PRIVILEGED" } : void 0
       );
+      if (combined) imageAccess.push(finding);
     } else if (option2.kind === "host-network") {
-      advice.add(isolation);
+      advice2.add(isolation);
       add(
         "WARN",
         "DOCKER_HOST_NET",
@@ -12320,7 +12350,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container shares the host network. Use an isolated network if possible."
       );
     } else if (option2.kind === "host-ipc") {
-      advice.add(isolation);
+      advice2.add(isolation);
       add(
         "WARN",
         "DOCKER_HOST_IPC",
@@ -12328,7 +12358,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container requests host shared memory and IPC resources. Use a private IPC namespace."
       );
     } else if (option2.kind === "profile") {
-      advice.add(isolation);
+      advice2.add(isolation);
       add(
         "HIGH",
         "DOCKER_SECURITY_PROFILE",
@@ -12336,7 +12366,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "A container security option disables confinement. Keep the default protection or use a reviewed profile."
       );
     } else if (option2.kind === "cap" && reviewCapabilities.has(option2.value)) {
-      advice.add(isolation);
+      advice2.add(isolation);
       add(
         "WARN",
         "DOCKER_CAPABILITY",
@@ -12344,7 +12374,7 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
         "The container requests " + option2.value + ". Remove this capability unless the server needs it."
       );
     } else if (option2.kind === "device") {
-      advice.add(isolation);
+      advice2.add(isolation);
       add(
         "WARN",
         "DOCKER_DEVICE",
@@ -12369,16 +12399,17 @@ function inspectShellAndContainer(command2, args, launchInfo, context, home, add
       const { source, host, readOnly } = option2;
       const engine = host === "socket";
       if (host && !readOnly) writable = true;
-      if (engine) advice.add("Remove the engine socket mount to limit API access.");
-      else if (host) advice.add(readOnly ? "Narrow read-only host binds to limit disclosure." : "Use :ro or readonly on each writable host bind that needs no writes.");
+      if (engine) advice2.add("Remove the engine socket mount to limit API access.");
+      else if (host) advice2.add(readOnly ? "Narrow read-only host binds to limit disclosure." : "Use :ro or readonly on each writable host bind that needs no writes.");
       if (broadDirectory(source, home) || xdgGitPath(source, syntax) || /[\\/]/.test(source) && (engine || sensitiveHostPath(source, home))) {
         const message = engine ? "Remove the engine socket mount. A read-only bind can still allow API calls to the engine." : readOnly ? "This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory." : "This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.";
-        add("HIGH", "DOCKER_PRIVILEGED", value, message);
+        const finding = add("HIGH", "DOCKER_PRIVILEGED", value, message);
+        if (host && !readOnly) imageAccess.push(finding);
       }
     }
   }
-  const approvalAdvice = advice.size ? " Tool confirmation does not restrict the container process. " + [...advice].join(" ") : "";
-  return { writable, approvalAdvice };
+  const approvalAdvice = advice2.size ? " Tool confirmation does not restrict the container process. " + [...advice2].join(" ") : "";
+  return { writable, approvalAdvice, imageAccess };
 }
 function checkServer(server, location, inherited, home, findings, options, { auth, policy, syntax }, locate) {
   const configured = server.env || {};
@@ -12406,7 +12437,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     const target = launchInfo.targetIndex;
     const index = rule === "UNPINNED" ? launchInfo.floatingIndex ?? target : target;
     const source = field || (index === void 0 ? ".command" : ".args");
-    findings.push({
+    const finding = {
       severity,
       rule,
       location: location + field,
@@ -12414,7 +12445,9 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       ...known.has(subject) ? { package: subject } : {},
       message,
       ...details
-    });
+    };
+    findings.push(finding);
+    return finding;
   };
   if (unresolved !== void 0) {
     add(
@@ -12445,6 +12478,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   const rootModes = new Map(roots?.directories.map((dir) => [dir.index, dir.restricted]));
   const toolLimits = roots ? filesystemToolLimits(policy) : "";
   let broadScope;
+  const sensitiveRoots = [];
   if (runner !== "docker" && runner !== "podman") {
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, "");
@@ -12457,7 +12491,8 @@ function checkServer(server, location, inherited, home, findings, options, { aut
           message = restricted ? "This broad or sensitive root is read-only. Narrow it to limit disclosure." : message + " Use --read-only-dir to limit changes to this root.";
           message += toolLimits;
         }
-        add("HIGH", "FILESYSTEM_SCOPE", ".args[" + (offset + i) + "]", message);
+        const finding = add("HIGH", "FILESYSTEM_SCOPE", ".args[" + (offset + i) + "]", message);
+        if (restricted !== void 0) sensitiveRoots.push(finding);
       }
     });
   }
@@ -12495,6 +12530,15 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "Set MEMORY_FILE_PATH to a private absolute path. Relative paths resolve from the server directory."
     );
   checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeReview);
+  if (targetReview?.transportFinding) {
+    const { transport, transportFinding, urlSecret, related } = targetReview;
+    const addresses = [transportFinding];
+    if (urlSecret) {
+      if (transport === "unverified") related.push(urlSecret);
+      else addresses.push(urlSecret);
+    }
+    options.causes?.push({ action: transport === "unverified" ? "VERIFY_TLS" : "SECURE_URL", addresses, related });
+  }
   let unrestricted = launchInfo.denoAllIndex ?? -1;
   let broad = launchInfo.denoWriteIndex ?? -1;
   const capabilities = [];
@@ -12508,36 +12552,48 @@ function checkServer(server, location, inherited, home, findings, options, { aut
     } else return;
     if (options.observe) capabilities.push(i);
   });
+  let denoGrant;
   if (unrestricted !== -1 || broad !== -1) {
-    add(
+    const index = unrestricted !== -1 ? unrestricted : broad;
+    const grant = add(
       unrestricted !== -1 ? "HIGH" : "WARN",
       "UNSAFE_CAPABILITY",
-      ".args[" + (unrestricted !== -1 ? unrestricted : broad) + "]",
+      ".args[" + index + "]",
       unrestricted !== -1 ? "Unrestricted runtime permission or sandbox override. Restore isolation and grant only required access." : "Broad network or write capability. Restrict access to the required destinations or directories."
     );
+    if (index === launchInfo.denoAllIndex || index === launchInfo.denoWriteIndex) denoGrant = grant;
   }
   let writeAccess;
   if (roots?.writable.size && launchInfo.floatingIndex === launchInfo.targetIndex)
     writeAccess = "a filesystem directory without a read-only restriction";
-  checkApprovals(server, policy, add, roots?.directories.length ? {
+  const approval = checkApprovals(server, policy, add, roots?.directories.length ? {
     broad: broadScope,
     writable: roots.writable.size > 0,
     protected: roots.protectedRoots.size > 0
   } : void 0, container?.approvalAdvice);
   checkProxy(launchInfo, network, context, args, options, envLocation, add);
+  const rootLinks = approval ? [approval] : [];
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = "Deno write permission";
     if (container?.writable)
       writeAccess = "a host bind mount without a read-only restriction";
     const message = "Pin the runner package or image to an exact version.";
-    add(
+    const pin2 = add(
       "WARN",
       "UNPINNED",
       ".args",
       writeAccess ? message + " This launch also requests " + writeAccess + ". Limit writes to required paths." : message,
       writeAccess ? { riskContext: "UNPINNED_WRITE" } : void 0
     );
+    if (container?.imageAccess.length)
+      options.causes?.push({ action: "PIN_IMAGE", addresses: [pin2], related: container.imageAccess });
+    else if (denoGrant && launchInfo.denoWrites)
+      options.causes?.push({ action: "LIMIT_DENO_WRITE", addresses: [denoGrant], related: [pin2] });
+    else if (broadScope === "write" && writeAccess && launchInfo.floatingIndex === launchInfo.targetIndex)
+      rootLinks.push(pin2);
   }
+  if (sensitiveRoots.length)
+    options.causes?.push({ action: "NARROW_ROOTS", addresses: sensitiveRoots, related: rootLinks });
   if (name === "mcp-server-fetch" && !toolArgs.includes("--no-readability-js"))
     add(
       "WARN",
@@ -12731,7 +12787,7 @@ function advisoryAdvice(entry, inConfig, inLock) {
   if (inConfig) return entry.conflict ? "Update the launch request first. The different locked version does not override it." : "Review the advisory and update the launch request.";
   return entry.conflict ? "Lockfile only. The request specifies a different version. Verify the selected project and update its affected dependency." : "Lockfile only. Resolve the launch version before deciding which request or dependency to update.";
 }
-function reviewDependencies(scan, spec, root, entry, findings, lines) {
+function reviewDependencies(scan, spec, root, entry, findings, { lines, causes }) {
   const unlinked = (message) => ({ status: "UNLINKED", message });
   if ("status" in root) return unlinked(root.message);
   if (known.get(spec.name) !== "npm") return unlinked("This package name is known in a different ecosystem.");
@@ -12739,6 +12795,7 @@ function reviewDependencies(scan, spec, root, entry, findings, lines) {
   if (!entry.declared.version) return unlinked("Confirm an exact launch version before attributing dependencies.");
   const reported = /* @__PURE__ */ new Set();
   return scan.trace(spec.alias ?? spec.name, root, (child, steps) => {
+    const start = findings.length;
     for (const advisory of advisories_default.advisories) {
       if (advisory.ecosystem !== "npm" || advisory.name !== child.name || !affected(child.version, advisory)) continue;
       const { id, cve } = advisory;
@@ -12757,6 +12814,8 @@ function reviewDependencies(scan, spec, root, entry, findings, lines) {
         message: id + " (" + cve + ") matches a locked npm dependency via " + dependencyPath.join(" -> ") + ". Review the parent requirement and update the affected dependency. Verify which copy the launcher uses."
       });
     }
+    if (findings.length - start > 1)
+      causes?.push({ action: "UPDATE_DEPENDENCY", addresses: findings.slice(start), related: [] });
   });
 }
 function recordMatch(evidence, id) {
@@ -12764,7 +12823,8 @@ function recordMatch(evidence, id) {
   evidence.advisories ??= [];
   evidence.advisories.push(id);
 }
-function assess(spec, location, { snapshot, lock, lines, dependencies }, findings, locate) {
+function assess(spec, location, review, findings, locate) {
+  const { snapshot, lock, lines, dependencies, causes } = review;
   const name = spec?.name ?? null;
   const ecosystem = spec?.ecosystem ?? null;
   const version = numericVersion(spec?.version);
@@ -12783,6 +12843,8 @@ function assess(spec, location, { snapshot, lock, lines, dependencies }, finding
   for (const evidence of [declared, locked]) {
     if (records.length && evidence.version) evidence.status = snapshot.status === "EXPIRED" ? "EXPIRED" : "NO_MATCH";
   }
+  const requested = [];
+  const lockOnly = [];
   for (const advisory of records) {
     const inConfig = declared.version !== null && affected(declared.version, advisory);
     const inLock = locked.version !== null && affected(locked.version, advisory);
@@ -12794,7 +12856,7 @@ function assess(spec, location, { snapshot, lock, lines, dependencies }, finding
       inLock && "locked " + locked.version
     ].filter(Boolean).join(" and ");
     const { id, cve, severity } = advisory;
-    findings.push({
+    const finding = {
       severity: inConfig && (severity === "CRITICAL" || severity === "HIGH") ? "HIGH" : "WARN",
       rule: "PACKAGE_ADVISORY",
       location,
@@ -12802,14 +12864,19 @@ function assess(spec, location, { snapshot, lock, lines, dependencies }, finding
       advisory: id,
       ...locate && { point: inConfig ? locate(".args", spec?.index) : lines?.get(lockKey && lock?.[lockKey], "version") },
       message: id + " (" + cve + ") matches " + ecosystem + " " + name + " (" + sources + "). " + advisoryAdvice(entry, inConfig, inLock)
-    });
+    };
+    findings.push(finding);
+    if (inConfig) requested.push(finding);
+    else lockOnly.push(finding);
   }
+  if (requested.length > 1) causes?.push({ action: "UPDATE_REQUEST", addresses: requested, related: [] });
+  if (lockOnly.length > 1) causes?.push({ action: "UPDATE_LOCK", addresses: lockOnly, related: [] });
   if (root && spec && dependencies)
-    entry.dependencyReview = reviewDependencies(dependencies, spec, root, entry, findings, lines);
+    entry.dependencyReview = reviewDependencies(dependencies, spec, root, entry, findings, review);
   return entry;
 }
-function supplyScan(inputs) {
-  const review = { ...inputs, dependencies: inputs.lock ? new DependencyScan(inputs.lock) : void 0 };
+function supplyScan(inputs, causes) {
+  const review = { ...inputs, causes, dependencies: inputs.lock ? new DependencyScan(inputs.lock) : void 0 };
   const entries = [];
   function check(launch2, location, findings, locate) {
     const seen = /* @__PURE__ */ new Set();
@@ -12928,7 +12995,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
   let invalid2 = 0;
   let matchedContainer = false;
   let incomplete2;
-  const supply = options.supplyChain && supplyScan(options.supplyChain);
+  const supply = options.supplyChain && supplyScan(options.supplyChain, options.causes);
   const inventory = options.inventory ? [] : void 0;
   const origin = options.origin ?? { client: null, scope: "unknown" };
   const continueImport = options.layout === "continue";
@@ -13134,6 +13201,51 @@ function clientInfo(profile, platform) {
   return lines.join("\n");
 }
 
+// scanner/src/priorities.ts
+var advice = {
+  SECURE_URL: "Use an encrypted endpoint (HTTPS or WSS) before sending credentials.",
+  VERIFY_TLS: "Restore certificate verification for the bridge upstream before forwarding credentials.",
+  NARROW_ROOTS: "Replace broad or sensitive filesystem roots with dedicated project directories.",
+  PIN_IMAGE: "Pin a reviewed image digest to control which image receives host access. Restrict host permissions separately.",
+  LIMIT_DENO_WRITE: "Remove broad Deno write grants and allow only required paths. Pin the launch target separately.",
+  UPDATE_REQUEST: "Update the requested version to address the listed advisories together. Refresh any affected lock entry separately.",
+  UPDATE_LOCK: "Check which version runs. Update the selected lock entry to address the listed advisories together.",
+  UPDATE_DEPENDENCY: "Review the parent requirement and update this locked dependency for the listed advisories.",
+  REVIEW_HEADER: "Review the changed credential mapping before accepting the tool definition. Remove unnecessary header forwarding."
+};
+function guidance({ action, addresses, related }) {
+  let message = advice[action];
+  if (action === "UPDATE_REQUEST" || action === "UPDATE_LOCK" || action === "UPDATE_DEPENDENCY")
+    message = addresses[0].package + " \u2014 " + message;
+  if (action === "SECURE_URL" && addresses.length > 1)
+    message += " Remove embedded credentials from the URL.";
+  if (action === "SECURE_URL" || action === "VERIFY_TLS") {
+    if (related.some((f) => f.rule === "ARG_SECRET" || f.rule === "REMOTE_SECRET"))
+      message += " Move exposed credentials out of settings or arguments separately.";
+    if (related.some((f) => f.rule === "NEW_SERVER"))
+      message += " Check the new recipient before accepting the baseline change.";
+  }
+  if (action === "NARROW_ROOTS") {
+    if (related.some((f) => f.rule === "AUTO_APPROVE")) message += " Review automatic approvals separately.";
+    if (related.some((f) => f.rule === "UNPINNED")) message += " Restrict writes and pin the launch target separately.";
+  }
+  return message;
+}
+function rankPriorities(causes, findings) {
+  if (!causes.length) return [];
+  const positions = new Map(findings.map((f, i) => [f, i + 1]));
+  const numbers = (items) => items.map((f) => positions.get(f));
+  return causes.flatMap((cause) => {
+    const direct2 = [...new Set(cause.addresses)].filter((f) => positions.has(f));
+    const linked = [...new Set(cause.related)].filter((f) => positions.has(f) && !direct2.includes(f));
+    if (!direct2.length || direct2.length + linked.length < 2) return [];
+    const action = cause.action;
+    const message = guidance({ action, addresses: direct2, related: linked });
+    const group = { action, location: direct2[0].location, message, addresses: numbers(direct2), related: numbers(linked) };
+    return [{ group, high: direct2.filter((f) => f.severity === "HIGH").length }];
+  }).sort((a, b) => b.high - a.high || b.group.addresses.length - a.group.addresses.length || b.group.related.length - a.group.related.length || a.group.addresses[0] - b.group.addresses[0]).map((item) => item.group);
+}
+
 // scanner/src/report.ts
 var statuses = {
   COMPLETE: "Inspected all recognized entries in scope.",
@@ -13153,7 +13265,14 @@ function statusOf({ servers, errors, coverage, toolLists, files }) {
   return inspected ? "NO_SERVERS" : "NO_INPUTS";
 }
 function finish(scan) {
-  return { schemaVersion: 1, ...scan, coverage: { status: statusOf(scan), ...scan.coverage } };
+  const { causes, ...fields } = scan;
+  const priorities = rankPriorities(causes, scan.findings);
+  return {
+    schemaVersion: 1,
+    ...fields,
+    ...priorities.length && { priorities },
+    coverage: { status: statusOf(scan), ...scan.coverage }
+  };
 }
 function exitCode(report) {
   return report.errors.length ? 2 : report.counts.HIGH ? 1 : 0;
@@ -13174,6 +13293,17 @@ function render(report) {
   for (const source of coverage.empty) output2.push("[EMPTY] " + source + " | Empty server list.");
   for (const { source, code } of coverage.limits) {
     output2.push("[" + code + "] " + source + " | Scan omitted subdirectories separately with --workspace.");
+  }
+  if (report.priorities) {
+    const labels = (ids) => [...new Set(ids.map((id) => findings[id - 1].rule))].join(", ");
+    output2.push("Shared actions for observed findings. Review other HIGH findings separately.");
+    for (const [i, group] of report.priorities.slice(0, 5).entries()) {
+      output2.push(
+        "[PRIORITY " + (i + 1) + "] " + group.location + " | " + group.message,
+        "  Addresses " + group.addresses.length + " (" + labels(group.addresses) + ")" + (group.related.length ? " | Related " + group.related.length + " (" + labels(group.related) + ")" : "")
+      );
+    }
+    if (report.priorities.length > 5) output2.push("See --json for all shared actions.");
   }
   for (const entry of report.inventory ?? []) {
     const { location, client: client2, scope, transport, runner, declaredVersion, enabled, findingCount } = entry;
@@ -13328,6 +13458,7 @@ function sarif(report) {
         counts,
         coverage,
         ...supplyChain && { supplyChain },
+        ...report.priorities && { priorities: report.priorities },
         ...report.comparison && { comparison },
         ...toolLists && { toolLists }
       }
@@ -13538,7 +13669,8 @@ function headerName(node) {
   const value = isMap2(node) && node[headerKey];
   return typeof value === "string" ? value.toLowerCase() : void 0;
 }
-function inputImpact(previous, current) {
+function inputImpact(previous, current, reportedHeader) {
+  let headerChanged = false;
   const changes = /* @__PURE__ */ new Set();
   function visit3(before, after) {
     const left = isMap2(before) && isMap2(before.properties) ? before.properties : void 0;
@@ -13553,6 +13685,7 @@ function inputImpact(previous, current) {
       const sensitive2 = credentialInput(name);
       const from = headerName(old);
       const to = headerName(next);
+      if (reportedHeader && next === reportedHeader && to && from !== to) headerChanged = true;
       if (sensitive2 && (old || next) && wasRequired && nowRequired && wasRequired.has(name) !== nowRequired.has(name))
         changes.add(nowRequired.has(name) ? "required" : "relaxed");
       if (sensitive2 && next && !old) changes.add(to ? "introducedMapped" : "introduced");
@@ -13574,7 +13707,7 @@ function inputImpact(previous, current) {
     detail += "Check what intermediaries could log before enabling this mapping. ";
   else if (changes.has("introduced") || changes.has("required"))
     detail += "Verify why the tool needs this input before supplying it. ";
-  return detail;
+  return { detail, headerChanged };
 }
 
 // scanner/src/tool-lists.ts
@@ -13602,24 +13735,34 @@ var messages2 = {
 };
 function warn2(scan, rule, location, point, detail = "") {
   scan.counts.WARN++;
-  scan.findings.push({ rule, severity: "WARN", location, message: detail + messages2[rule], ...point && { point } });
+  const finding = { rule, severity: "WARN", location, message: detail + messages2[rule], ...point && { point } };
+  scan.findings.push(finding);
+  return finding;
 }
 function compare3(scan, current, previous, lines) {
   const delta = { status: "COMPARED", added: 0, changed: 0, removed: 0 };
   const rule = "TOOL_DEFINITION_CHANGE";
-  for (const [name, { definition, location }] of current) {
+  for (const [name, { definition, location, header }] of current) {
     const old = previous.get(name);
+    if (old && isDeepStrictEqual(old.definition, definition)) continue;
+    let point;
+    let detail;
+    let inputChanged = true;
     if (!old) {
       delta.added++;
-      warn2(scan, rule, location, lines?.get(definition, "name"), "Tool added. " + inputImpact(void 0, definition.inputSchema));
-    } else if (!isDeepStrictEqual(old.definition, definition)) {
+      point = lines?.get(definition, "name");
+      detail = "Tool added. ";
+    } else {
       delta.changed++;
       const fields = ["description", "title", "inputSchema", "outputSchema", "annotations", "execution"].filter((key) => !isDeepStrictEqual(old.definition[key], definition[key]));
-      const point = lines?.get(definition, fields.find((key) => key in definition) ?? "name");
-      const detail = fields.length ? "Changed " + fields.join(", ") + ". " : "Tool metadata changed. ";
-      const impact = fields.includes("inputSchema") ? inputImpact(old.definition.inputSchema, definition.inputSchema) : "";
-      warn2(scan, rule, location, point, detail + impact);
+      point = lines?.get(definition, fields.find((key) => key in definition) ?? "name");
+      detail = fields.length ? "Changed " + fields.join(", ") + ". " : "Tool metadata changed. ";
+      inputChanged = fields.includes("inputSchema");
     }
+    const impact = inputChanged ? inputImpact(old?.definition.inputSchema, definition.inputSchema, header?.parent) : void 0;
+    const change = warn2(scan, rule, location, point, detail + (impact?.detail ?? ""));
+    if (header && impact?.headerChanged)
+      scan.causes.push({ action: "REVIEW_HEADER", addresses: [header.finding], related: [change] });
   }
   for (const [name, { definition, location, hadCredentialHeader }] of previous) {
     if (current.has(name)) continue;
@@ -13668,9 +13811,12 @@ function inspectToolLists(scan, summary, files, previous, lines) {
           duplicate = true;
           warn2(scan, "TOOL_NAME_COLLISION", location + ".name", lines?.get(tool, "name"), "Also declared at " + first + ". ");
         } else names2.set(tool.name, location);
-        if (previous) current.set(tool.name, { definition: tool, location });
+        const entry = { definition: tool, location };
+        if (previous) current.set(tool.name, entry);
         for (const [signal, rule] of [[signals.instruction, "TOOL_INSTRUCTION"], [signals.header, "TOOL_HEADER_EXPOSURE"]]) {
-          if (signal) warn2(scan, rule, location + "." + signal.field, lines?.get(signal.parent, signal.key));
+          if (!signal) continue;
+          const finding = warn2(scan, rule, location + "." + signal.field, lines?.get(signal.parent, signal.key));
+          if (rule === "TOOL_HEADER_EXPOSURE") entry.header = { parent: signal.parent, finding };
         }
       }
       if (!trusted) {
@@ -13820,6 +13966,7 @@ function main(argv) {
     servers: 0,
     counts: { HIGH: 0, WARN: 0, INFO: 0 },
     findings: [],
+    causes: [],
     errors: [],
     coverage: { empty: [], unsupported: [], limits: [] }
   };
@@ -13908,6 +14055,7 @@ function main(argv) {
         origin,
         supplyChain: supply,
         lines,
+        causes: scan.causes,
         layout: allowImport ? importLayout(doc, layout) : layout,
         observe: capture && ((entry) => {
           try {
@@ -13945,7 +14093,7 @@ function main(argv) {
   }
   if (emit || baseline) {
     try {
-      const status = finish(scan).coverage.status;
+      const status = statusOf(scan);
       if (!scan.errors.length) {
         if (!capture || status !== "COMPLETE" && status !== "NO_SERVERS") inputError("INCOMPLETE_COMPARISON");
         if (emit) {

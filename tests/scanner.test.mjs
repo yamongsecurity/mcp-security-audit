@@ -4126,6 +4126,130 @@ test('new target advice distinguishes client credentials from MCP authentication
   assert.doesNotMatch(mixed.message, /DEMO_|\.invalid/)
 })
 
+function actions(report) {
+  return report.priorities?.map(({ action, addresses, related }) => [action, addresses, related])
+}
+
+test('shared action priorities rank direct HIGH findings before quantity and preserve the underlying report', t => {
+  const { dir, servers } = comparisonFixture(t)
+  const pkg = '@modelcontextprotocol/server-filesystem'
+  const clients = {
+    git: { command: 'uvx', args: ['mcp-server-git==2025.1.0'] },
+    remote: { url: 'http://DEMO_HOST_PRIVATE.invalid', headers: { Authorization: 'Bearer DEMO_TOKEN_PRIVATE' } },
+    files: { command: 'npx', args: [pkg, '/', '~/.ssh'], autoApprove: ['read_file'] },
+    old: { command: 'npx', args: [pkg + '@0.6.2', '/work'] },
+  }
+  const args = ['--path', '.mcp.json', '--supply-chain']
+  servers(clients)
+  const result = execute([...args, '--inventory', '--json'], dir)
+  assert.equal(result.status, 1)
+  const report = JSON.parse(result.stdout)
+  assert.deepEqual(actions(report), [
+    ['NARROW_ROOTS', [8, 9], [10, 11]],
+    ['UPDATE_REQUEST', [12, 13], []],
+    ['SECURE_URL', [6], [7]],
+    ['UPDATE_REQUEST', [2, 3, 4, 5], []],
+  ])
+  assert.match(report.priorities[0].message, /approvals.*pin/)
+  assert.match(report.priorities[1].message, /server-filesystem/)
+  assert.match(report.priorities[2].message, /HTTPS.*credentials.*separately/)
+  assert.equal(report.findings.length, 13)
+  assert.deepEqual(report.inventory.map(e => e.findingCount), [5, 2, 4, 2])
+  const text = execute(args, dir).stdout
+  assert.ok(text.includes('[PRIORITY 1] ' + report.priorities[0].location))
+  const sarif = JSON.parse(execute([...args, ...repoArgs], dir).stdout).runs[0]
+  assert.deepEqual(sarif.properties.priorities, report.priorities)
+  assert.deepEqual(sarif.results.map(r => r.ruleId),
+    report.findings.map(f => [f.rule, f.advisory, f.severity].filter(Boolean).join('/')))
+  clients.files.args = [pkg, '/work']
+  servers(clients)
+  const narrower = JSON.parse(execute([...args, '--json'], dir).stdout)
+  assert.deepEqual(narrower.priorities.map(g => g.action), ['UPDATE_REQUEST', 'SECURE_URL', 'UPDATE_REQUEST'])
+  assert.equal(narrower.findings.filter(f => ['AUTO_APPROVE', 'UNPINNED'].includes(f.rule)).length, 2)
+})
+
+test('transport priorities only link active arguments, unambiguous endpoints and visible comparison changes', t => {
+  const { dir, write, servers, emit, run } = comparisonFixture(t)
+  const url = 'http://DEMO_HOST_PRIVATE.invalid'
+  const headers = { Authorization: 'Bearer ${TOKEN}' }
+  servers({})
+  emit()
+  servers({ remote: { url, headers } })
+  const report = run([], 1)
+  assert.deepEqual(actions(report), [['SECURE_URL', [1], [2]]])
+  const { rule, changeId } = report.comparison.changes[0]
+  write('policy', { policyVersion: 1, exceptions: [{ rule, changeId, reason: 'Reviewed', expires: '9999-12-31' }] })
+  assert.equal(run(['--policy', 'policy'], 1).priorities, undefined)
+  servers({ remote: { url: url + '?token=DEMO_TOKEN_PRIVATE' }, bad: { args: false } })
+  const partial = run([], 2)
+  assert.equal(partial.comparison.status, 'INCOMPLETE')
+  assert.deepEqual(actions(partial), [['SECURE_URL', [1, 2], []]])
+  assert.match(partial.priorities[0].message, /embedded/)
+  const literal = 'Bearer DEMO_TOKEN_PRIVATE'
+  servers({
+    proxy: { command: 'mcp-proxy', args: ['--no-verify-ssl', '-H', 'Authorization', literal, 'https://example.invalid'] },
+    overwritten: { command: 'npx', args: ['mcp-remote', url, '--header', 'Authorization: ' + literal,
+      '--header', 'Authorization: Bearer ${REF}'] },
+    multiple: { url, serverUrl: 'https://example.invalid', headers: { Authorization: literal } },
+    same: { url, headers },
+  })
+  write('other.json', { servers: { same: { url: 'https://example.invalid', headers: { Authorization: literal } } } })
+  const separate = execute(['--path', '.mcp.json', '--path', 'other.json', '--json'], dir)
+  assert.deepEqual(actions(JSON.parse(separate.stdout)), [['VERIFY_TLS', [2], [1]]])
+})
+
+test('container and Deno priorities leave the associated privilege or pinning issue open', t => {
+  const { dir, servers } = comparisonFixture(t)
+  const docker = (...args) => ({ command: 'docker', args: ['run', ...args, 'demo:latest'] })
+  servers({
+    container: docker('-v', '/:/src', '--privileged'),
+    deno: { command: 'deno', args: ['run', '-A', 'npm:demo'] },
+    mixed: docker('-v', '/:/src:ro', '-v', '/work:/work'),
+    cancelled: docker('--privileged', '--privileged=false'),
+    readOnly: { command: 'npx', args: ['@modelcontextprotocol/server-filesystem', '--read-only-dir', '/', '/work'] },
+  })
+  const report = JSON.parse(execute(['--path', '.mcp.json', '--json'], dir).stdout)
+  assert.deepEqual(actions(report), [['LIMIT_DENO_WRITE', [4], [5]], ['PIN_IMAGE', [3], [1, 2]]])
+})
+
+test('supply priorities keep distinct requests, lock-only matches and traced dependencies separate', t => {
+  const { dir, servers, write } = comparisonFixture(t)
+  const name = '@modelcontextprotocol/server-filesystem'
+  const npx = (...args) => ({ command: 'npx', args })
+  servers({
+    direct: npx(name + '@2025.7.1', '/work'),
+    nested: npx('supergateway@1.0.0'),
+    different: npx('-p', '@playwright/mcp@0.0.39', '-p', 'mcp-remote@0.1.15', 'demo'),
+  })
+  write('lock.json', { lockfileVersion: 3, packages: {
+    ['node_modules/' + name]: { version: '0.6.2' },
+    'node_modules/supergateway': { version: '1.0.0', dependencies: { [name]: '^0.6.0' } },
+  } })
+  const result = execute(['--path', '.mcp.json', '--json', '--supply-chain', '--lockfile', 'lock.json'], dir)
+  assert.equal(result.status, 1)
+  const report = JSON.parse(result.stdout)
+  assert.deepEqual(actions(report), [['UPDATE_LOCK', [1, 2], []], ['UPDATE_DEPENDENCY', [4, 5], []]])
+  assert.equal(report.findings.filter(f => f.rule === 'PACKAGE_ADVISORY').length, 6)
+})
+
+test('tool priorities require the reported credential mapping itself to change in a complete comparison', t => {
+  const { dir, write } = comparisonFixture(t)
+  const header = value => ({ type: 'string', 'x-mcp-header': value })
+  const list = properties => ({ tools: [{ name: 'DEMO_TOOL_PRIVATE', inputSchema: { type: 'object', properties } }] })
+  const args = ['--tools-list', 'new.json', '--previous-tools-list', 'old.json', '--json']
+  write('old.json', list({ access_token: header('X-Key') }))
+  write('new.json', list({ access_token: header('X-Token') }))
+  const result = execute(args, dir)
+  assert.equal(result.status, 0)
+  assert.deepEqual(actions(JSON.parse(result.stdout)), [['REVIEW_HEADER', [1], [2]]])
+  write('new.json', list({ access_token: header('x-key'), password: header('X-Other') }))
+  assert.equal(JSON.parse(execute(args, dir).stdout).priorities, undefined)
+  write('old.json', { tools: [], nextCursor: 'DEMO_CURSOR_PRIVATE' })
+  const partial = execute(args, dir)
+  assert.equal(partial.status, 2)
+  assert.equal(JSON.parse(partial.stdout).priorities, undefined)
+})
+
 test('combined context enriches the same CLI, inventory and SARIF findings, including partial scans', t => {
   const { dir, servers, emit, run, args } = comparisonFixture(t)
   servers({})

@@ -132,7 +132,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   let matchedContainer = false
   let incomplete: 'UNRESOLVED_REFERENCE' | 'REDACTED_VALUE' | undefined
 
-  const supply = options.supplyChain && supplyScan(options.supplyChain)
+  const supply = options.supplyChain && supplyScan(options.supplyChain, options.causes)
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const continueImport = options.layout === 'continue'
