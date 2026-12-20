@@ -75,6 +75,8 @@ function bundle() {
 test('SBOM binds shipped libraries, source data and both products to the build', () => {
   const input = bundle()
   const bom = createSbom(input)
+  assert.match(bom.serialNumber, /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  assert.notEqual(createSbom(input).serialNumber, bom.serialNumber)
   assert.deepEqual(bom.components.map(c => c.name), ['helper', 'used', 'Selected MCP advisory ranges'])
   const [helper, used, data] = bom.components
   assert.equal(used.externalReferences[0].hashes[0].content, Buffer.alloc(64, 3).toString('hex'))

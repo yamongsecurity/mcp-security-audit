@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 const hash = (alg, content) => ({ alg, content })
 
@@ -85,6 +85,8 @@ export function createSbom({ metafile, manifest, lockfile, advisories, runUrl })
   })
   return {
     $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json', bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,
+    // actions/attest requires a document identity even though CycloneDX makes it optional.
+    serialNumber: 'urn:uuid:' + randomUUID(),
     metadata: { component }, components,
     dependencies: [
       { ref: 'scanner', dependsOn: components.map(c => c['bom-ref']) },

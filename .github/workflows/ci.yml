@@ -52,6 +52,8 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build -- --distribution "$RUNNER_TEMP/distribution"
           cd "$RUNNER_TEMP/distribution"
+          # Check the fields required by actions/attest before any public signing.
+          jq -e '.bomFormat == "CycloneDX" and .specVersion == "1.6" and (.serialNumber | startswith("urn:uuid:"))' evidence/sbom.cdx.json
           sha256sum candidate/* evidence/*
           echo "sha256=$(sha256sum candidate/candidate.json | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sums-sha256=$(sha256sum evidence/SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
