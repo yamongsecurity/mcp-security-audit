@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Shared action priorities](docs/reporting.md#shared-action-priorities) now show which settings to change first and which findings may remain. The CLI and GitHub job summary show up to five actions. JSON v1 and SARIF include the full list when available. Individual findings, policy decisions and exit codes stay the same.
+
 - With `--supply-chain --lockfile`, an exact npm request can now lead to [advisories on its dependencies](docs/supply-chain.md#trace-an-npm-dependency). These `PACKAGE_ADVISORY` findings are WARN. They can affect CI policies that block warnings. Direct findings now explain which version to review first. JSON v1 and SARIF add optional dependency review details. The standalone scanner still runs offline without installing packages.
 
 - [Access guidance](docs/scanning.md#review-tool-and-host-access) now explains how tool filters, confirmation prompts, filesystem restrictions and container options affect the same server. Baseline findings identify controls to restore when several permissions expand together. Rule IDs, severity and exit codes stay the same.

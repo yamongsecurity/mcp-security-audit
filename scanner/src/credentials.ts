@@ -195,18 +195,20 @@ function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layo
       : 'Unencrypted remote MCP endpoint. Use HTTPS or WSS for non-loopback hosts.'
     const evidence = embedded ? 'A credential in this URL' : 'A credential configured for this endpoint'
     if (review) review.transport = proto === 'ws:' ? 'ws' : 'http'
-    add('HIGH', 'INSECURE_REMOTE_URL', field,
+    const finding = add('HIGH', 'INSECURE_REMOTE_URL', field,
       credential ? message + ' ' + evidence + ' could travel in cleartext. Require TLS before sending credentials.' : message,
       credential ? { riskContext: 'CLEARTEXT_CREDENTIAL' } : undefined)
+    if (review && credential) review.transportFinding = finding
   }
   if (embedded) {
-    add(
+    const finding = add(
       'HIGH',
       'REMOTE_SECRET',
       field,
       'Credential embedded in remote endpoint URL. Move authentication to variable-backed headers.',
       { value: MASK },
     )
+    if (review) review.urlSecret = finding
   }
   return review
 }
@@ -244,10 +246,9 @@ function checkHeaders(headers: Server['headers'], field: HeaderField, add: Add, 
     if (!literalHeader(key, value, layout)) continue
     if (auth?.client === 'LibreChat' &&
       libreChatReference(value.trim().replace(authScheme, ''), field, auth.customUserVars)) continue
-    add('HIGH', 'REMOTE_SECRET', field,
+    return add('HIGH', 'REMOTE_SECRET', field,
       'Literal credential in remote headers. Reference an environment or input variable instead.',
       { value: MASK }, key)
-    break
   }
 }
 
@@ -275,7 +276,7 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
       sources.push('request headers')
     const oauth = Boolean(auth?.clientSecret?.value.trim() || auth?.endpoints?.some(e => e.value.trim()) ||
       Object.entries(auth?.oauthHeaders ?? {}).some(([name, value]) => headerBinding(name, value, layout)))
-    review = { destination: 'MCP endpoint', sources, oauth }
+    review = { destination: 'MCP endpoint', sources, oauth, related: [] }
   }
   for (const field of fields) {
     const url = credentialValue(server[field]!.trim(), layout)
@@ -298,22 +299,31 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
     )
   }
 
-  if (key && !reference.test(key))
-    add('HIGH', 'REMOTE_SECRET', '.apiKey.key', 'Literal admin API key. Use an environment variable reference.', { value: MASK })
+  if (key && !reference.test(key)) {
+    const finding = add('HIGH', 'REMOTE_SECRET', '.apiKey.key', 'Literal admin API key. Use an environment variable reference.', { value: MASK })
+    if (auth?.adminKey?.header) review?.related.push(finding)
+  }
   if (auth?.oauthHeaders) checkHeaders(auth.oauthHeaders, '.oauth_headers', add, layout, auth)
 
-  if (layout === 'continue' && server.url && server.apiKey && literalHeader('Authorization', server.apiKey, layout))
-    add('HIGH', 'REMOTE_SECRET', '.apiKey', 'Literal API key for a remote MCP server. Use a secret reference.', { value: MASK })
+  if (layout === 'continue' && server.url && server.apiKey && literalHeader('Authorization', server.apiKey, layout)) {
+    const finding = add('HIGH', 'REMOTE_SECRET', '.apiKey', 'Literal API key for a remote MCP server. Use a secret reference.', { value: MASK })
+    review?.related.push(finding)
+  }
 
-  if (ragflow?.tokenLiteral)
-    add('HIGH', 'REMOTE_SECRET', '.authorization_token',
+  if (ragflow?.tokenLiteral) {
+    const finding = add('HIGH', 'REMOTE_SECRET', '.authorization_token',
       'Literal RAGFlow authorization token. Remove the token and keep exports private.', { value: MASK })
-  if (ragflow?.variable)
-    add('HIGH', 'REMOTE_SECRET', '.variables',
+    if (ragflow.bound && !server.headers) review?.related.push(finding)
+  }
+  if (ragflow?.variable) {
+    const finding = add('HIGH', 'REMOTE_SECRET', '.variables',
       'A RAGFlow header references a credential stored in the same server entry. Remove the literal value.',
       { value: MASK }, ragflow.variable)
+    review?.related.push(finding)
+  }
 
-  checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
+  const header = checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
+  if (header) review?.related.push(header)
   return review
 }
 
@@ -333,39 +343,49 @@ function argumentHeader(arg: string) {
 // report every original argument in order, including overridden literals.
 function bridgeHeaders(network: NetworkLaunch, env: Record<string, string>, layout?: Layout) {
   const parsed = new Map<number, ReturnType<typeof serializedCredentials>>()
-  const headers = new Map<string, string>()
+  const headers = new Map<string, { value: string, index: number }>()
+  const bindings = new Set<number>()
   const proxy = network.bridge === 'mcp-proxy'
-  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer
+  const token = proxy ? env.API_ACCESS_TOKEN : network.bearer?.value
   const sources: TargetReview['sources'] = []
-  if (token && headerBinding('Authorization', token, layout)) sources.push(proxy ? 'access token' : 'bearer token')
-  if (network.basicPassword && headerBinding('Authorization', network.basicPassword, layout))
+  if (token && headerBinding('Authorization', token, layout)) {
+    sources.push(proxy ? 'access token' : 'bearer token')
+    if (network.bearer) bindings.add(network.bearer.index)
+  }
+  if (network.basicPassword?.value && headerBinding('Authorization', network.basicPassword.value, layout)) {
     sources.push('Basic authentication')
+    bindings.add(network.basicPassword.index)
+  }
   let oauth = Boolean(network.oauthClient || network.oauthUrl?.value.trim())
-  let bound = false
-  for (const line of network.headerLines ?? []) {
-    const header = parseHeaderLine(line)
-    if (header) headers.set(header.name.toLowerCase(), header.value)
+  let serialized: number | undefined
+  for (const { value, index } of network.headerLines ?? []) {
+    const header = parseHeaderLine(value)
+    if (header) headers.set(header.name.toLowerCase(), { value: header.value, index })
   }
   for (const [index, auth] of network.authArgs ?? []) {
     if (auth.kind === 'headers') {
       const result = serializedCredentials(auth.value, layout)
       parsed.set(index, result)
-      bound = Boolean(result.binding)
+      serialized = result.binding ? index : undefined
     } else if (auth.kind === 'clientInfo' && auth.value.trim()) {
       oauth = true
     } else if (auth.kind === 'header') {
       const name = auth.key.toLowerCase()
       // The AWS signer owns these fields regardless of the supplied value.
       if (network.bridge === 'aws' && /^(authorization|date|x-amz-date|x-amz-security-token)$/.test(name)) continue
-      headers.set(name, auth.value)
+      headers.set(name, { value: auth.value, index })
     }
   }
-  for (const [key, value] of headers) {
-    if (headerBinding(key, value, layout)) bound = true
+  let bound = serialized !== undefined
+  if (serialized !== undefined) bindings.add(serialized)
+  for (const [key, { value, index }] of headers) {
+    if (!headerBinding(key, value, layout)) continue
+    bound = true
+    bindings.add(index)
   }
   if (bound) sources.push('request headers')
-  const review: TargetReview = { destination: 'bridge upstream', sources, oauth, listenerKey: network.listenerKey }
-  return { parsed, review }
+  const review: TargetReview = { destination: 'bridge upstream', sources, oauth, listenerKey: network.listenerKey, related: [] }
+  return { parsed, review, bindings }
 }
 
 const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
@@ -389,9 +409,10 @@ export function checkArguments(
     // A raw token may also be the value of the preceding flag.
     if (index === lastSecretIndex) return
     lastSecretIndex = index
-    add('HIGH', 'ARG_SECRET', index === -1 ? '.command' : '.args[' + index + ']',
+    const finding = add('HIGH', 'ARG_SECRET', index === -1 ? '.command' : '.args[' + index + ']',
       reference ? expansion : 'A secret argument can appear in process listings. Move it out of argv.',
       { value: MASK })
+    if (headers?.bindings.has(index)) headers.review.related.push(finding)
   }
   for (let i = -1; i < args.length; i++) {
     const arg = argument(i === -1 ? command : args[i])

@@ -5,6 +5,7 @@ import type { Launch, PackageSpec } from './launch'
 import { isMap, type Finding } from './model'
 import { DependencyScan, lockPackage, numericVersion, type DependencyReview } from './npm-lock'
 import { known } from './packages'
+import type { Cause } from './priorities'
 import type { Locate, SourceLines } from './source-lines'
 
 /*! Selected version ranges adapted from GitHub Advisory Database
@@ -100,7 +101,8 @@ function advisoryAdvice(entry: SupplyEntry, inConfig: boolean, inLock: boolean) 
 }
 
 function reviewDependencies(
-  scan: DependencyScan, spec: PackageSpec, root: RequestLock, entry: SupplyEntry, findings: Finding[], lines?: SourceLines,
+  scan: DependencyScan, spec: PackageSpec, root: RequestLock, entry: SupplyEntry, findings: Finding[],
+  { lines, causes }: Review,
 ): DependencyReview {
   const unlinked = (message: string): DependencyReview => ({ status: 'UNLINKED', message })
   if ('status' in root) return unlinked(root.message)
@@ -110,6 +112,7 @@ function reviewDependencies(
 
   const reported = new Set<string>()
   return scan.trace(spec.alias ?? spec.name, root, (child, steps) => {
+    const start = findings.length
     for (const advisory of data.advisories) {
       if (advisory.ecosystem !== 'npm' || advisory.name !== child.name || !affected(child.version, advisory)) continue
       const { id, cve } = advisory
@@ -125,6 +128,8 @@ function reviewDependencies(
           '. Review the parent requirement and update the affected dependency. Verify which copy the launcher uses.',
       })
     }
+    if (findings.length - start > 1)
+      causes?.push({ action: 'UPDATE_DEPENDENCY', addresses: findings.slice(start), related: [] })
   })
 }
 
@@ -135,13 +140,15 @@ function recordMatch(evidence: Evidence, id: string) {
 }
 
 interface Review extends SupplyInputs {
+  causes?: Cause[]
   dependencies?: DependencyScan
 }
 
 function assess(
-  spec: PackageSpec | undefined, location: string, { snapshot, lock, lines, dependencies }: Review,
+  spec: PackageSpec | undefined, location: string, review: Review,
   findings: Finding[], locate?: Locate,
 ): SupplyEntry {
+  const { snapshot, lock, lines, dependencies, causes } = review
   const name = spec?.name ?? null
   const ecosystem = spec?.ecosystem ?? null
   const version = numericVersion(spec?.version)
@@ -160,6 +167,8 @@ function assess(
   for (const evidence of [declared, locked]) {
     if (records.length && evidence.version) evidence.status = snapshot.status === 'EXPIRED' ? 'EXPIRED' : 'NO_MATCH'
   }
+  const requested: Finding[] = []
+  const lockOnly: Finding[] = []
   for (const advisory of records) {
     const inConfig = declared.version !== null && affected(declared.version, advisory)
     const inLock = locked.version !== null && affected(locked.version, advisory)
@@ -173,7 +182,7 @@ function assess(
     // The supplied lock is corroborating project evidence. It cannot establish
     // the version an MCP client will run, even when the versions agree.
     const { id, cve, severity } = advisory
-    findings.push({
+    const finding: Finding = {
       severity: inConfig && (severity === 'CRITICAL' || severity === 'HIGH') ? 'HIGH' : 'WARN',
       rule: 'PACKAGE_ADVISORY', location, package: name, advisory: id,
       ...(locate && { point: inConfig
@@ -181,15 +190,20 @@ function assess(
         : lines?.get(lockKey && lock?.[lockKey], 'version') }),
       message: id + ' (' + cve + ') matches ' + ecosystem + ' ' + name + ' (' + sources +
         '). ' + advisoryAdvice(entry, inConfig, inLock),
-    })
+    }
+    findings.push(finding)
+    if (inConfig) requested.push(finding)
+    else lockOnly.push(finding)
   }
+  if (requested.length > 1) causes?.push({ action: 'UPDATE_REQUEST', addresses: requested, related: [] })
+  if (lockOnly.length > 1) causes?.push({ action: 'UPDATE_LOCK', addresses: lockOnly, related: [] })
   if (root && spec && dependencies)
-    entry.dependencyReview = reviewDependencies(dependencies, spec, root, entry, findings, lines)
+    entry.dependencyReview = reviewDependencies(dependencies, spec, root, entry, findings, review)
   return entry
 }
 
-export function supplyScan(inputs: SupplyInputs) {
-  const review: Review = { ...inputs, dependencies: inputs.lock ? new DependencyScan(inputs.lock) : undefined }
+export function supplyScan(inputs: SupplyInputs, causes?: Cause[]) {
+  const review: Review = { ...inputs, causes, dependencies: inputs.lock ? new DependencyScan(inputs.lock) : undefined }
   const entries: SupplyEntry[] = []
   function check(launch: Launch, location: string, findings: Finding[], locate?: Locate) {
     // Different install names can supply different evidence in a selected lock.

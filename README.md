@@ -12,7 +12,7 @@ MCP Security Audit reads Model Context Protocol (MCP) settings before you start 
 
 - **Offline and read-only.** The scanner never starts configured commands, contacts servers, discovers or queries application databases, or modifies files. Application databases are not supported scan inputs.
 - **Private by default.** Reports mask secret values and omit server aliases, configured URLs and private paths. You choose whether to include repository locations or upload a report.
-- **Explainable findings.** Each finding points to a setting and a [rule](docs/rules.md) with a suggested fix and a way to check it.
+- **Explainable findings.** Each finding points to a setting and a [rule](docs/rules.md). When several findings share a cause, [action priorities](docs/reporting.md#shared-action-priorities) show what to change first and what still needs attention.
 
 [Quickstart](#quickstart) · [All guides](docs/README.md) · [GitHub Actions](docs/reporting.md#github-actions) · [Benchmark](#public-benchmark) · [Research](#container-measurements) · [Security](SECURITY.md)
 

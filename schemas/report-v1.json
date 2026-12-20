@@ -51,6 +51,21 @@
         }
       }
     },
+    "priorities": {
+      "type": "array",
+      "description": "Shared actions in review order. Positions are one-based within findings.",
+      "items": {
+        "type": "object",
+        "required": ["action", "location", "message", "addresses", "related"],
+        "properties": {
+          "action": { "type": "string", "minLength": 1 },
+          "location": { "type": "string" },
+          "message": { "type": "string", "minLength": 1 },
+          "addresses": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } },
+          "related": { "type": "array", "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } }
+        }
+      }
+    },
     "toolLists": {
       "description": "Only for explicit tools/list snapshots. Files and tools count usable current inputs. No server declarations are inferred.",
       "type": "object",

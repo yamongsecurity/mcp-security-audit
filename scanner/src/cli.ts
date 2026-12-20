@@ -14,7 +14,7 @@ import { inspect } from './inspect'
 import { importLayout } from './profiles'
 import { clientInfo } from './client-info'
 import { clients, discoveryMode, type Client } from './clients'
-import { exitCode, finish, render, type Scan } from './report'
+import { exitCode, finish, render, statusOf, type Scan } from './report'
 import { sarif } from './sarif'
 import { advisorySnapshot, lockPackages, type SupplyInputs } from './supply-chain'
 import { inspectToolLists, maxLists } from './tool-lists'
@@ -154,7 +154,7 @@ function main(argv: string[]) {
   if (root && (!asSarif || automatic)) return usageError(json)
   if (lockfile && (!supplyChain || custom.length !== 1 || workspaces.length)) return usageError(json)
   const scan: Scan = {
-    files: 0, servers: 0, counts: { HIGH: 0, WARN: 0, INFO: 0 }, findings: [], errors: [],
+    files: 0, servers: 0, counts: { HIGH: 0, WARN: 0, INFO: 0 }, findings: [], causes: [], errors: [],
     coverage: { empty: [], unsupported: [], limits: [] },
   }
   if (inventory) scan.inventory = []
@@ -239,7 +239,7 @@ function main(argv: string[]) {
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {
-        requireProxy, inventory, origin, supplyChain: supply, lines,
+        requireProxy, inventory, origin, supplyChain: supply, lines, causes: scan.causes,
         layout: allowImport ? importLayout(doc, layout) : layout,
         observe: capture && (entry => {
           try {
@@ -280,7 +280,7 @@ function main(argv: string[]) {
   }
   if (emit || baseline) {
     try {
-      const status = finish(scan).coverage.status
+      const status = statusOf(scan)
       if (!scan.errors.length) {
         if (!capture || (status !== 'COMPLETE' && status !== 'NO_SERVERS')) inputError('INCOMPLETE_COMPARISON')
         if (emit) {

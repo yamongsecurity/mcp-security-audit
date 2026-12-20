@@ -241,6 +241,7 @@ export function checkApprovals(server: Server, policy: ToolPolicy | undefined, a
   const file = scoped && alerts.find(({ approved }) =>
     readers.some(approved) || (broadScope === 'write' && writers.some(approved)))
   const directory = scoped && !file && alerts.find(({ approved }) => directoryTools.some(approved))
+  let scopedApproval
   for (const alert of alerts) {
     const { source, dangerous } = alert
     let message = alert.message
@@ -253,7 +254,9 @@ export function checkApprovals(server: Server, policy: ToolPolicy | undefined, a
         message = 'This declaration is disabled. Review before enabling it. ' + message
     }
     const riskContext = alert === file ? 'BROAD_FILE_APPROVAL' : alert === directory ? 'BROAD_DIRECTORY_APPROVAL' : undefined
-    add(dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, message,
+    const finding = add(dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, message,
       riskContext ? { riskContext } : undefined, source.member)
+    if (riskContext) scopedApproval = finding
   }
+  return scopedApproval
 }

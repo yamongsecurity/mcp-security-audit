@@ -109,6 +109,47 @@ Each added, changed or removed tool produces one `TOOL_DEFINITION_CHANGE` findin
 
 Locations use one-based file and tool positions, for example `List #2 tools[1].inputSchema`. One representative match per instruction or header rule is reported for each tool. Removed tools point into the previous list. Repository SARIF includes relative filenames and lines for both current and previous inputs. Keep private snapshots outside published repositories and reports.
 
+## Shared action priorities
+
+When at least two findings point to a shared action, the scanner suggests what to change first. It uses evidence from one declaration or tool. Separate servers, files and package requests stay separate even if their names match. A single HIGH still deserves review even if it has no shared action.
+
+For example, consider this configuration.
+
+```json
+{
+  "servers": {
+    "files": {
+      "command": "npx",
+      "args": ["@modelcontextprotocol/server-filesystem", "/", "~/.ssh"],
+      "autoApprove": ["read_file"]
+    }
+  }
+}
+```
+
+The first action is `NARROW_ROOTS`. Replacing the two broad or sensitive roots with a dedicated directory addresses findings 1 and 2. The tool can still read that directory without confirmation, and the package version can still change. Review automatic approval and pin the version separately. Then run the scan again.
+
+| Action | Evidence and first change |
+| --- | --- |
+| `NARROW_ROOTS` | Narrow the filesystem server's reported roots. Check related tool approvals and writable unpinned launches separately. |
+| `SECURE_URL` | Switch the credentialed endpoint to HTTPS or WSS. Remove any credential embedded in that URL. A literal header or argument still needs separate attention. |
+| `VERIFY_TLS` | Restore certificate verification on the identified HTTPS bridge. Check the credential source and any newly observed recipient separately. |
+| `PIN_IMAGE` | Pin a reviewed image digest. Privileged mode and sensitive writable host mounts still need their own restrictions. |
+| `LIMIT_DENO_WRITE` | Restrict broad Deno permissions. Pin the launch target as well. |
+| `UPDATE_REQUEST` | Review multiple advisories against one requested version. Refresh affected lock entries separately. |
+| `UPDATE_LOCK` | Check multiple lock-only matches on one selected package. Verify what runs before updating the lockfile. |
+| `UPDATE_DEPENDENCY` | Review the parent requirement for multiple advisories on the same traced dependency. |
+| `REVIEW_HEADER` | Review the reported credential input whose HTTP header mapping was added or redirected. Review other changes to the tool separately. |
+
+The scanner ranks actions by the number of directly addressed HIGH findings, then all directly addressed findings, then related findings. Ties follow the first direct finding in report order. This is a way to plan a review. A static scan cannot measure the likelihood of harm or confirm that a change resolved a finding.
+
+The CLI and GitHub job summary show up to five actions. JSON v1 exposes the full ordered list as `priorities`. SARIF uses `runs[0].properties.priorities`. Both omit the field when no action qualifies.
+
+- `action` identifies the recommendation. `message` explains the change, and `location` points to the first directly addressed finding.
+- `addresses` lists findings the action targets directly. `related` lists findings that may remain after the change. Both arrays use **one-based positions** in this report's `findings` or SARIF `results`. For the example above, they are `[1, 2]` and `[3, 4]`. Resolve positions before filtering or reordering the report.
+- Only reported findings count. An applied policy exception or an unavailable comparison contributes no links. Partial scans can show priorities for observed findings. Check coverage before drawing conclusions.
+- Priorities do not add alerts, change severity or locations, affect exit codes, or enter the baseline. Consumers can ignore unfamiliar actions and still process individual findings.
+
 ## Baseline comparison
 
 Use [`--emit-baseline`](policy.md#create-and-compare-a-baseline) with one explicit input. It prints a private baseline on stdout and exits 0 on success. HIGH findings still produce a baseline, a warning on stderr and exit 1. Input and usage errors exit 2 with empty stdout.
@@ -213,7 +254,7 @@ The summary includes the snapshot status, review date and number of entries with
 | `steps.audit.outputs.sarif-file` | Path to the redacted report in runner temporary storage for later steps in the same job |
 | `steps.audit.outputs.sarif-id` | GitHub upload ID when `upload-sarif` succeeds |
 
-The summary includes counts and up to 20 findings and 20 notifications. Checkout, action setup and reporting can use the network. The scan itself runs offline. The action publishes no workflow artifacts.
+The summary includes counts, up to five [shared actions](#shared-action-priorities), 20 findings and 20 notifications. Checkout, action setup and reporting can use the network. The scan itself runs offline. The action publishes no workflow artifacts.
 
 ### Pull request annotations
 

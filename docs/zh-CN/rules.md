@@ -28,6 +28,8 @@
 | `CLEARTEXT_CREDENTIAL` | 非本机 HTTP 或 WS MCP 地址，或已识别桥接器的远程上游地址配置了认证信息。包括 URL 中的明文秘密、认证请求头和变量引用。 | 使用 HTTPS 或 WSS 并核实凭据接收方。桥接器选项请参阅[认证信息检查说明](../scanning.md#bridge-credentials)。 |
 | `NEW_TARGET_CREDENTIAL` | 基线比较发现新的直接目标、已识别桥接器的远程上游目标或额外实例，并配置了认证信息。也包括 HTTPS 目标。 | 接受基线变化前核实新目标及凭据的接收范围。 |
 
+多条警告有共同原因时，[处理优先级](../reporting.md#shared-action-priorities)会提示先修改哪项设置。能直接处理更多 HIGH 警告的措施排在前面。例如，改用 HTTPS 可以保护传输中的数据。直接写在请求头里的令牌仍需从配置中移除。JSON 和 SARIF 会区分直接处理的警告（`addresses`）和处理后可能仍然存在的相关警告（`related`）。严重级别和退出码保持不变。
+
 检查同一服务器上客户端允许调用的工具和自动批准的工具。要求用户确认可减少无人值守的调用。只读目录中的数据仍可能泄露，即使客户端每次都要求确认，容器对宿主机的权限也不会改变。请参阅[各项设置的作用和剩余风险](../scanning.md#review-tool-and-host-access)。
 
 `NEW_SERVER` 会指出当前声明中需要针对 MCP 直连目标或桥接器上游检查的凭据来源。先解决报告中的传输安全问题，再确认目标是否应接收请求头中的凭据或令牌。请单独检查 OAuth 客户端、令牌端点和用于保护入站连接的 `mcpo` 监听密钥。仅有这些设置不会触发 `NEW_TARGET_CREDENTIAL`。参见[新目标检查示例](../policy.md#review-authentication-for-a-new-target)。

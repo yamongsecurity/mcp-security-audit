@@ -120,7 +120,8 @@ function headerName(node: unknown) {
 
 // Both lists have passed toolSignals. Follow only explicit properties in
 // lockstep so a literal slash or dot in a name cannot alias a nested path.
-export function inputImpact(previous: unknown, current: unknown) {
+export function inputImpact(previous: unknown, current: unknown, reportedHeader?: object) {
+  let headerChanged = false
   const changes = new Set<keyof typeof impacts>()
   function visit(before: unknown, after: unknown) {
     const left = isMap(before) && isMap(before.properties) ? before.properties : undefined
@@ -135,6 +136,7 @@ export function inputImpact(previous: unknown, current: unknown) {
       const sensitive = credentialInput(name)
       const from = headerName(old)
       const to = headerName(next)
+      if (reportedHeader && next === reportedHeader && to && from !== to) headerChanged = true
       // A field can join or leave the local required list in the same edit.
       if (sensitive && (old || next) && wasRequired && nowRequired && wasRequired.has(name) !== nowRequired.has(name))
         changes.add(nowRequired.has(name) ? 'required' : 'relaxed')
@@ -159,5 +161,5 @@ export function inputImpact(previous: unknown, current: unknown) {
     detail += 'Check what intermediaries could log before enabling this mapping. '
   else if (changes.has('introduced') || changes.has('required'))
     detail += 'Verify why the tool needs this input before supplying it. '
-  return detail
+  return { detail, headerChanged }
 }

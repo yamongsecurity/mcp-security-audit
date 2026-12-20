@@ -92,6 +92,7 @@ export function sarif(report: Report): Log {
         toolExecutionNotifications: notifications(report),
       }],
       properties: { schemaVersion, files, servers, counts, coverage, ...(supplyChain && { supplyChain }),
+        ...(report.priorities && { priorities: report.priorities }),
         ...(report.comparison && { comparison }), ...(toolLists && { toolLists }) },
     }],
   }

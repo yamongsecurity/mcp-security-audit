@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { inputError, inputFailure, readLocalJson, reportError, resolveLocalPath } from './inputs'
-import { isMap } from './model'
+import { isMap, type Finding } from './model'
 import type { Scan } from './report'
 import type { Point, SourceLines } from './source-lines'
 import { inputImpact, toolSignals } from './tool-signals'
@@ -8,7 +8,12 @@ import { inputImpact, toolSignals } from './tool-signals'
 export const maxLists = 16
 const maxTools = 10_000
 type Definition = Record<string, unknown> & { name: string }
-type Entry = { definition: Definition, location: string, hadCredentialHeader?: boolean }
+type Entry = {
+  definition: Definition
+  location: string
+  hadCredentialHeader?: boolean
+  header?: { parent: object, finding: Finding }
+}
 type Delta = { status: 'COMPARED', added: number, changed: number, removed: number }
 export interface ToolLists {
   tools: number
@@ -48,7 +53,9 @@ const messages = {
 type Rule = keyof typeof messages
 function warn(scan: Scan, rule: Rule, location: string, point?: Point, detail = '') {
   scan.counts.WARN++
-  scan.findings.push({ rule, severity: 'WARN', location, message: detail + messages[rule], ...(point && { point }) })
+  const finding: Finding = { rule, severity: 'WARN', location, message: detail + messages[rule], ...(point && { point }) }
+  scan.findings.push(finding)
+  return finding
 }
 
 // Compare parsed JSON in memory. Order matters inside arrays but not for object keys.
@@ -56,20 +63,28 @@ function warn(scan: Scan, rule: Rule, location: string, point?: Point, detail = 
 function compare(scan: Scan, current: Map<string, Entry>, previous: Map<string, Entry>, lines?: SourceLines): Delta {
   const delta: Delta = { status: 'COMPARED', added: 0, changed: 0, removed: 0 }
   const rule = 'TOOL_DEFINITION_CHANGE'
-  for (const [name, { definition, location }] of current) {
+  for (const [name, { definition, location, header }] of current) {
     const old = previous.get(name)
+    if (old && isDeepStrictEqual(old.definition, definition)) continue
+    let point: Point | undefined
+    let detail: string
+    let inputChanged = true
     if (!old) {
       delta.added++
-      warn(scan, rule, location, lines?.get(definition, 'name'), 'Tool added. ' + inputImpact(undefined, definition.inputSchema))
-    } else if (!isDeepStrictEqual(old.definition, definition)) {
+      point = lines?.get(definition, 'name')
+      detail = 'Tool added. '
+    } else {
       delta.changed++
       const fields = ['description', 'title', 'inputSchema', 'outputSchema', 'annotations', 'execution']
         .filter(key => !isDeepStrictEqual(old.definition[key], definition[key]))
-      const point = lines?.get(definition, fields.find(key => key in definition) ?? 'name')
-      const detail = fields.length ? 'Changed ' + fields.join(', ') + '. ' : 'Tool metadata changed. '
-      const impact = fields.includes('inputSchema') ? inputImpact(old.definition.inputSchema, definition.inputSchema) : ''
-      warn(scan, rule, location, point, detail + impact)
+      point = lines?.get(definition, fields.find(key => key in definition) ?? 'name')
+      detail = fields.length ? 'Changed ' + fields.join(', ') + '. ' : 'Tool metadata changed. '
+      inputChanged = fields.includes('inputSchema')
     }
+    const impact = inputChanged ? inputImpact(old?.definition.inputSchema, definition.inputSchema, header?.parent) : undefined
+    const change = warn(scan, rule, location, point, detail + (impact?.detail ?? ''))
+    if (header && impact?.headerChanged)
+      scan.causes.push({ action: 'REVIEW_HEADER', addresses: [header.finding], related: [change] })
   }
   for (const [name, { definition, location, hadCredentialHeader }] of previous) {
     if (current.has(name)) continue
@@ -120,9 +135,12 @@ export function inspectToolLists(scan: Scan, summary: ToolLists, files: string[]
           duplicate = true
           warn(scan, 'TOOL_NAME_COLLISION', location + '.name', lines?.get(tool, 'name'), 'Also declared at ' + first + '. ')
         } else names.set(tool.name, location)
-        if (previous) current.set(tool.name, { definition: tool, location })
+        const entry: Entry = { definition: tool, location }
+        if (previous) current.set(tool.name, entry)
         for (const [signal, rule] of [[signals.instruction, 'TOOL_INSTRUCTION'], [signals.header, 'TOOL_HEADER_EXPOSURE']] as const) {
-          if (signal) warn(scan, rule, location + '.' + signal.field, lines?.get(signal.parent, signal.key))
+          if (!signal) continue
+          const finding = warn(scan, rule, location + '.' + signal.field, lines?.get(signal.parent, signal.key))
+          if (rule === 'TOOL_HEADER_EXPOSURE') entry.header = { parent: signal.parent, finding }
         }
       }
       if (!trusted) {
