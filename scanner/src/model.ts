@@ -34,7 +34,7 @@ export interface Options {
 }
 
 export interface RemoteAuth {
-  client: 'Gemini CLI' | 'LibreChat' | 'Codex' | 'OpenCode'
+  client: 'Gemini CLI' | 'Qwen Code' | 'LibreChat' | 'Codex' | 'OpenCode'
   invalid?: boolean
   clientSecret?: { key: 'clientSecret' | 'client_secret', value: string }
   endpoints?: { key: 'authorizationUrl' | 'authorization_url' | 'tokenUrl' | 'token_url', value: string }[]

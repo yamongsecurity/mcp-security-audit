@@ -354,7 +354,7 @@ export function checkServer(
   }
   checkApprovals(server, policy, add, broadScope)
 
-  checkProxy(launchInfo, context, args, options, envLocation, add)
+  checkProxy(launchInfo, network, context, args, options, envLocation, add)
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
     if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly && /[\\/]/.test(o.source)))

@@ -774,6 +774,7 @@ test('OAuth authorization and token endpoints check transport and credentials in
   }
   for (const [client, field, authorizationField, callback] of [
     ['Gemini CLI', 'tokenUrl', 'authorizationUrl', 'redirectUri'],
+    ['Qwen Code', 'tokenUrl', 'authorizationUrl', 'redirectUri'],
     ['LibreChat', 'token_url', 'authorization_url', 'redirect_uri'],
   ]) {
     const location = key => 'Test mcpServers[1].oauth.' + key
@@ -797,10 +798,10 @@ test('OAuth authorization and token endpoints check transport and credentials in
     const oauth = { [field]: token, [authorizationField]: token }
     const expected = [insecure(authorizationField), insecure(field)]
     assert.deepEqual(scan(client, { url, oauth }), expected)
-    if (client === 'Gemini CLI') assert.deepEqual(scan(client, { url, oauth: { ...oauth, enabled: false } }), expected)
+    if (field === 'tokenUrl') assert.deepEqual(scan(client, { httpUrl: url, oauth: { ...oauth, enabled: false } }), expected)
     assert.deepEqual(scan(client, { command: 'node', oauth }), [])
     assert.deepEqual(scan(client, { url, oauth: { [callback]: token } }), [])
-    const otherKeys = client === 'Gemini CLI' ? { token_url: token, authorization_url: token } :
+    const otherKeys = field === 'tokenUrl' ? { token_url: token, authorization_url: token } :
       { tokenUrl: token, authorizationUrl: token }
     assert.deepEqual(scan(client, { url, oauth: otherKeys }), [])
     for (const other of ['Cursor', 'Codex', null]) assert.deepEqual(scan(other, { url, oauth }), [])
@@ -811,11 +812,13 @@ test('OAuth authorization and token endpoints check transport and credentials in
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ mcpServers: {
     demo: { url, oauth: { authorizationUrl: [], tokenUrl: 'http://DEMO_TOKEN_HOST_PRIVATE.invalid/token' } },
   } }))
-  const cli = execute(['--json', '--client', 'gemini-cli', '--path', 'settings.json'], dir)
-  assert.equal(cli.status, 2)
-  const report = JSON.parse(cli.stdout)
-  assert.equal(report.coverage.status, 'PARTIAL')
-  assert.deepEqual(report.findings.map(f => f.rule), ['INSECURE_REMOTE_URL'])
+  for (const id of ['gemini-cli', 'qwen-code']) {
+    const cli = execute(['--json', '--client', id, '--path', 'settings.json'], dir)
+    assert.equal(cli.status, 2)
+    const report = JSON.parse(cli.stdout)
+    assert.equal(report.coverage.status, 'PARTIAL')
+    assert.deepEqual(report.findings.map(f => f.rule), ['INSECURE_REMOTE_URL'])
+  }
 })
 
 test('Gemini CLI and LibreChat use the same credential rules across discovery and conventional paths', t => {
@@ -1758,6 +1761,14 @@ test('client adapters preserve physical credential, launch and package evidence 
       "OPENAPI_MCP_HEADERS = '" + notionHeaders + "'"], [['UNMAINTAINED', 2], ['REMOTE_SECRET', 4]]],
     ['gemini-cli', 'json', ['{"mcpServers":{"demo":{"httpUrl":"https://host.invalid","oauth":{',
       '"enabled":true,', '"tokenUrl":"http://DEMO_HOST_PRIVATE.invalid/token"}}}}'], [['INSECURE_REMOTE_URL', 3]]],
+    ['qwen-code', 'json', ['{"mcpServers":{"demo":{"httpUrl":"https://host.invalid","oauth":{',
+      '"authorizationUrl":"http://DEMO_HOST_PRIVATE.invalid/login",', '"clientSecret":"DEMO_SECRET_PRIVATE"}}}}'],
+      [['INSECURE_REMOTE_URL', 2], ['REMOTE_SECRET', 3]]],
+    ['cursor', 'json', ['{"mcpServers":{"demo":{"command":"mcpo","args":["--type=sse","--header",',
+      JSON.stringify('{"X-API-Key":"DEMO_TOKEN_PRIVATE"}') + ',"--","https://host.invalid"]}}}'], [['ARG_SECRET', 2]]],
+    ['cursor', 'json', ['{"mcpServers":{"demo":{"command":"node","args":[',
+      '"--no-use-env-proxy","app.js","--token",', '"DEMO_TOKEN_PRIVATE"],"env":{"HTTPS_PROXY":"p","NODE_USE_ENV_PROXY":"1"}}}}'],
+      [['ARG_SECRET', 3], ['PROXY_REVIEW', 2]]],
     ['librechat', 'yaml', ['mcpServers:', '  demo:', '    url: https://host.invalid', '    oauth:',
       '      redirect_uri: http://localhost/callback', '      token_url: http://DEMO_HOST_PRIVATE.invalid/token'],
       [['INSECURE_REMOTE_URL', 6]]],
@@ -2772,6 +2783,18 @@ test('bridge, --require-proxy, NO_PROXY=* and runtime proxy controls', () => {
   ])
   assert.deepEqual(rules('node', ['app.js'], { NO_PROXY: '*' }), ['PROXY_REVIEW'])
   assert.deepEqual(rules('node', ['--use-env-proxy', 'app.js'], { HTTP_PROXY: 'p' }), [])
+  const on = '--use-env-proxy', off = '--no-use-env-proxy'
+  for (const [flags, options, enabled] of [
+    [[on, off], on, false], [[off, on], off, true], [[off], on, false], [[on], off, true],
+    [[], on + ' ' + off, false], [[], off + ' ' + on, true], [[], off, false],
+  ]) assert.deepEqual(rules('node', [...flags, 'app.js'], { ...optedIn, NODE_OPTIONS: options }),
+    enabled ? [] : ['PROXY_REVIEW'])
+  for (const [options, enabled] of [
+    ['"--use-env-proxy"', true], ['--use_env_proxy', true], ['--title="demo --use-env-proxy title"', false],
+    ['--title --use-env-proxy', false],
+  ]) assert.deepEqual(rules('node', ['app.js'], { HTTP_PROXY: 'p', NODE_OPTIONS: options }),
+    enabled ? [] : ['PROXY_REVIEW'])
+  assert.deepEqual(rules('mcp-remote', ['https://example.invalid', '--header-command', '--enable-proxy']), ['PROXY_REVIEW'])
   assert.deepEqual(
     rules('npx', ['other@1.2.3'], { HTTPS_PROXY: 'p', NODE_OPTIONS: '--use-env-proxy' }),
     [],
@@ -3474,6 +3497,71 @@ test('bridge header references are distinguishable from literal header values', 
     ['ARG_SECRET'],
   )
 })
+
+test('bridge credentials use the invoked tool, transport and value syntax', () => {
+  const url = 'https://host.invalid/mcp'
+  const secret = 'DEMO_SECRET_PRIVATE'
+  const ref = '${DEMO_TOKEN_PRIVATE}'
+  const header = JSON.stringify({ Authorization: 'Bearer ' + secret })
+  const info = '--static-oauth-client-info'
+  const aws = 'mcp-proxy-for-aws-cli@1.0.0'
+  const cases = [
+    ['mcpo', ['-k', ref, '--type', 'sse', '-H', header, '--', url], [1, 5]],
+    ['uvx', ['mcpo==1.0.0', '--server-type=streamable-http', '--header=' + header, '--', url], [2]],
+    ['python3', ['-m', 'mcpo', '--type=streamable_http', '-H' + header, '--', url], [3]],
+    ['mcpo', ['--type', 'sse', '--header', JSON.stringify({ Authorization: 'Bearer ' + ref }), '--', url], []],
+    ['mcpo', ['--header', header, '--', 'demo'], []],
+    ['mcpo', ['--type', 'sse', '--', url, '-H', header], []],
+    ['mcpo', ['--type', 'sse', '--config', 'local.json', '-H', header], []],
+    ['uvx', ['--from', 'mcpo', 'other', '--type', 'sse', '-H', header, '--', url], []],
+    ['npx', ['mcpo', '--type', 'sse', '-H', header, '--', url], []],
+    ['mcp-remote', [url, info, JSON.stringify({ client_id: 'public', client_secret: secret })], [2]],
+    ['mcp-remote', [url, info, JSON.stringify({ client_secret: ref })], []],
+    ['mcp-remote', [url, info, '@DEMO_FILE_PRIVATE'], []],
+    ['npx', ['supergateway', '--sse', url, '--oauth2Bearer=' + ref], [3]],
+    ['supergateway', ['--sse', url, '--oauthClientSecret', secret], [3]],
+    ['supergateway', ['--sse', url, '--oauthClientSecretFile', 'DEMO_FILE_PRIVATE'], []],
+    ['other', ['--oauth2Bearer', secret, info, JSON.stringify({ client_secret: secret })], []],
+    ['uvx', [aws, url, '--header', 'x-api-key=' + secret, '--header=x-token=' + secret + '='], [3, 4]],
+    ['mcp-proxy-for-aws', [url, '--header', 'x-token=Bearer ' + ref, '--metadata', 'x-api-key=' + secret], []],
+    ['mcp-proxy-for-aws', [url, '--header', 'x-note=API_KEY=demo'], []],
+    ['npx', [aws, url, '--header', 'x-api-key=' + secret], []],
+    ['uvx', ['--from', aws, 'other', url, '--header', 'x-api-key=' + secret], []],
+  ]
+  for (const [command, args, positions] of cases) {
+    const report = inspect({ mcpServers: { demo: { command, args } } }, 'Test')
+    assert.equal(report.invalid, 0)
+    assert.doesNotMatch(JSON.stringify(report), /DEMO_|\.invalid/)
+    assert.deepEqual(report.findings.filter(f => f.rule === 'ARG_SECRET').map(f => [f.severity, f.location, f.value]),
+      positions.map(i => ['HIGH', 'Test mcpServers[1].args[' + i + ']', '<redacted>']), command)
+  }
+  for (const [command, header] of [
+    ['mcp-proxy', value => ['--headers', 'X-Link', value]],
+    ['mcp-proxy-for-aws', value => ['--header', 'X-Link=' + value]],
+  ]) {
+    const link = 'http://example.invalid'
+    assert.deepEqual(rules(command, [url, ...header(link)]), [])
+    assert.deepEqual(rules(command, [url, ...header(link + '?token=demo')]), ['REMOTE_SECRET'])
+  }
+})
+
+test('malformed inline bridge JSON keeps other evidence and reports partial coverage', t => {
+  const dir = temp(t)
+  for (const [command, args, rules] of [
+    ['mcpo', ['--type', 'sse', '-H', '{"Bad":42,"X-Token":"DEMO_TOKEN_PRIVATE"}', '--', 'http://host.invalid'],
+      ['ARG_SECRET', 'INSECURE_REMOTE_URL']],
+    ['mcp-remote', ['https://host.invalid', '--static-oauth-client-info', '{', '--client-credentials',
+      '--token-endpoint', 'http://auth.invalid', '--enable-proxy'], ['INSECURE_REMOTE_URL']],
+    ['mcp-remote', ['https://host.invalid', '--static-oauth-client-info', '{"client_secret":false}', '--enable-proxy'], []],
+  ]) {
+    fs.writeFileSync(path.join(dir, 'sample.json'), JSON.stringify({ mcpServers: { demo: { command, args } } }))
+    const cli = execute(['--json', '--path', 'sample.json'], dir)
+    assert.equal(cli.status, 2)
+    const report = JSON.parse(cli.stdout)
+    assert.equal(report.coverage.status, 'PARTIAL')
+    assert.deepEqual(report.findings.map(f => f.rule), rules)
+  }
+})
 test('managed configs and direct executables are recognized', () => {
   const r = inspect(
     {
@@ -3702,6 +3790,10 @@ test('network baselines compare WebSocket and bridge targets separately from wil
     ws: { url: url.replace('https:', 'wss:') },
     proxy: { command: 'uvx', args: ['mcp-proxy==0.15.2', '-H', 'X-Example', 'ok', url] },
     gateway: { command: 'supergateway', args: ['--sse=' + url] },
+    mcpo: { command: 'mcpo', args: ['--type', 'streamablehttp', '--header', '{}', '--', url] },
+    aws: { command: 'uvx', args: ['mcp-proxy-for-aws-cli', '--profile', 'one', 'two', url, '--header', 'x-demo=1'] },
+    remote: { command: 'mcp-remote', args: ['--header', 'Accept:application/json', url] },
+    unrelated: { command: 'npx', args: ['mcp-proxy-for-aws', url] },
     listener: { command: 'mcpo', args: ['--host', host, '--', 'demo'] },
   })
   const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
@@ -3711,8 +3803,8 @@ test('network baselines compare WebSocket and bridge targets separately from wil
   assert.deepEqual(run().comparison.changes, [])
   save(url + '/new', '0.0.0.0')
   const result = run()
-  assert.equal(result.comparison.added, 3)
-  assert.equal(result.comparison.removed, 3)
+  assert.equal(result.comparison.added, 6)
+  assert.equal(result.comparison.removed, 6)
   assert.equal(result.comparison.expanded, 1)
   assert.deepEqual(result.comparison.changes.find(c => c.rule === 'PERMISSION_EXPANSION').permissions, ['CAPABILITY'])
   const sarif = execute([...args, ...repoArgs], dir)

@@ -1,13 +1,17 @@
-import { runsPythonTool, serverName, type Context, type Launch } from './launch'
+import { nodeOptionsProxy, runsPythonTool, serverName, type Context, type Launch } from './launch'
 import { direct, known } from './packages'
 import { tlsVariables, type AddFinding as Add, type Options } from './model'
 
 type Argument = { index: number, value: string }
+type AuthArgument =
+  | { kind: 'header', key: string, value: string }
+  | { kind: 'headers' | 'clientInfo' | 'secret', value: string }
 
 export interface NetworkLaunch {
   upstream?: Argument
-  tokenUrl?: Argument
-  headerValues?: Set<number>
+  oauthUrl?: Argument
+  authArgs?: Map<number, AuthArgument>
+  enableProxy?: boolean
   wildcard?: number
   tlsDisabled?: number
 }
@@ -34,7 +38,7 @@ const proxyValues = new Set([
 // mcp-proxy uses the first positional argument to choose between a remote
 // upstream and a local listener. Header and environment pairs consume two words.
 function pythonProxy(args: string[], start: number, end: number): NetworkLaunch {
-  const headerValues = new Set<number>()
+  const authArgs = new Map<number, AuthArgument>()
   let target: Argument | undefined
   let tokenUrl: Argument | undefined
   let host: Argument | undefined
@@ -49,7 +53,8 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
     }
     if (arg === '--headers' || arg === '-H' || arg === '--env' || arg === '-e' || arg === '--named-server') {
       if (i + 2 >= end) break
-      if (arg === '--headers' || arg === '-H') headerValues.add(i + 2)
+      if (arg === '--headers' || arg === '-H')
+        authArgs.set(i + 2, { kind: 'header', key: args[i + 1], value: args[i + 2] })
       if (arg === '--named-server') named = true
       i += 2
       continue
@@ -73,8 +78,92 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
   }
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 }
   if (target && /^https?:\/\//.test(target.value))
-    return { headerValues, upstream: target, tokenUrl, tlsDisabled }
-  return { headerValues, wildcard: target || named ? wildcard(host ?? legacyHost) : undefined }
+    return { authArgs, upstream: target, oauthUrl: tokenUrl, tlsDisabled }
+  return { authArgs, wildcard: target || named ? wildcard(host ?? legacyHost) : undefined }
+}
+
+// mcp-remote removes header options and their values before taking the first
+// argument as the server URL and checking for the proxy switch.
+function mcpRemote(args: string[], start: number): NetworkLaunch {
+  const authArgs = new Map<number, AuthArgument>()
+  let upstream: Argument | undefined
+  let oauthUrl: Argument | undefined
+  let enableProxy = false
+  for (let i = start; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--header' || arg === '--header-command' || arg === '--header-file') {
+      i++
+      continue
+    }
+    upstream ??= { index: i, value: arg }
+    if (arg === '--enable-proxy') enableProxy = true
+    if (i + 1 >= args.length) continue
+    if (arg === '--static-oauth-client-info')
+      authArgs.set(i + 1, { kind: 'clientInfo', value: args[i + 1] })
+    if (arg === '--token-endpoint' || arg === '--authorization-server')
+      oauthUrl = { index: i + 1, value: args[i + 1] }
+  }
+  return { upstream, oauthUrl, enableProxy, authArgs }
+}
+
+const awsValues = new Set([
+  '--service', '--region', '--log-level', '--retries', '--timeout', '--connect-timeout',
+  '--read-timeout', '--write-timeout', '--tool-timeout',
+])
+
+function awsProxy(args: string[], start: number, end: number): NetworkLaunch {
+  const authArgs = new Map<number, AuthArgument>()
+  let upstream: Argument | undefined
+  let profileUrl: Argument | undefined
+  for (let i = start; i < end; i++) {
+    const arg = args[i]
+    if (!arg.startsWith('-')) {
+      upstream ??= { index: i, value: arg }
+      continue
+    }
+    // The AWS parser recovers a trailing URL consumed by --profile, but
+    // --metadata collects only key=value pairs and does not set HTTP headers.
+    if (arg === '--profile' || arg === '--metadata') {
+      while (i + 1 < end && !args[i + 1].startsWith('-')) i++
+      if (arg === '--profile' && args[i].includes('://')) profileUrl = { index: i, value: args[i] }
+      continue
+    }
+    const { key, index, value } = option(args, i, end)
+    if (key === '--header') {
+      const eq = value.indexOf('=')
+      if (eq > 0) authArgs.set(index, { kind: 'header', key: value.slice(0, eq).trim(), value: value.slice(eq + 1) })
+      i = index
+    } else if (awsValues.has(key)) i = index
+  }
+  if (!upstream && args[end + 1]) upstream = { index: end + 1, value: args[end + 1] }
+  return { upstream: upstream ?? profileUrl, authArgs }
+}
+
+function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
+  const authArgs = new Map<number, AuthArgument>()
+  const headers: Argument[] = []
+  let host: Argument | undefined
+  let config = false
+  let remote = false
+  for (let i = start; i < end; i++) {
+    const arg = args[i]
+    if (!arg.startsWith('-')) continue
+    const { key, value, index } = /^-[Hk]./.test(arg)
+      ? { key: arg.slice(0, 2), value: arg.slice(2), index: i }
+      : option(args, i, end)
+    if (key === '--host' || key === '-h') host = { index, value }
+    if (key === '--config' || key === '-c') config = Boolean(value)
+    if (key === '--type' || key === '--server-type') remote = /^(sse|streamable[-_]?http)$/.test(value)
+    if (key === '--header' || key === '-H') headers.push({ index, value })
+    if (key === '-k') authArgs.set(index, { kind: 'secret', value })
+  }
+  const target = args[end + 1]
+  let upstream: Argument | undefined
+  if (!config && remote && target) {
+    upstream = { index: end + 1, value: target }
+    for (const { index, value } of headers) authArgs.set(index, { kind: 'headers', value })
+  }
+  return { upstream, authArgs, wildcard: config || target ? wildcard(host) : undefined }
 }
 
 // Inspect only options owned by the recognized executable, before any child
@@ -86,51 +175,59 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   const name = serverName(launch, args)
   const browser = name === '@playwright/mcp'
   const gateway = name === 'supergateway'
-  if (!proxy && !mcpo && !browser && !gateway) return {}
+  if (name === 'mcp-remote') return mcpRemote(args, launch.offset)
+  const aws = runsPythonTool(launch, args, 'mcp-proxy-for-aws') || runsPythonTool(launch, args, 'mcp-proxy-for-aws-cli')
+  if (!proxy && !mcpo && !browser && !gateway && !aws) return {}
   const start = launch.offset
   const separator = args.indexOf('--', start)
   const end = separator < 0 ? args.length : separator
   if (proxy) return pythonProxy(args, start, end)
+  if (aws) return awsProxy(args, start, end)
+  if (mcpo) return mcpoLaunch(args, start, end)
 
+  const authArgs = new Map<number, AuthArgument>()
   let host: Argument | undefined
   let upstream: Argument | undefined
   let output: string | undefined
+  let inactive = false
   let stdio = false
   let config = false
   let tlsDisabled: number | undefined
-  let listen = mcpo && Boolean(args[end + 1])
+  let listen = false
   for (let i = start; i < end; i++) {
     const arg = args[i]
     if (browser && arg === '--ignore-https-errors') tlsDisabled = i
     if (!arg.startsWith('-')) continue
     const { key, value, index } = option(args, i, end)
-    if (key === '--host' || (mcpo && key === '-h')) host = { value, index }
-    if (mcpo && (key === '--config' || key === '-c') && value) listen = true
+    if (key === '--host') host = { value, index }
     if (browser && key === '--port') listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535
     if (gateway) {
+      if (key === '--oauth2Bearer' || key === '--oauthClientSecret')
+        authArgs.set(index, { kind: 'secret', value })
       if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) &&
-          (arg.includes('=') || args[i + 1] !== 'false')) return {}
+          (arg.includes('=') || args[i + 1] !== 'false')) inactive = true
       if (key === '--config') config = Boolean(value)
       if (key === '--stdio') stdio = Boolean(value)
       if (key === '--sse' || key === '--streamableHttp' || key === '--streamable-http') {
-        if (upstream) return {}
+        if (upstream) inactive = true
         upstream = { value, index }
       }
       if (key === '--outputTransport' || key === '--output-transport') output = value
     }
   }
   if (gateway) {
+    if (inactive) return { authArgs }
     // --host overrides the file, but --config rejects per-server transport flags.
     if (config) {
-      if (stdio || upstream || output !== undefined) return {}
+      if (stdio || upstream || output !== undefined) return { authArgs }
       listen = true
     } else {
-      if (stdio ? upstream : !upstream?.value) return {}
+      if (stdio ? upstream : !upstream?.value) return { authArgs }
       listen = output === undefined ? stdio : ['sse', 'streamableHttp', 'ws'].includes(output)
     }
     if (host?.value === '[::]') host.value = '::'
   }
-  return { upstream, wildcard: listen ? wildcard(host) : undefined, tlsDisabled }
+  return { upstream, authArgs, wildcard: listen ? wildcard(host) : undefined, tlsDisabled }
 }
 
 type EnvLocation = (...keys: (string | undefined)[]) => string
@@ -164,18 +261,15 @@ const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']
 const noProxyKeys = ['NO_PROXY', 'no_proxy']
 
 export function checkProxy(
-  launchInfo: Launch, context: Context, args: string[], options: Options, envLocation: EnvLocation, add: Add,
+  launchInfo: Launch, network: NetworkLaunch, context: Context, args: string[], options: Options, envLocation: EnvLocation, add: Add,
 ) {
   const { env, host } = context
   const name = serverName(launchInfo, args)
   const { runner, containerEnv } = launchInfo
   const value = (key: string) => env[key] ?? host[key]
   const proxy = proxyKeys.find(k => value(k)?.trim())
-  const nodeEnabled =
-    value('NODE_USE_ENV_PROXY') === '1' ||
-    (value('NODE_OPTIONS') ?? '').split(/\s+/).includes('--use-env-proxy') ||
-    launchInfo.useEnvProxy
-  const bridgeEnabled = name === 'mcp-remote' && args.includes('--enable-proxy', launchInfo.offset)
+  const option = nodeOptionsProxy(value('NODE_OPTIONS') ?? '')
+  const nodeEnabled = launchInfo.proxyFlag?.enabled ?? option ?? (value('NODE_USE_ENV_PROXY') === '1')
   const nodeLauncher = nodeLaunchers.has(runner)
   const unknownNode = !known.has(name) && nodeLauncher
   // Node uses the first nonempty lower-case value before the upper-case one.
@@ -191,7 +285,14 @@ export function checkProxy(
       undefined, containerBypass ? undefined : wildcardNoProxy)
   } else if (options.requireProxy && !proxy && (direct.has(name) || unknownNode)) {
     add('WARN', 'PROXY_REVIEW', envLocation(...proxyKeys), 'No HTTP_PROXY or HTTPS_PROXY found. Check the launch environment.')
-  } else if ((direct.has(name) || (proxy && unknownNode)) && !nodeEnabled && !bridgeEnabled) {
+  } else if ((direct.has(name) || (proxy && unknownNode)) && !nodeEnabled && !network.enableProxy) {
+    const flag = launchInfo.proxyFlag
+    if (flag || option === false) {
+      add('WARN', 'PROXY_REVIEW', flag ? '.args[' + flag.index + ']' : envLocation('NODE_OPTIONS'),
+        'Node proxy opt-in is explicitly disabled. Review the launch options and proxy routing.',
+        undefined, flag ? undefined : 'NODE_OPTIONS')
+      return
+    }
     add(
       'WARN',
       'PROXY_REVIEW',
