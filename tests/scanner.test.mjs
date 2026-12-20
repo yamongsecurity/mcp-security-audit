@@ -2614,6 +2614,11 @@ test('inline code warnings are limited to interpreter options and never echo the
   for (const [command, args] of [
     ['node', ['-e', 'void 0']],
     ['node', ['--eval=void 0']],
+    ['bun', ['--print=1']],
+    ['bun', ['--preload', './init.js', '-e', '1']],
+    ['env', ['bun', '--eval', '1']],
+    ['python3', ['-c', '--unsafe']],
+    ['python3', ['-c', '--insecure']],
     ['node', ['-p', '1']],
     ['python3', ['-I', '-c', 'pass']],
     ['python3.12', ['-cpass']],
@@ -2622,6 +2627,11 @@ test('inline code warnings are limited to interpreter options and never echo the
   ]) assert.deepEqual(rules(command, args), ['INLINE_CODE'])
   assert.deepEqual(rules('node', ['--', '-e', 'app.js']), [])
   assert.deepEqual(rules('node', ['app.js', '-e', 'value']), [])
+  assert.deepEqual(rules('bun', ['run', './app.ts', '--eval', '1']), [])
+  assert.deepEqual(rules('bun', ['x', 'demo@1.0.0', '-e', '1']), [])
+  assert.deepEqual(rules('bun', ['test', '/tmp/fixture.ts']), [])
+  assert.deepEqual(rules('bun', ['--smol', 'run', '/tmp/demo.ts']), ['TEMP_EXECUTABLE'])
+  assert.deepEqual(rules('bun', ['--cwd', '/tmp', '/opt/file.ts', '/tmp/data']), [])
   assert.deepEqual(rules('python3', ['-m', 'demo', '-c', 'config.ini']), [])
   assert.deepEqual(rules('npx', ['demo@1.0.0', '-c', 'config.ini']), [])
   const dir = temp(t)
@@ -2960,12 +2970,12 @@ test('remote HTTP/SSE URLs, headers, container privileges, shell pipes, TLS and 
   assert.deepEqual(rules('node', ['server.js'], { NODE_TLS_REJECT_UNAUTHORIZED: '0' }), [
     'TLS_DISABLED',
   ])
-  for (const flag of ['-A', '--allow-all', '--allow-write']) {
+  for (const flag of ['-A', '--allow-all', '--allow-write', '-W']) {
     for (const prefix of [[], ['run', '--config', './deno.json']]) {
       const server = { command: 'deno', args: [...prefix, flag, 'server.ts'] }
       const result = inspect({ servers: { a: server } }, 'Test')
       assert.deepEqual(result.findings.map(f => [f.rule, f.severity, f.location]),
-        [['UNSAFE_CAPABILITY', flag === '--allow-write' ? 'WARN' : 'HIGH', 'Test servers[1].args[' + prefix.length + ']']])
+        [['UNSAFE_CAPABILITY', flag === '--allow-write' || flag === '-W' ? 'WARN' : 'HIGH', 'Test servers[1].args[' + prefix.length + ']']])
       assert.deepEqual(rules('deno', [...prefix, 'server.ts', flag]), [])
     }
   }
@@ -3067,6 +3077,10 @@ test('unpinned write context requires write access on the same launch', () => {
     ['docker', ['run', '-v', '/work:/app', 'demo'], true],
     ['docker', ['run', '-v', 'cache:/app', 'demo'], false],
     ['docker', ['run', '-v', '/work:/app:ro', 'demo'], false],
+    ['docker', ['container', 'run', '--mount', 'type=bind,src=/work,dst=/data,readonly=t', 'demo'], false],
+    ['docker', ['run', '--mount', 'type=bind,src=/work,dst=/data,ro,readonly=false', 'demo'], true],
+    ['docker', ['run', '--mount', 'type=bind,"src=/work,ro,folder",dst=/data', 'demo'], true],
+    ['podman', ['run', '--mount', 'type=bind,src=/work,dst=/data,rw=false', 'demo'], false],
     ['podman', ['run', '--mount', 'type=bind,src=/work,dst=/app', 'demo'], true],
     ['podman', ['run', '--mount', 'type=bind,src=/work,dst=/app,readonly', 'demo'], false],
     ['podman', ['run', 'demo', '-v', '/work:/app'], false],
@@ -3703,6 +3717,56 @@ test('permission comparisons distinguish narrower roots, new tools, enablement a
   emit(1)
   servers({ a: docker('--pid=host', '--privileged'), b: { command: 'custom', args: ['--no-sandbox', '--unsafe'] } })
   assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['CAPABILITY'], ['CAPABILITY']])
+})
+
+test('container commands keep host options, image and server flags separate', () => {
+  for (const runner of ['docker', 'podman']) {
+    const context = runner === 'docker' ? '--context' : '--connection'
+    for (const prefix of [['container'], [context, 'run'], [context + '=local', 'container']]) {
+      const launch = (...args) => rules(runner, [...prefix, 'run', ...args])
+      assert.deepEqual(launch('--label', '--unsafe', '--network', 'host', 'demo:1'), ['DOCKER_HOST_NET'])
+      assert.deepEqual(launch('demo:1', '--privileged', '--no-sandbox'), ['UNSAFE_CAPABILITY'])
+      assert.deepEqual(launch('-v', '/etc:/data:ro', 'demo:1'), ['DOCKER_PRIVILEGED'])
+    }
+    for (const [key, value] of [['--cpuset-cpus', '0'], ['--health-cmd', 'true'], ['--cidfile', './id'],
+      ['--cpu-quota', '10000'], ['--dns-search', 'example.invalid']]) {
+      assert.deepEqual(rules(runner, ['run', key, value, '--privileged', 'demo:1']), ['DOCKER_PRIVILEGED'])
+      assert.deepEqual(rules(runner, ['run', 'demo:1', key, value, '--privileged']), [])
+    }
+    assert.deepEqual(rules(runner, ['exec', 'run', '--privileged', 'demo:1']), [])
+    assert.deepEqual(rules(runner, ['--help', 'run', '--privileged', 'demo:1']), [])
+  }
+  assert.deepEqual(rules('docker', ['--context=prod', 'run', '--mount',
+    'type=bind,"source=/etc/a,b",dst=/repo,readonly', 'demo:1']), ['DOCKER_PRIVILEGED'])
+  assert.deepEqual(rules('docker', ['run', '--mount', 'type=bind,src=/etc,src=/work,dst=/data', 'demo:1']), [])
+  assert.deepEqual(rules('docker', ['run', '--mount', 'type=bind,src=/work,src=/etc,dst=/data', 'demo:1']), ['DOCKER_PRIVILEGED'])
+})
+
+test('Deno aliases preserve the capability in the baseline only before the entry point', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const save = (...args) => servers({ demo: { command: 'deno', args: ['run', ...args] } })
+  save('app.ts', '-W')
+  emit()
+  save('-W', 'app.ts')
+  assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['CAPABILITY']])
+  emit()
+  save('--allow-write', 'app.ts')
+  assert.deepEqual(run().comparison.changes, [])
+})
+
+test('container baselines compare bind modes and normalize equivalent launcher options', t => {
+  const { servers, emit, run } = comparisonFixture(t)
+  const mount = 'type=bind,src=/work,dst=/data'
+  for (const [command, readonly] of [['docker', 'ro=1'], ['podman', 'rw=false']]) {
+    const save = (...args) => servers({ demo: { command, args: [...args, 'demo:1'] } })
+    save('run', '-v', '/work:/data:ro')
+    emit()
+    save('container', 'run', '--mount', mount + ',' + readonly)
+    assert.deepEqual(run().comparison.changes, [])
+    emit()
+    save('run', '--read-only', '--mount', mount)
+    assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['DIRECTORY']])
+  }
 })
 
 test('container baselines distinguish isolation, device grants and environment sources without reading files', t => {

@@ -315,15 +315,14 @@ export function checkServer(
       'Set MEMORY_FILE_PATH to a private absolute path. Relative paths resolve from the server directory.',
     )
 
-  // Host option values can look like server flags. Keep the original argument indexes.
-  const serverFlagStart = launchInfo.containerOptions || launchInfo.launcherOnly ? offset : 0
-  checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add)
+  // Runtime option values and inline code are not server flags.
+  checkTransport(args, offset, launchInfo, network, context, envLocation, add)
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
   let broad = launchInfo.denoWriteIndex ?? -1
   const capabilities: number[] = []
   args.forEach((arg, i) => {
-    if (i < serverFlagStart) return
+    if (i < offset && i !== launchInfo.denoAllIndex && i !== launchInfo.denoWriteIndex) return
     const flag = arg.toLowerCase()
     if (i === launchInfo.denoAllIndex || ['--dangerously-skip-permissions', '--no-sandbox', '--unsafe'].includes(flag)) {
       if (unrestricted < 0) unrestricted = i

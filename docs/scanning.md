@@ -446,6 +446,20 @@ Path checks recognize both `/etc` and `/private/etc` as well as the macOS aliase
 
 The scanner interprets options in their launch context. For example, `-p` selects a Python interpreter in [uv tool run](https://docs.astral.sh/uv/reference/cli/#uv-tool-run) and a package in [npx](https://docs.npmjs.com/cli/v11/commands/npm-exec/). For Docker and Podman, the scanner checks host options before the image. A server argument following the image cannot grant the container host network access.
 
+### Runtime and container option boundaries
+
+The scanner recognizes Docker and Podman `run` and `container run` forms, along with selected global connection options and resource or health-check options before the image. For example, `docker --context local container run --cpuset-cpus 0 --privileged example.invalid/mcp:1` requests a privileged container. After the image, `--privileged` belongs to the server process. Server-level checks still apply there. These checks are based on recognized command syntax and do not connect to an engine.
+
+For `-v` and `--volume`, the scanner records `:ro` and `:rw` modes. For `--mount type=bind`, it reads the source and explicit `ro` or `readonly` boolean. The [Docker CLI parser](https://github.com/docker/cli/blob/9c9704fb147369d830af882b781928936bfd94ad/opts/mount.go#L25-L80) accepts Go boolean values such as `ro=1` and `readonly=t`. The [Podman parser](https://github.com/podman-container-tools/podman/blob/3c558105028b70830fc29552b6d2edd7d65b7f52/pkg/specgenutil/volumes.go#L354-L383) also accepts `rw=false`, which makes that bind read-only. Both engines treat `ro` as read-only and `ro=false` as writable. Named volumes do not reveal their host source. `docker run --read-only` only makes the container root filesystem read-only. Each host bind mount has its own mode.
+
+A sensitive host bind mount can trigger `DOCKER_PRIVILEGED` (HIGH) even when read-only. The baseline records a read-only mount as a read grant and a writable mount as both read and write grants. An explicit transition from read-only to writable can therefore trigger `PERMISSION_EXPANSION` (`DIRECTORY`). The scanner does not infer child-mount behavior from recursive bind options or the host kernel.
+
+For [Deno](https://docs.deno.com/runtime/reference/permissions/), `-W` aliases `--allow-write`. An unrestricted write permission produces the existing `UNSAFE_CAPABILITY` (WARN). A scoped path such as `-W=./data` does not receive that broad-permission warning. The option applies before the entry point. The same flag after the entry point is an application argument.
+
+[Bun](https://bun.sh/docs/runtime#general-execution-options) `-e` / `--eval` and `-p` / `--print` receive `INLINE_CODE` (WARN) when used before an entry point. The inline program is not scanned for additional runtime flags. A local Bun entry file in a temporary or Downloads directory receives `TEMP_EXECUTABLE` (HIGH). For `bun run ./server.ts`, arguments after the script belong to the application. The scanner does not inspect `package.json` scripts to infer which file they run.
+
+Older baselines can record a different target for a container alias or launcher form. A newly recognized container can also add `DIRECTORY` or `CAPABILITY` grants to the comparison. Review the launch and permission details before saving a fresh baseline. See [baseline changes](policy.md#runtime-and-container-baselines).
+
 ## Troubleshooting
 
 | What you see | What to check |

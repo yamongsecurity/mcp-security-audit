@@ -73,6 +73,8 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `ENV_WRAPPER` | WARN | `env -S` 등으로 묶인 명령을 명확히 해석하기 어렵습니다. 실행 파일과 각 인자를 분리해 적으세요. |
 | `UNPINNED` | WARN | 패키지 버전이나 컨테이너 이미지가 고정되지 않았습니다. 검토한 정확한 버전 또는 이미지 다이제스트를 지정하세요. |
 
+Deno `-W`는 `--allow-write`의 별칭입니다. 쓰기 권한이 제한되지 않으면 WARN이며, 특정 경로로 제한하면 광범위 권한 경고를 내지 않습니다. Bun의 `-e`, `--eval`, `-p`, `--print` 인라인 코드는 WARN입니다. 임시 폴더나 다운로드 폴더의 Bun 시작 파일은 HIGH입니다. 시작 파일 뒤의 인자는 앱 인자로 취급하며, `package.json` 스크립트에서 실행 대상을 추론하지 않습니다.
+
 ## 연결과 컨테이너
 
 | 규칙 | 심각도 | 확인할 설정과 조치 |
@@ -89,11 +91,13 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `DOCKER_CAPABILITY` | WARN | `--cap-add`로 `NET_ADMIN`, `SYS_PTRACE`, `SYS_MODULE`, `SYS_RAWIO`, `DAC_READ_SEARCH` 중 하나를 추가합니다. 필요한 권한만 부여하세요. 기존 `ALL`과 `SYS_ADMIN`은 HIGH입니다. |
 | `DOCKER_ENV_PASSTHROUGH` | INFO / WARN | `--env-file`은 INFO, Podman의 `--env-host` 또는 `--env '*'` 전체 전달은 WARN입니다. 이 규칙은 파일을 열거나 환경변수 값을 조회하지 않습니다. 필요한 변수만 전달하세요. 단일 `--env KEY=value`는 이 규칙에 해당하지 않습니다. |
 
-Docker·Podman의 `run` 명령에서 이미지 이름 앞에 오는 옵션을 검사합니다. 옵션 값은 서버 플래그로 해석하지 않습니다. 이미지 이름 뒤의 인자는 서버에 전달되는 값으로 봅니다.
+Docker와 Podman의 `run`과 `container run`을 지원합니다. 전역 연결 옵션과 `--cpuset-cpus`, `--health-cmd` 같은 일부 실행 옵션은 이미지 앞에서 확인합니다. 이미지 뒤의 인자는 서버에 전달되는 값으로 봅니다.
 
 `GIT_SSL_NO_VERIFY`는 값이 `0`이나 `false`여도 Git의 인증서 검증을 끕니다. 검증을 복원하려면 변수를 제거하세요.
 
 [기준선](../policy.md#how-changes-are-matched)은 Unix 장치의 호스트 경로와 요청 권한(`r`, `w`, `m`, 기본값 `rwm`)을 비교합니다. 그 밖의 장치 식별자와 환경 파일 경로는 입력한 문자열을 기준으로 비교합니다. Podman의 `--env-host`와 `--env '*'`는 같은 권한입니다. 권한 정보는 솔트를 적용한 해시로 저장합니다. 이전 v1 기준선에 없던 권한은 설정을 바꾸지 않아도 확대 경고가 나올 수 있으므로, 설정을 검토한 후 기준선을 갱신하세요.
+
+바인드 마운트의 명시적 읽기 전용·쓰기 가능 모드는 기준선 비교에 반영합니다. 민감한 호스트 경로는 읽기 전용이어도 HIGH입니다. 컨테이너 루트 파일시스템을 읽기 전용으로 해도 호스트 바인드 마운트까지 읽기 전용이 되지는 않습니다. 자세한 내용은 [실행 환경과 컨테이너 옵션](../scanning.md#runtime-and-container-option-boundaries)을 참고하세요.
 
 ## 패키지와 공급망
 

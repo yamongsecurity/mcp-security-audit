@@ -1,20 +1,8 @@
 import path from 'node:path'
 import { binaries, known } from './packages'
-import { pathPrefixColon, type PathSyntax } from './filesystem'
+import type { PathSyntax } from './filesystem'
+import { parseContainerLaunch, type ContainerOption } from './container'
 import type { Environment } from './model'
-
-type ContainerAccess =
-  | { kind: 'privileged' | 'host-pid' | 'host-network' | 'host-ipc' | 'host-env' }
-  | { kind: 'device' | 'profile' | 'cap' | 'env-file', value: string }
-  | { kind: 'mount', source: string, readOnly: boolean }
-
-type ContainerOption = ContainerAccess & {
-  index: number
-  valueIndex: number
-}
-
-export const tlsVariables = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY']
-const containerNetworkVariables = new Set([...tlsVariables, 'NO_PROXY', 'no_proxy'])
 
 export type PackageSpec = {
   ecosystem: 'npm' | 'PyPI'
@@ -107,111 +95,9 @@ function pinnedGitSource(source: string, uv: boolean) {
   }
 }
 
-const containerValueFlags = new Set([
-  '-v', '--volume', '--mount', '-e', '--env', '--env-file', '--network', '--net',
-  '--name', '-w', '--workdir', '-u', '--user', '-p', '--publish', '--entrypoint',
-  '--cap-add', '--cap-drop', '--pid', '--ipc', '--uts', '--security-opt', '--label',
-  '--add-host', '--dns', '--platform', '--pull', '--cpus', '--cpu-shares', '--memory', '-m',
-  '--memory-swap', '--pids-limit', '--shm-size', '--ulimit', '--tmpfs', '--device', '--group-add',
-  '--hostname', '-h', '--restart', '--runtime', '--gpus', '--userns', '--log-driver', '--log-opt',
-  '--label-file', '-l', '--network-alias', '--volumes-from', '--stop-signal', '--stop-timeout',
-])
-
-function mountSource(key: string, spec: string, syntax: PathSyntax) {
-  if (key === '--mount') {
-    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
-    if (type && type !== 'bind') return ''
-    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? ''
-  }
-  let separator = spec.indexOf(':')
-  if (separator >= 0 && pathPrefixColon(spec.slice(0, separator), spec.slice(separator + 1), syntax))
-    separator = spec.indexOf(':', separator + 1)
-  return separator < 0 ? '' : spec.slice(0, separator)
-}
-
-// Findings and baseline grants share this interpretation of host options.
-// Keep only the evidence needed for review. Never resolve a file or device.
-function containerAccess(runner: string, key: string, value: string, syntax: PathSyntax): ContainerAccess | undefined {
-  const enabled = /^(?:true|1|t)$/i.test(value)
-  if (key === '--privileged' && enabled) return { kind: 'privileged' }
-  if (key === '--pid' && value.toLowerCase() === 'host') return { kind: 'host-pid' }
-  if (key === '--ipc' && value.toLowerCase() === 'host') return { kind: 'host-ipc' }
-  if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') return { kind: 'host-network' }
-  if (key === '--cap-add') return { kind: 'cap', value: value.toUpperCase().replace(/^CAP_/, '') }
-  if (key === '--security-opt' && ['seccomp=unconfined', 'apparmor=unconfined', 'label=disable'].includes(value))
-    return { kind: 'profile', value }
-  if (key === '--device' && value.trim()) return { kind: 'device', value }
-  if (key === '--env-file' && value.trim()) return { kind: 'env-file', value }
-  if (runner === 'podman' && ((key === '--env-host' && enabled) ||
-    ((key === '-e' || key === '--env') && value === '*'))) return { kind: 'host-env' }
-  if (key === '--mount' || key === '--volume' || key === '-v') {
-    const readOnly = key === '--mount' ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value)
-      : /(?:^|,)ro(?:,|$)/.test(value.split(':').at(-1)!)
-    return { kind: 'mount', source: mountSource(key, value, syntax), readOnly }
-  }
-}
-
 type Assignment = (key: string, value: string, index: number) => void
 
-type LaunchOptions = { onAssignment: Assignment, syntax: PathSyntax }
-
-function parseContainerLaunch(runner: string, args: string[], start: number, { onAssignment, syntax }: LaunchOptions): Launch {
-  if (args[start] !== 'run') {
-    return { name: runner, runner, floating: false, offset: start }
-  }
-  // Parse the host options once. Values and server arguments can look like flags.
-  const containerOptions: ContainerOption[] = []
-  const containerEnv: Launch['containerEnv'] = new Map()
-  let i = start + 1
-  for (; i < args.length; i++) {
-    const a = args[i]
-    if (a === '--') {
-      i++
-      break
-    }
-    if (!a.startsWith('-')) break
-    const index = i
-    const eq = a.indexOf('=')
-    const attached = (a.startsWith('-v') || a.startsWith('-e')) && a.length > 2 && eq !== 2
-    const key = attached ? a.slice(0, 2) : eq === -1 ? a : a.slice(0, eq)
-    let value = ''
-    if (attached) value = a.slice(2)
-    else if (eq !== -1) value = a.slice(eq + 1)
-    else if (key === '--privileged' || key === '--env-host') value = 'true'
-    else if (containerValueFlags.has(key)) value = args[++i] ?? ''
-    if (key === '-e' || key === '--env') {
-      // A later bare name replaces a literal assignment with an unknown host value.
-      const equal = value.indexOf('=')
-      if (equal < 0) containerEnv.delete(value)
-      else {
-        const name = value.slice(0, equal)
-        const raw = value.slice(equal + 1)
-        onAssignment(name, raw, i)
-        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: raw })
-      }
-    }
-    const access = containerAccess(runner, key, value, syntax)
-    if (access) containerOptions.push({ ...access, index, valueIndex: i })
-  }
-  const image = args[i] || ''
-  const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image)
-  const lastSlash = image.lastIndexOf('/')
-  const tagSegment = image.slice(lastSlash + 1)
-  const colonIdx = tagSegment.indexOf(':')
-  const tag = colonIdx >= 0 ? tagSegment.slice(colonIdx + 1).replace(/@sha256:[a-f0-9]{64}$/i, '') : ''
-  const floating = Boolean(image) && !digestPinned && (!tag || tag.toLowerCase() === 'latest')
-  const baseImage = tagSegment.split(/[:@]/)[0] || runner
-  const mappedName = binaries.get(baseImage) || baseImage
-  return {
-    name: mappedName,
-    targetIndex: i,
-    runner,
-    floating,
-    offset: i + 1,
-    containerOptions,
-    containerEnv,
-  }
-}
+export type LaunchOptions = { onAssignment: Assignment, syntax: PathSyntax }
 
 export const pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/
 
@@ -263,6 +149,10 @@ const nodeValueFlags = new Set([
   '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file',
   '--env-file-if-exists', '--conditions', '-C', '--inspect-port', '--title',
 ])
+const bunValueFlags = new Set([
+  '--cwd', '--env-file', '--config', '-c', '--preload', '--require', '--import', '-r', '--title',
+])
+const bunSwitches = new Set(['--smol', '--silent', '--watch', '--hot', '--bun', '--no-env-file', '--if-present'])
 const denoValueFlags = new Set([
   '--config', '-c', '--import-map', '--lock', '--cert', '--location',
 ])
@@ -289,10 +179,17 @@ function scriptLaunch(runner: string, args: string[], start: number): Launch {
   const base: Launch = { runner, name: runner, floating: false, offset: start }
   const uv = runner === 'uv'
   const node = runner === 'node'
+  const bun = runner === 'bun'
+  let bunRun = false
   if (uv) i++
   const python = pythonBin.test(runner)
   while (i < args.length) {
     const flag = args[i]
+    if (bun && !bunRun && flag === 'run') {
+      bunRun = true
+      i++
+      continue
+    }
     if (flag === '--') {
       i++
       break
@@ -302,11 +199,17 @@ function scriptLaunch(runner: string, args: string[], start: number): Launch {
       const module = (args[i + 1] || '').replaceAll('_', '-')
       return { ...base, name: module, offset: i + 2 }
     }
-    if ((python && flag.startsWith('-c')) || (node && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag))) {
+    if ((python && flag.startsWith('-c')) || ((node || bun) && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag))) {
       const joined = python ? flag.length > 2 : flag.includes('=')
       const codeIndex = joined ? i : i + 1
       const code = joined ? flag.slice(python ? 2 : flag.indexOf('=') + 1) : args[codeIndex]
       return { ...base, inlineIndex: code?.trim() ? i : undefined, offset: codeIndex + 1 }
+    }
+    if (bun) {
+      const key = flag.split('=', 1)[0]
+      if (bunValueFlags.has(key)) {
+        if (flag === key) i++
+      } else if (!bunSwitches.has(key)) return base
     }
     if (node && flag === '--use-env-proxy') base.useEnvProxy = true
     if (node && nodeValueFlags.has(flag)) i++
@@ -317,6 +220,9 @@ function scriptLaunch(runner: string, args: string[], start: number): Launch {
   if (uv && pythonBin.test(basename(args[i] || '').toLowerCase()))
     return scriptLaunch('python', args, i + 1)
   const entry = args[i] || ''
+  // Bare names after "bun run" may be package scripts. Never consult package.json.
+  if (bun && !/^(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])/i.test(entry) &&
+    (bunRun || !/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry))) return base
   const name = node ? nodePackage(entry) : uv ? basename(entry) : ''
   return { ...base, name: name || runner, scriptIndex: i, targetIndex: i, offset: i + 1 }
 }
@@ -387,7 +293,8 @@ export function launch(command: string, args: string[], start: number, options: 
     }
   }
   const runner = bin.toLowerCase()
-  if (runner === 'node' || pythonBin.test(runner) || (runner === 'uv' && args[start] === 'run'))
+  if (runner === 'node' || pythonBin.test(runner) || (runner === 'uv' && args[start] === 'run') ||
+    (runner === 'bun' && args[start] !== 'x'))
     return scriptLaunch(runner, args, start)
   if (shellBins.has(runner) && runner !== 'cmd') {
     const shell = { name: runner, runner, floating: false, offset: start }
@@ -422,10 +329,9 @@ export function launch(command: string, args: string[], start: number, options: 
       const flag = args[i++]
       if (flag === '--') break
       if (flag === '-A' || flag === '--allow-all') denoAllIndex = i - 1
-      if (flag === '--allow-write') denoWriteIndex = i - 1
-      // The capability rule only counts unrestricted long-form grants.
-      // For context also recognize scoped grants, declining mixed allow/deny sets.
-      if (flag === '-W' || /^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true
+      if (flag === '--allow-write' || flag === '-W') denoWriteIndex = i - 1
+      // Scoped grants contribute write context without a broad capability warning.
+      if (/^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true
       if (flag === '--deny-write' || flag.startsWith('--deny-write=')) denyWrite = true
       if (denoValueFlags.has(flag)) i++
     }

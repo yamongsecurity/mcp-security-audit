@@ -1,6 +1,6 @@
-import { runsPythonTool, serverName, tlsVariables, type Context, type Launch } from './launch'
+import { runsPythonTool, serverName, type Context, type Launch } from './launch'
 import { direct, known } from './packages'
-import type { AddFinding as Add, Options } from './model'
+import { tlsVariables, type AddFinding as Add, type Options } from './model'
 
 type Argument = { index: number, value: string }
 
