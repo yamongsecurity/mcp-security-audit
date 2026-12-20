@@ -25,7 +25,6 @@ export interface Launch {
   floating: boolean
   offset: number
   containerOptions?: ContainerOption[]
-  privilegedIndex?: number
   containerEnv?: Map<string, { index: number, value: string }>
   denoAllIndex?: number
   denoWriteIndex?: number

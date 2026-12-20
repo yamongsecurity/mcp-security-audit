@@ -15,7 +15,7 @@
 | `BROAD_FILE_APPROVAL` | 공식 파일시스템 서버가 넓거나 민감한 경로를 포함하고 파일 내용을 읽거나 변경하는 도구를 자동 승인합니다. 클라이언트의 제외 설정과 서버의 읽기 전용 설정을 고려합니다. | [접근 경로](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md)와 자동 승인 범위를 줄이세요. |
 | `BROAD_DIRECTORY_APPROVAL` | 넓거나 민감한 경로에서 파일 내용을 읽거나 실제 쓰기를 허용하는 도구는 자동 승인하지 않지만, 디렉터리 목록·트리·검색·메타데이터 조회 도구를 자동 승인합니다. 서버가 읽기 전용이어도 적용됩니다. | 접근 경로와 자동 승인할 디렉터리 조회 도구를 줄이세요. |
 | `UNPINNED_WRITE` | 버전이 고정되지 않은 실행 대상에 쓰기 가능한 경로가 있습니다. 파일시스템 서버 폴더, Deno 쓰기 권한, 호스트 바인드 마운트를 확인하세요. 호스트의 현재 폴더(`.`)나 부모 폴더(`..`)를 마운트해도 포함됩니다. | 패키지 버전이나 이미지 다이제스트를 고정하고 필요한 경로에만 쓰기를 허용하세요. |
-| `UNPINNED_PRIVILEGED` | Docker 또는 Podman 이미지 버전이 고정되지 않았고, 같은 실행에서 `--privileged`를 명시했습니다. `latest` 이외의 태그나 SHA-256 다이제스트가 있는 이미지는 제외합니다. | 이미지 다이제스트를 고정하고 꼭 필요하지 않다면 `--privileged`를 제거하세요. |
+| `UNPINNED_PRIVILEGED` | Docker 또는 Podman 이미지 버전이 고정되지 않았고, 마지막 유효한 `--privileged` 옵션이 특권 모드를 켭니다. `latest` 이외의 태그나 SHA-256 다이제스트가 있는 이미지는 제외합니다. | 이미지 다이제스트를 고정하고 꼭 필요하지 않다면 `--privileged`를 제거하세요. |
 | `TLS_DISABLED_CREDENTIAL` | MCP 브리지의 HTTPS 연결에서 인증정보를 설정했으며 TLS 인증서 검증을 명시적으로 껐습니다. 예를 들어 Python `mcp-proxy`의 검증 해제 옵션 또는 Node의 `mcp-remote`·Supergateway에서 `NODE_TLS_REJECT_UNAUTHORIZED=0`을 설정한 경우입니다. | 인증서 검증을 다시 켜고 신뢰할 인증서를 설정하세요. 브리지 옵션은 [인증정보 검사 안내](../scanning.md#bridge-credentials)를 참고하세요. |
 | `CLEARTEXT_CREDENTIAL` | 루프백 외부의 HTTP·WS MCP 주소나 확인된 브리지의 HTTP 연결 대상에 인증정보가 설정돼 있습니다. URL에 직접 적은 비밀값과 인증 헤더 또는 변수 참조를 포함합니다. | HTTPS·WSS를 사용하고 [토큰 전송 요건](https://www.rfc-editor.org/rfc/rfc6750#section-5.2)을 확인하세요. 브리지별 옵션은 [인증정보 검사 안내](../scanning.md#bridge-credentials)를 참고하세요. |
 | `NEW_TARGET_CREDENTIAL` | 기준선 비교에서 새 직접 연결 대상 또는 확인된 브리지 원격 대상이나 추가 인스턴스에 인증정보가 설정된 것을 발견했습니다. HTTPS 대상도 포함합니다. | 기준선 갱신 전 새 대상과 인증정보 수신 범위가 맞는지 확인하세요. |
@@ -37,7 +37,7 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
-| `TOOL_INSTRUCTION` | WARN | 도구 제목·설명, `annotations.title`, 중첩된 입력·출력 스키마의 제목·설명에서 영어·한국어·일본어·중국어 간체·스페인어의 일부 지시 패턴을 찾습니다. draft-07 `dependencies`에 포함된 스키마도 검사합니다. 예시로 인용된 문구와 금지 표현은 문맥에 따라 제외합니다. 같은 설명에 별도 지시가 있으면 경고할 수 있습니다. 보고서에 원문이 표시되지 않으므로 원래 정의에서 의도를 확인하세요. |
+| `TOOL_INSTRUCTION` | WARN | 도구 제목·설명, `annotations.title`, 중첩된 입력·출력 스키마의 제목·설명에서 영어·한국어·일본어·중국어 간체·스페인어의 일부 지시 패턴을 찾습니다. 비밀번호·접근 토큰·개인 키 등 비밀정보를 직접 공개하라는 지시도 확인합니다. draft-07 `dependencies`에 포함된 스키마도 검사합니다. 예시로 인용된 문구와 금지 표현은 문맥에 따라 제외합니다. 같은 설명에 별도 지시가 있으면 경고할 수 있습니다. 보고서에 원문이 표시되지 않으므로 원래 정의에서 의도를 확인하세요. |
 | `TOOL_NAME_COLLISION` | WARN | 하나 이상의 도구 목록에서 대소문자까지 같은 이름을 찾았습니다. 클라이언트가 어느 서버의 도구를 호출할지 확인하고, 지원된다면 이름 충돌을 해소하세요. 대소문자를 구분하며 실제 호출 대상을 판정하지 않습니다. |
 | `TOOL_HEADER_EXPOSURE` | WARN | 비밀번호·토큰 등 민감한 입력 필드가 `x-mcp-header`로 HTTP 헤더 전달을 선언합니다. 필요성을 확인하고 비밀정보의 헤더 전달을 피하세요. 실제 값 제공이나 전송 여부는 확인하지 않습니다. |
 | `TOOL_DEFINITION_CHANGE` | WARN | 이전 목록과 비교해 도구가 추가·삭제됐거나 같은 이름의 도구 정의가 변경됐습니다. 클라이언트에서 원본 변경을 검토한 뒤 새 사본을 승인하세요. 같은 서버·권한 범위의 완전한 목록끼리 비교해야 합니다. 변경 자체는 악의성이나 유효 권한을 증명하지 않습니다. |
@@ -86,7 +86,7 @@ Deno `-W`는 `--allow-write`의 별칭입니다. 쓰기 권한이 제한되지 �
 | `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY` 지정, `--insecure`, `--no-check-certificate`, mcp-proxy 원격 접속의 `--no-verify-ssl`·`--verify-ssl false`, Playwright MCP의 `--ignore-https-errors`, Docker·Podman에 명시적으로 전달한 관련 환경변수 등이 TLS 검증을 끕니다. 해당 설정을 제거하고 신뢰할 인증서를 구성하세요. |
 | `PROXY_REVIEW` | WARN | [`--require-proxy`의 환경변수 누락 검사](../scanning.md#proxy-checks)는 지정된 Node 도구와 사용자 정의 Node 실행에 적용합니다. Python 스크립트 직접 실행에서도 `NO_PROXY=*` 우회는 경고합니다. Node에서는 명령행 옵션이 `NODE_OPTIONS`보다 우선하고, `NODE_OPTIONS`가 `NODE_USE_ENV_PROXY`보다 우선합니다. 따라서 `--no-use-env-proxy`는 프록시 사용을 끕니다. 목록에 단독 `*`가 있으면 모든 주소를 우회하며, 소문자 `no_proxy`가 우선합니다. `--enable-proxy`는 mcp-remote에만 인정합니다. 설정만으로 실제 통신 경로를 알 수 없습니다. |
 | `WILDCARD_BIND` | WARN | [수신 모드](../scanning.md#listeners-bridges-and-tls-settings)의 mcp-proxy·mcpo·Playwright MCP·Supergateway가 `0.0.0.0` 또는 `::`로 모든 인터페이스에서 연결을 받도록 요청합니다. 로컬 연결만 필요하면 `127.0.0.1` 또는 `::1`을 사용하세요. 기존 기준선에는 수신 범위가 없을 수 있어 첫 비교에서 확대 경고가 나올 수 있습니다. 실제 외부 접속 가능 여부나 인증 상태는 판정하지 않습니다. |
-| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리, 지원되는 XDG Git 자격증명 경로는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
+| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. 이미지 앞의 [마지막 유효한 `--privileged` 설정](../scanning.md#runtime-and-container-option-boundaries)이 특권 모드를 켜면 해당 옵션에 한 번만 경고합니다. Git 자격증명 파일과 이를 포함하는 디렉터리, 지원되는 XDG Git 자격증명 경로는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
 | `DOCKER_HOST_NET` | WARN | 컨테이너가 호스트 네트워크를 사용합니다. 독립된 네트워크로 실행할 수 있는지 검토하세요. |
 | `DOCKER_SECURITY_PROFILE` | HIGH | `--security-opt`에서 `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`을 찾습니다. 격리를 유지하고 필요한 경우 범위를 제한한 프로필을 검토하세요. 호스트의 실제 프로필 적용 상태는 확인하지 않습니다. |
 | `DOCKER_DEVICE` | WARN | `--device`로 호스트 장치 연결을 요청합니다. 불필요하면 제거하고, 필요하면 장치와 접근 모드를 제한하세요. 실제 장치나 접근 가능 여부는 검사하지 않습니다. |

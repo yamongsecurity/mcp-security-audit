@@ -75,6 +75,8 @@ Older scanners could split an OpenCode reference such as `{env:XDG_CONFIG_HOME}`
 
 ### Runtime and container baselines
 
+If a previous configuration enabled and then disabled `--privileged`, an older baseline can still contain the grant. That record can hide a later `CAPABILITY` expansion when the option is enabled again. Review the original configuration and recapture the approved, unprivileged baseline with the updated scanner. Direct HIGH findings still apply independently. See [runtime option handling](scanning.md#runtime-and-container-option-boundaries).
+
 A first comparison with an older baseline can report `NEW_SERVER` for `docker container run` or `podman container run`. A newly recognized Bun script can appear as a removed target and a new server. An inline Bun program has an ambiguous target. A corrected bind-mount mode can add a `DIRECTORY` grant, and Deno `-W` can add a `CAPABILITY` grant. Review the image, entry point and requested permissions before capturing a fresh baseline. A baseline does not hide direct configuration findings such as `DOCKER_PRIVILEGED` or `UNSAFE_CAPABILITY`.
 
 ## Policy format
