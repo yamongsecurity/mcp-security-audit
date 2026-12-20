@@ -11814,6 +11814,7 @@ var credential = /(?:^|[_-])(?:password|passwd|secret|credentials?|authorization
 var publicToken = /(?:^|[_-])(?:page|cursor|continuation|pagination|public|max)[_-]?token$/i;
 var headerToken = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
 var headerTypes = /* @__PURE__ */ new Set(["string", "integer", "boolean"]);
+var headerKey = "x-mcp-header";
 var schemaMaps = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"];
 var schemaLists = ["allOf", "anyOf", "oneOf", "prefixItems"];
 var singleSchemas = [
@@ -11830,6 +11831,10 @@ var singleSchemas = [
   "else",
   "contentSchema"
 ];
+function credentialInput(name) {
+  const parameter = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+  return credential.test(parameter) && !publicToken.test(parameter);
+}
 function toolSignals(tool) {
   const signals = { invalid: false };
   const headers = /* @__PURE__ */ new Set();
@@ -11840,16 +11845,14 @@ function toolSignals(tool) {
     else if (!signals.instruction && suspiciousInstruction(text)) signals.instruction = { parent, key, field };
   }
   function header(node, name) {
-    const key = "x-mcp-header";
-    const value = node[key];
+    const value = node[headerKey];
     if (name === void 0 || typeof value !== "string" || !headerToken.test(value) || headers.has(value.toLowerCase()) || typeof node.type !== "string" || !headerTypes.has(node.type)) {
       signals.invalid = true;
       return;
     }
     headers.add(value.toLowerCase());
-    const parameter = name.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
-    if (!signals.header && credential.test(parameter) && !publicToken.test(parameter))
-      signals.header = { parent: node, key, field: "inputSchema" };
+    if (!signals.header && credentialInput(name))
+      signals.header = { parent: node, key: headerKey, field: "inputSchema" };
   }
   function schema4(node, field, reachable = false, name) {
     if (typeof node === "boolean") return;
@@ -11859,7 +11862,7 @@ function toolSignals(tool) {
     }
     annotation(node, "title", field);
     annotation(node, "description", field);
-    if (field === "inputSchema" && "x-mcp-header" in node) header(node, reachable ? name : void 0);
+    if (field === "inputSchema" && headerKey in node) header(node, reachable ? name : void 0);
     for (const key of schemaMaps) {
       const children = node[key];
       if (children === void 0) continue;
@@ -11888,6 +11891,67 @@ function toolSignals(tool) {
   schema4(tool.inputSchema, "inputSchema", true);
   if (tool.outputSchema !== void 0) schema4(tool.outputSchema, "outputSchema");
   return signals;
+}
+var impacts = {
+  credentialRetargeted: "A credential-like input maps to a different HTTP header.",
+  introducedMapped: "A new credential-like input maps to an HTTP header.",
+  credentialMapped: "An existing credential-like input now maps to an HTTP header.",
+  introduced: "New credential-like input.",
+  required: "A credential-like input was added to the required list.",
+  retargeted: "An input maps to a different HTTP header.",
+  mapped: "An input now maps to an HTTP header.",
+  credentialUnmapped: "A credential-like input no longer maps to an HTTP header.",
+  removedMapped: "A credential-like input with an HTTP header mapping was removed or disabled.",
+  unmapped: "An input no longer maps to an HTTP header.",
+  relaxed: "A credential-like input was removed from the required list.",
+  removed: "A credential-like input was removed or disabled."
+};
+function requiredNames(node) {
+  const names2 = isMap2(node) ? node.required : void 0;
+  if (names2 === void 0) return /* @__PURE__ */ new Set();
+  if (Array.isArray(names2) && names2.every((name) => typeof name === "string")) return new Set(names2);
+}
+function headerName(node) {
+  const value = isMap2(node) && node[headerKey];
+  return typeof value === "string" ? value.toLowerCase() : void 0;
+}
+function inputImpact(previous, current) {
+  const changes = /* @__PURE__ */ new Set();
+  function visit3(before, after) {
+    const left = isMap2(before) && isMap2(before.properties) ? before.properties : void 0;
+    const right = isMap2(after) && isMap2(after.properties) ? after.properties : void 0;
+    if (!left && !right) return;
+    const wasRequired = requiredNames(before);
+    const nowRequired = requiredNames(after);
+    const names2 = /* @__PURE__ */ new Set([...Object.keys(left ?? {}), ...Object.keys(right ?? {})]);
+    for (const name of names2) {
+      const old = left && Object.hasOwn(left, name) ? left[name] : void 0;
+      const next = right && Object.hasOwn(right, name) ? right[name] : void 0;
+      const sensitive2 = credentialInput(name);
+      const from = headerName(old);
+      const to = headerName(next);
+      if (sensitive2 && (old || next) && wasRequired && nowRequired && wasRequired.has(name) !== nowRequired.has(name))
+        changes.add(nowRequired.has(name) ? "required" : "relaxed");
+      if (sensitive2 && next && !old) changes.add(to ? "introducedMapped" : "introduced");
+      else if (sensitive2 && old && !next) changes.add(from ? "removedMapped" : "removed");
+      else if (from !== to) {
+        if (!from) changes.add(sensitive2 ? "credentialMapped" : "mapped");
+        else if (!to) changes.add(sensitive2 ? "credentialUnmapped" : "unmapped");
+        else changes.add(sensitive2 ? "credentialRetargeted" : "retargeted");
+      }
+      visit3(old, next);
+    }
+  }
+  visit3(previous, current);
+  let detail = "";
+  for (const key of Object.keys(impacts)) {
+    if (changes.has(key)) detail += impacts[key] + " ";
+  }
+  if (changes.has("credentialRetargeted") || changes.has("introducedMapped") || changes.has("credentialMapped") || changes.has("retargeted") || changes.has("mapped"))
+    detail += "Check what intermediaries could log before enabling this mapping. ";
+  else if (changes.has("introduced") || changes.has("required"))
+    detail += "Verify why the tool needs this input before supplying it. ";
+  return detail;
 }
 
 // scanner/src/tool-lists.ts
@@ -11924,18 +11988,21 @@ function compare3(scan, current, previous, lines) {
     const old = previous.get(name);
     if (!old) {
       delta.added++;
-      warn2(scan, rule, location, lines?.get(definition, "name"), "Tool added. ");
+      warn2(scan, rule, location, lines?.get(definition, "name"), "Tool added. " + inputImpact(void 0, definition.inputSchema));
     } else if (!isDeepStrictEqual(old.definition, definition)) {
       delta.changed++;
       const fields = ["description", "title", "inputSchema", "outputSchema", "annotations", "execution"].filter((key) => !isDeepStrictEqual(old.definition[key], definition[key]));
       const point = lines?.get(definition, fields.find((key) => key in definition) ?? "name");
-      warn2(scan, rule, location, point, fields.length ? "Changed " + fields.join(", ") + ". " : "Tool metadata changed. ");
+      const detail = fields.length ? "Changed " + fields.join(", ") + ". " : "Tool metadata changed. ";
+      const impact = fields.includes("inputSchema") ? inputImpact(old.definition.inputSchema, definition.inputSchema) : "";
+      warn2(scan, rule, location, point, detail + impact);
     }
   }
-  for (const [name, { definition, location }] of previous) {
+  for (const [name, { definition, location, hadCredentialHeader }] of previous) {
     if (current.has(name)) continue;
     delta.removed++;
-    warn2(scan, rule, location, lines?.get(definition, "name"), "Tool removed. ");
+    const impact = hadCredentialHeader ? "The previous definition mapped a credential-like input to an HTTP header. " : "";
+    warn2(scan, rule, location, lines?.get(definition, "name"), "Tool removed. " + impact);
   }
   return delta;
 }
@@ -11970,7 +12037,7 @@ function inspectToolLists(scan, summary, files, previous, lines) {
         inspected++;
         if (trusted) {
           if (prior.has(tool.name)) duplicate = true;
-          prior.set(tool.name, { definition: tool, location });
+          prior.set(tool.name, { definition: tool, location, hadCredentialHeader: Boolean(signals.header) });
           continue;
         }
         const first = names2.get(tool.name);

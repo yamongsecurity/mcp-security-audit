@@ -44,6 +44,8 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `TOOL_HEADER_EXPOSURE` | WARN | 비밀번호·토큰 등 민감한 입력 필드가 `x-mcp-header`로 HTTP 헤더 전달을 선언합니다. 필요성을 확인하고 비밀정보의 헤더 전달을 피하세요. 실제 값 제공이나 전송 여부는 확인하지 않습니다. |
 | `TOOL_DEFINITION_CHANGE` | WARN | 이전 목록과 비교해 도구가 추가·삭제됐거나 같은 이름의 도구 정의가 변경됐습니다. 클라이언트에서 원본 변경을 검토한 뒤 새 사본을 승인하세요. 같은 서버·권한 범위의 완전한 목록끼리 비교해야 합니다. 변경 자체는 악의성이나 유효 권한을 증명하지 않습니다. |
 
+도구 정의가 바뀌면 인증정보로 보이는 입력이 생겼는지, 필수 입력 목록(`required`)이 바뀌었는지, HTTP 헤더 매핑이 추가·변경·삭제됐는지 먼저 확인하세요. 단순 설명 수정과 헤더 이름의 대소문자 변경은 새 매핑으로 표시하지 않습니다. 매핑이 사라져도 다른 경로로 값이 전달될 수 있습니다. 보고서에는 도구명·입력명·헤더명이 표시되지 않습니다. [입력 변경 검토 예시](../scanning.md#review-tool-input-changes)를 참고하세요.
+
 ## 인증정보
 
 로컬 Notion 서버의 [`OPENAPI_MCP_HEADERS` 설정](../scanning.md#notion-headers-in-environment-values)에 평문 인증정보가 있으면 `REMOTE_SECRET`(HIGH)으로 경고합니다. 일반 헤더와 완전한 변수 참조에는 이 경고가 발생하지 않습니다. JSON이나 헤더 형식이 잘못되면 확인한 경고를 유지하고 `PARTIAL`과 종료 코드 2를 반환합니다. `env.NOTION_TOKEN`은 기존대로 INFO로 안내합니다.

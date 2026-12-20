@@ -63,6 +63,8 @@ These four WARN rules run only when you explicitly select a saved tool list with
 | `TOOL_HEADER_EXPOSURE` · WARN | A sensitive authentication input field declares `x-mcp-header`, which can mirror its supplied value into an HTTP header. | Review whether the header mapping is needed. Avoid marking passwords, tokens or personal data for forwarding. | Checks the schema declaration only. It does not know whether the field was supplied or whether a client uses Streamable HTTP. |
 | `TOOL_DEFINITION_CHANGE` · WARN | A tool was added or removed, or a tool with the same name has a different definition. | Review the definition change in the server and client before accepting the new list. | Requires comparable complete lists from the same server and authorization scope. A change does not establish malicious intent or effective permissions. |
 
+[Review input changes](scanning.md#review-tool-input-changes) before accepting a new definition. Check credential-like fields, changes to their local `required` list and new or changed HTTP header mappings first. A removed mapping does not establish that the tool stopped handling sensitive data. The scanner omits private names.
+
 ## Supply chain
 
 [Package identity and pinning](supply-chain.md#npm-aliases-and-git-sources) use the npm alias target. A supported full Git revision counts as pinned but supplies no registry advisory evidence. `uvx --version` displays the launcher version. Use `uvx tool@1.2.3` to request a package version.
