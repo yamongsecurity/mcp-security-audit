@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Expand [combined risk explanations](docs/rules.md#combined-risk-context) from four to seven. Review automatically approved directory access, privileged launches of unpinned images and credentials on HTTPS bridges with certificate verification disabled. Existing cleartext and new-target findings now account for recognized bridge credentials. Rule counts, severities, exit codes and baseline identities stay the same.
+- Use the [last valid `--privileged` option](docs/scanning.md#runtime-and-container-option-boundaries) for Docker and Podman. Repeated flags produce at most one privilege warning. Canceling the only HIGH can change the exit code from 1 to 0. Review [older baselines](docs/policy.md#runtime-and-container-baselines) that captured an overridden grant.
+- Recognize more direct [requests to disclose credentials](docs/scanning.md#tool-list-snapshots) in five languages, including descriptions inside input and output schemas. The existing `TOOL_INSTRUCTION` warning retains WARN severity.
+
+- Expand [combined risk explanations](docs/rules.md#combined-risk-context) from four to seven. Review automatically approved directory access, privileged launches of unpinned images and credentials on HTTPS bridges with certificate verification disabled. Existing cleartext and new-target findings now account for recognized bridge credentials. Adding context to a finding preserves its rule, severity and baseline identity.
 
 - Check [Qwen Code OAuth settings](docs/scanning.md#oauth-endpoints) and [bridge credentials](docs/scanning.md#bridge-credentials). Plaintext credentials and insecure remote URLs can now produce HIGH findings. Malformed inline authentication JSON can make a scan incomplete. Compare additional bridge destinations in [baselines](docs/policy.md#how-changes-are-matched) and honor explicit Node proxy overrides.
 

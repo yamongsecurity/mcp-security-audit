@@ -147,7 +147,7 @@ function inspectShellAndContainer(
     const value = '.args[' + option.valueIndex + ']'
     if (option.kind === 'privileged' || option.kind === 'host-pid' ||
       (option.kind === 'cap' && (option.value === 'ALL' || option.value === 'SYS_ADMIN'))) {
-      const combined = launchInfo.floating && option.index === launchInfo.privilegedIndex
+      const combined = launchInfo.floating && option.kind === 'privileged'
       const message = 'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.'
       add('HIGH', 'DOCKER_PRIVILEGED', flag,
         combined ? message + ' The image is also unpinned. Pin a reviewed image digest before granting privileges.' : message,

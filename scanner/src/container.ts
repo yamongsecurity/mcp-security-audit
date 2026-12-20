@@ -109,7 +109,6 @@ function volumeMount(spec: string, syntax: PathSyntax) {
 // Keep only the evidence needed for review. Never resolve a file or device.
 function containerAccess(runner: string, key: string, value: string, syntax: PathSyntax): ContainerAccess | undefined {
   const enabled = /^(?:true|1|t)$/i.test(value)
-  if (key === '--privileged' && enabled) return { kind: 'privileged' }
   if (key === '--pid' && value.toLowerCase() === 'host') return { kind: 'host-pid' }
   if (key === '--ipc' && value.toLowerCase() === 'host') return { kind: 'host-ipc' }
   if ((key === '--net' || key === '--network') && value.toLowerCase() === 'host') return { kind: 'host-network' }
@@ -126,6 +125,10 @@ function containerAccess(runner: string, key: string, value: string, syntax: Pat
   }
 }
 
+// Both CLIs use pflag with Go's case-sensitive strconv.ParseBool spellings.
+const enabledBooleans = new Set(['1', 't', 'T', 'true', 'True', 'TRUE'])
+const disabledBooleans = new Set(['0', 'f', 'F', 'false', 'False', 'FALSE'])
+
 export function parseContainerLaunch(runner: string, args: string[], start: number, { onAssignment, syntax }: LaunchOptions): Launch {
   const first = runStart(runner, args, start)
   if (first === undefined) {
@@ -133,7 +136,7 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
   }
   // Parse the host options once. Values and server arguments can look like flags.
   const containerOptions: ContainerOption[] = []
-  let privilegedIndex: number | undefined
+  let privileged: { position: number, index: number } | undefined
   const containerEnv: Launch['containerEnv'] = new Map()
   let i = first
   for (; i < args.length; i++) {
@@ -163,10 +166,20 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
         if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: raw })
       }
     }
+    if (key === '--privileged') {
+      // Docker and Podman use the last valid explicit boolean value.
+      // Keep earlier active evidence if a later value is malformed.
+      if (enabledBooleans.has(value)) privileged = { position: containerOptions.length, index }
+      else if (disabledBooleans.has(value)) privileged = undefined
+      continue
+    }
     const access = containerAccess(runner, key, value, syntax)
-    // Keep all option findings, but only the last switch can establish a combination.
-    if (key === '--privileged') privilegedIndex = access?.kind === 'privileged' ? index : undefined
     if (access) containerOptions.push({ ...access, index, valueIndex: i })
+  }
+  // Insert once in source order, even when multiple switches override each other.
+  if (privileged) {
+    const { position, index } = privileged
+    containerOptions.splice(position, 0, { kind: 'privileged', index, valueIndex: index })
   }
   const image = args[i] || ''
   const digestPinned = /@sha256:[a-f0-9]{64}$/i.test(image)
@@ -184,7 +197,6 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
     floating,
     offset: i + 1,
     containerOptions,
-    privilegedIndex,
     containerEnv,
   }
 }

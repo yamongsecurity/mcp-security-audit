@@ -23,7 +23,7 @@
 | `BROAD_FILE_APPROVAL` | 已识别的 MCP 文件系统服务器使用宽泛或敏感路径，并自动批准读取文件内容或修改文件的工具。会考虑客户端排除项和服务器声明的只读模式。 | 缩小路径和自动批准范围。请查阅官方[文件系统服务器访问选项](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md)。 |
 | `BROAD_DIRECTORY_APPROVAL` | 没有自动批准读取文件内容或实际写入的工具，但在宽泛或敏感路径上自动批准了目录列表、目录树、文件搜索或元数据查询工具。服务器即使声明为只读也会触发。 | 缩小路径，并减少自动批准的目录查询工具。 |
 | `UNPINNED_WRITE` | 未固定版本的启动配置同时声明文件系统服务器可写目录、Deno 写权限或可写的主机 bind 挂载。挂载主机当前目录（`.`）或父目录（`..`）也包括在内。 | 固定软件包版本或镜像摘要，并将写入限制在专用目录。 |
-| `UNPINNED_PRIVILEGED` | 同一次 Docker 或 Podman 启动中显式使用了 `--privileged`，而镜像版本未固定。精确标签或镜像摘要固定的镜像不在此列。 | 固定镜像摘要；如果不需要，请移除 `--privileged`。 |
+| `UNPINNED_PRIVILEGED` | Docker 或 Podman 使用未固定版本的镜像，且最后一个有效的 `--privileged` 选项开启了特权模式。精确标签或镜像摘要固定的镜像不在此列。 | 固定镜像摘要；如果不需要，请移除 `--privileged`。 |
 | `TLS_DISABLED_CREDENTIAL` | MCP 桥接器为 HTTPS 连接配置了认证信息，同时显式关闭 TLS 证书验证。例如 Python `mcp-proxy` 的跳过验证选项，或 Node 中运行 `mcp-remote`、Supergateway 时设置 `NODE_TLS_REJECT_UNAUTHORIZED=0`。 | 重新启用证书验证并配置可信证书。桥接器选项请参阅[认证信息检查说明](../scanning.md#bridge-credentials)。 |
 | `CLEARTEXT_CREDENTIAL` | 非本机 HTTP 或 WS MCP 地址，或已识别桥接器的远程上游地址配置了认证信息。包括 URL 中的明文秘密、认证请求头和变量引用。 | 使用 HTTPS 或 WSS 并核实凭据接收方。桥接器选项请参阅[认证信息检查说明](../scanning.md#bridge-credentials)。 |
 | `NEW_TARGET_CREDENTIAL` | 基线比较发现新的直接目标、已识别桥接器的远程上游目标或额外实例，并配置了认证信息。也包括 HTTPS 目标。 | 接受基线变化前核实新目标及凭据的接收范围。 |
@@ -36,7 +36,7 @@
 
 | 规则 | 检测和建议 |
 | --- | --- |
-| `TOOL_INSTRUCTION` · WARN | 检查工具标题和描述、`annotations.title`，以及嵌套输入/输出架构中的标题和描述，查找部分英语、韩语、日语、简体中文和西班牙语指令模式。也会检查 draft-07 `dependencies` 中的架构值。符合已支持上下文模式的引用性说明和否定表达会被排除，但附近单独的直接指令仍可能触发警告。请复核原始定义。此模式检查不判断意图，报告不会包含匹配文本。 |
+| `TOOL_INSTRUCTION` · WARN | 检查工具标题和描述、`annotations.title`，以及嵌套输入/输出架构中的标题和描述，查找部分英语、韩语、日语、简体中文和西班牙语指令模式。也会检查直接要求公开密码、访问令牌或私钥等凭据的指令，以及 draft-07 `dependencies` 中的架构值。符合已支持上下文模式的引用性说明和否定表达会被排除，但附近单独的直接指令仍可能触发警告。请复核原始定义。此模式检查不判断意图，报告不会包含匹配文本。 |
 | `TOOL_NAME_COLLISION` · WARN | 同一选定服务器列表或多个列表中存在完全相同的工具名。请确认客户端会调用哪个服务器。名称区分大小写，规则不会判定实际调用目标。 |
 | `TOOL_HEADER_EXPOSURE` · WARN | 密码、令牌等敏感认证输入声明了可将值写入 HTTP 请求头的 `x-mcp-header`。请检查是否确有必要。扫描器不会确认是否提供了该值，也不会确认客户端是否发送。 |
 | `TOOL_DEFINITION_CHANGE` · WARN | 与可信旧列表相比，工具被添加或删除，或同名工具的定义发生了变化。请确保两个完整列表来自同一服务器和授权范围，并复核变化后再接受。变化本身不能证明恶意行为或实际权限。 |
@@ -85,7 +85,7 @@ Deno 的 `-W` 是 `--allow-write` 的别名。不受限的写入权限为 WARN�
 
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
-| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力、敏感主机挂载或 Podman API 套接字挂载（例如 `/run/podman/podman.sock`）。只读挂载 Git 凭据文件、父目录或受支持的 XDG Git 凭据路径也会触发此规则。不要向 MCP 服务器暴露容器引擎 API 套接字。 |
+| `DOCKER_PRIVILEGED` | HIGH | 容器请求 privileged、主机 PID、高危能力、敏感主机挂载或 Podman API 套接字挂载（例如 `/run/podman/podman.sock`）。如果镜像名前[最后一个有效的 `--privileged` 选项](../scanning.md#runtime-and-container-option-boundaries)开启了特权模式，该选项只触发一次警告。只读挂载 Git 凭据文件、父目录或受支持的 XDG Git 凭据路径也会触发此规则。不要向 MCP 服务器暴露容器引擎 API 套接字。 |
 | `DOCKER_HOST_NET` | WARN | 容器使用主机网络。优先使用隔离网络，并确认其满足服务需求。 |
 | `DOCKER_SECURITY_PROFILE` | HIGH | 检测 `seccomp=unconfined`、`apparmor=unconfined` 或 `label=disable`。保持容器隔离配置启用；如需例外，请审查范围受限的配置。扫描器不检查主机上的实际配置。 |
 | `DOCKER_DEVICE` | WARN | `--device` 请求访问主机设备。无需时删除映射；需要时限制设备和访问模式。扫描器不检查硬件或实际权限。 |
