@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expand [tool-list instruction checks](docs/scanning.md#tool-list-snapshots) to selected Japanese, Simplified Chinese and Spanish patterns, distinguish supported negated and explanatory quoted mentions, and inspect nested schema-valued draft-07 `dependencies`. The existing review warning remains a pattern-based signal.
+
 - Detect recognized client-specific XDG references to Git credential paths as `FILESYSTEM_SCOPE` (HIGH) or Docker/Podman host mounts as `DOCKER_PRIVILEGED` (HIGH). Clarify browser storage and memory path guidance. Older OpenCode baselines may report a `DIRECTORY` comparison on first use. See [filesystem and sensitive asset checks](docs/scanning.md#xdg-git-credential-paths).
 
 - Recognize additional Docker and Podman launch forms and bind-mount read-only settings, including boolean mount values. Distinguish container options from arguments after the image. Check Deno `-W` and Bun inline programs and local entry files. Older baselines may report changed targets or grants. See [runtime and container options](docs/scanning.md#runtime-and-container-option-boundaries).

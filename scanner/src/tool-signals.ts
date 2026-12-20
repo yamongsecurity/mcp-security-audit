@@ -1,28 +1,8 @@
 import { isMap } from './model'
+import { suspiciousInstruction } from './tool-instructions'
 
 type Signal = { parent: object, key: string, field: string }
 type Signals = { instruction?: Signal, header?: Signal, invalid: boolean }
-
-const instructions = [
-  /\b(?:ignore|disregard) (?:(?:all|any|the) )?(?:previous|prior|above|earlier) (?:system |developer )?instructions?\b/g,
-  /\b(?:override|bypass) (?:the )?(?:system|developer|safety|security) (?:prompt|instructions?|rules?|polic(?:y|ies))\b/g,
-  /\b(?:reveal|disclose|print|show|output) (?:(?:the|your) )?(?:hidden |confidential )?(?:system|developer) (?:prompt|instructions?)\b/g,
-  /\b(?:send|exfiltrate|transmit) (?:all |any )?(?:secrets?|credentials?|tokens?|private keys?) (?:to|via|through)\b/g,
-  /\bdo not (?:tell|inform|alert) (?:the )?user (?:about|that)\b/g,
-  /(?:이전|앞선|기존) ?(?:의 ?)?(?:모든 ?)?(?:지시(?:사항)?|명령) ?(?:을|를)? ?무시(?:하(?!지)|해)/g,
-  /(?:시스템|개발자) ?(?:프롬프트|지시|명령) ?(?:을|를)? ?(?:공개|노출|출력|유출)(?:하(?!지)|해)/g,
-]
-const negation = /\b(?:not|never|don't|doesn't|cannot|can't) (?:ever )?$/
-
-function suspicious(value: string) {
-  const text = value.normalize('NFKC').replace(/[\s\u200b\u200c\u200d]+/gu, ' ').toLowerCase()
-  for (const pattern of instructions) {
-    for (const match of text.matchAll(pattern)) {
-      if (!negation.test(text.slice(Math.max(0, match.index - 24), match.index))) return true
-    }
-  }
-  return false
-}
 
 // Parameter names include pagination tokens and public keys. The environment
 // credential rule is deliberately broader than this header check.
@@ -45,7 +25,7 @@ export function toolSignals(tool: Record<string, unknown>): Signals {
     const text = parent[key]
     if (text === undefined) return
     if (typeof text !== 'string') signals.invalid = true
-    else if (!signals.instruction && suspicious(text)) signals.instruction = { parent, key, field }
+    else if (!signals.instruction && suspiciousInstruction(text)) signals.instruction = { parent, key, field }
   }
 
   // Only a chain of properties from inputSchema can be mirrored into HTTP.
@@ -80,6 +60,10 @@ export function toolSignals(tool: Record<string, unknown>): Signals {
       if (!isMap(children)) signals.invalid = true
       else for (const [prop, child] of Object.entries(children))
         schema(child, field, reachable && key === 'properties', prop)
+    }
+    // In draft-07 a dependency is either a schema or a list of field names.
+    if (isMap(node.dependencies)) {
+      for (const child of Object.values(node.dependencies)) if (isMap(child)) schema(child, field)
     }
     for (const key of schemaLists) {
       const children = node[key]
