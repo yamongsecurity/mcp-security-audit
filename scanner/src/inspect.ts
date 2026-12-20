@@ -7,6 +7,7 @@ import { toolPolicy } from './approvals'
 import { entryLayout, isProjectServer, profileServer, selectServers, type EncodedField } from './profiles'
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
+import { pathSyntax } from './filesystem'
 import { checkSupplyChain, type SupplyEntry } from './supply-chain'
 
 function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
@@ -156,6 +157,8 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
     // a named map or a project map. Keep legacy transport handling separate.
     const groupLayout = client === 'Continue' && (prefix === 'mcpServers' || project !== undefined || prefix === 'server')
       ? 'continue' : selection
+    const portable = (sharedMcp && list === doc) || (client === 'Claude Code' && project !== undefined)
+    const syntax = pathSyntax(origin, options.layout, portable ? 'mcpServers' : container)
     Object.entries(list).forEach(([key, entry], index) => {
       const layout = entryLayout(groupLayout, prefix, entry)
       const checks = layout === options.layout ? options : { ...options, layout }
@@ -185,7 +188,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       const lines = options.lines
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key)
         : serverLocator(lines, list, key, entry, codex, layout))
-      const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate)
+      const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy, syntax }, locate)
       const { launch } = evidence
       if (evidence.invalidHeaders) invalid++
       if (hasMaskedCredentials(server, evidence.network, layout)) incomplete = 'REDACTED_VALUE'

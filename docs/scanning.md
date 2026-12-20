@@ -159,6 +159,21 @@ The scanner uses the platform's application settings directory for paths startin
 
 </details>
 
+### XDG Git credential paths
+
+[Git's credential helper](https://github.com/git/git/blob/2b8f67cf026274450a444a363100d33b45040298/Documentation/git-credential-store.adoc#L47-L56) can store plaintext credentials in the `git/credentials` file under `XDG_CONFIG_HOME`. The scanner checks paths rooted at a recognized reference to that variable followed by `/git` or `/git/credentials`. For example, a Cursor argument of `${env:XDG_CONFIG_HOME}/git` triggers `FILESYSTEM_SCOPE` (HIGH). A project directory such as `./git` does not.
+
+| Configuration | Recognized root |
+| --- | --- |
+| [Cursor](https://cursor.com/docs/context/mcp#config-interpolation) `mcpServers` and [VS Code editor-managed](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#editor-managed-configuration-for-local-harness-compatibility) `servers` | `${env:XDG_CONFIG_HOME}` |
+| [Claude Code](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json), [portable VS Code](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#environment-variable-references) `mcpServers` and [Copilot CLI](#github-copilot-cli) | `${XDG_CONFIG_HOME}` |
+| [OpenCode](https://github.com/anomalyco/opencode/blob/8d164324a1c6db268ae77eede1137b3f82aa4692/services/site/src/docs/content/config.mdx#L576-L580) | `{env:XDG_CONFIG_HOME}` |
+| [Gemini CLI settings](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/cli/src/config/settings.ts#L1026-L1044) | [`$XDG_CONFIG_HOME` and `${XDG_CONFIG_HOME}`](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/cli/src/utils/envVarResolver.ts#L22-L35). The [Windows form](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/docs/tools/mcp-server.md#L192-L206) `%XDG_CONFIG_HOME%` is checked only in `env` values. |
+
+The same HIGH applies to recognized directory-scope variables such as `ALLOWED_DIRECTORIES`. Docker or Podman host bind mounts use `DOCKER_PRIVILEGED` (HIGH), including read-only mounts. Use a dedicated project directory and [review older OpenCode baselines](policy.md#xdg-paths-in-older-baselines).
+
+For a renamed file, specify the client with `--client cursor --path FILE` or the matching [profile](clients.md). The scanner checks declarations across operating systems. It does not expand variables, infer fallback values or check whether a credential file exists. An unidentified configuration gets no XDG-specific finding.
+
 ### GitHub Copilot CLI
 
 The [Copilot CLI project formats](https://github.com/github/docs/blob/509d1d74e9466df5fa749ef96e0b823a3bbcb05a/content/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers.md#L163-L200) allow `mcpServers` or a bare map of names to servers in `.mcp.json` and `.github/mcp.json`. The user file `~/.copilot/mcp-config.json` uses `mcpServers`. For a project file with a different name, use `--client copilot-cli --path FILE --inventory`. A [prepared copy](clients.md#prepared-exports) named `copilot-cli.json` accepts both project formats.

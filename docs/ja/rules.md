@@ -61,9 +61,9 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
+| `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。[対応クライアント形式の XDG 参照](../scanning.md#xdg-git-credential-paths)が `/git` または `/git/credentials` で終わる場合も対象です。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
 | `GIT_SCOPE` | HIGH | `mcp-server-git` に対象リポジトリの制限がありません。意図したリポジトリを `--repository ./checkout` で明示します。 |
-| `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。自分で管理する専用の絶対パスを設定し、ファイル権限を別途確認します。相対パスはサーバーのインストール先を基準に解決されます。 |
+| `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。自分で管理する専用の絶対パスを設定し、ファイル権限を別途確認します。相対パスはサーバーのインストール先を基準に解決されます。実際のファイルやアクセス権は確認しません。 |
 | `AUTO_APPROVE` | HIGH / WARN | `autoApprove`、`alwaysAllow`、Gemini CLI・Qwen Code の `trust: true`、Codex の `approve` を検査します。全体の承認や `writeFile` などの危険な操作は HIGH、一般的なツールだけの承認は WARN です。Gemini CLI・Qwen Code の除外設定と Kiro の無効化ツールを反映します。[除外リストと個別設定](../scanning.md#tool-approval-settings)を確認し、不要な自動承認を解除してください。 |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno の全権限 `-A`、`--allow-all`、`--no-sandbox`、危険な権限回避は HIGH。広範な書き込み許可などは WARN です。隔離を有効にし、必要な権限だけを付与します。 |
 
@@ -91,7 +91,7 @@
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount、Podman API ソケット（例 `/run/podman/podman.sock`）を検出します。Git 認証情報のファイルとその親ディレクトリは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
+| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount、Podman API ソケット（例 `/run/podman/podman.sock`）を検出します。Git 認証情報のファイル、その親ディレクトリ、対応する XDG Git 認証情報パスは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
 | `DOCKER_HOST_NET` | WARN | ホストのネットワーク名前空間を共有する設定を検出します。用途に合う場合は分離されたネットワークを使います。 |
 | `DOCKER_SECURITY_PROFILE` | HIGH | `seccomp=unconfined`、`apparmor=unconfined`、`label=disable` を検出します。隔離を維持し、例外が必要な場合は範囲を限定したプロファイルを確認してください。ホストでの実際の適用状態は確認しません。 |
 | `DOCKER_DEVICE` | WARN | `--device` によるホストデバイスの接続を検出します。不要なら削除し、必要なら対象とアクセスモードを限定してください。デバイスや実効アクセス権は調査しません。 |
@@ -109,7 +109,7 @@ Unix デバイスはホストパスと要求された r/w/m ビットで比較�
 |---|---|---|
 | `RETIRED` | HIGH | 保守終了リストにあるパッケージを検出します。保守中の代替品を評価し、旧宣言を削除します。リストにないことは保守中の証明になりません。 |
 | `UNMAINTAINED` | WARN | 既知の保守状況に関する注意対象を検出します。サポートされる代替手段を評価します。ホスト型サービスの運営者は確認しません。 |
-| `BROWSER_SCOPE` | WARN | `@playwright/mcp` のブラウザー機能に対する確認を促します。プロファイルと利用可能なツールを確認します。隔離モードでも注意喚起は残ります。 |
+| `BROWSER_SCOPE` | WARN | `@playwright/mcp` のブラウザー機能に対する確認を促します。専用の `--user-data-dir` を使い、プロファイルと利用可能なツールを確認します。`--isolated` でも `--storage-state` から cookie と local storage を読み込めるため、注意喚起は残ります。 |
 | `RUNTIME_INSTALL` | WARN | `mcp-server-fetch` で `--no-readability-js` が省かれている状態を検出します。互換性があればオプションを追加し、起動時インストールを抑制します。実際にインストールが起きたかは判断しません。 |
 
 ## 解釈上の注意

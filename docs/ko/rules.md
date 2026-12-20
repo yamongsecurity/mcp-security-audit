@@ -56,9 +56,9 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
-| `FILESYSTEM_SCOPE` | HIGH | 루트, 홈 전체, `~/.ssh`, Git 자격증명이 저장될 수 있는 `~/.git-credentials` 또는 `~/.config/git` 경로가 포함됩니다. 필요한 작업 폴더만 허용하고 목록의 각 경로를 확인하세요. |
+| `FILESYSTEM_SCOPE` | HIGH | 루트, 홈 전체, `~/.ssh`, Git 자격증명이 저장될 수 있는 `~/.git-credentials` 또는 `~/.config/git` 경로가 포함됩니다. [지원되는 클라이언트 형식의 XDG 참조](../scanning.md#xdg-git-credential-paths)가 `/git` 또는 `/git/credentials`로 끝나는 경우도 검사합니다. 필요한 작업 폴더만 허용하세요. |
 | `GIT_SCOPE` | HIGH | `mcp-server-git`에 저장소 범위가 없습니다. `--repository ./checkout`처럼 대상 저장소를 명시하세요. |
-| `MEMORY_PATH` | HIGH | 메모리 서버의 `MEMORY_FILE_PATH`가 비어 있거나 없습니다. 직접 관리하는 전용 절대 경로를 지정하고 실제 파일 권한도 점검하세요. 상대 경로는 서버 설치 폴더를 기준으로 해석됩니다. |
+| `MEMORY_PATH` | HIGH | 메모리 서버의 `MEMORY_FILE_PATH`가 비어 있거나 없습니다. 직접 관리하는 전용 절대 경로를 지정하고 실제 파일 권한도 점검하세요. 상대 경로는 서버 설치 폴더를 기준으로 해석됩니다. 검사기는 경로의 실제 존재 여부나 공개 권한을 확인하지 않습니다. |
 | `AUTO_APPROVE` | HIGH / WARN | `autoApprove`·`alwaysAllow`, Gemini CLI·Qwen Code의 `trust: true`, Codex의 `approve`를 검사합니다. 전체 승인이나 `writeFile` 같은 위험 도구는 HIGH, 일반 도구만 승인하면 WARN입니다. Gemini CLI·Qwen Code의 제외 목록과 Kiro의 비활성 도구를 반영합니다. [도구별 재정의와 제외 목록](../scanning.md#tool-approval-settings)을 확인하고 불필요한 자동 승인을 해제하세요. |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno 전체 권한이나 `--no-sandbox` 등은 HIGH, 광범위한 쓰기 권한 등은 WARN입니다. 격리를 유지하고 필요한 권한만 남기세요. |
 
@@ -81,7 +81,7 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `TLS_DISABLED` | HIGH | `NODE_TLS_REJECT_UNAUTHORIZED=0`, `PYTHONHTTPSVERIFY=0`, `GIT_SSL_NO_VERIFY` 지정, `--insecure`, `--no-check-certificate`, mcp-proxy 원격 접속의 `--no-verify-ssl`·`--verify-ssl false`, Playwright MCP의 `--ignore-https-errors`, Docker·Podman에 명시적으로 전달한 관련 환경변수 등이 TLS 검증을 끕니다. 해당 설정을 제거하고 신뢰할 인증서를 구성하세요. |
 | `PROXY_REVIEW` | WARN | [`--require-proxy`의 환경변수 누락 검사](../scanning.md#proxy-checks)는 지정된 Node 도구와 사용자 정의 Node 실행에 적용합니다. Python 스크립트 직접 실행에서도 `NO_PROXY=*` 우회는 경고합니다. 목록에 단독 `*`가 있으면 모든 주소를 우회하며, Node에서는 소문자 `no_proxy`가 우선합니다. `--enable-proxy`는 mcp-remote에만 인정합니다. 설정만으로 실제 통신 경로를 알 수 없습니다. |
 | `WILDCARD_BIND` | WARN | [수신 모드](../scanning.md#listeners-bridges-and-tls-settings)의 mcp-proxy·mcpo·Playwright MCP·Supergateway가 `0.0.0.0` 또는 `::`로 모든 인터페이스에서 연결을 받도록 요청합니다. 로컬 연결만 필요하면 `127.0.0.1` 또는 `::1`을 사용하세요. 기존 기준선에는 수신 범위가 없을 수 있어 첫 비교에서 확대 경고가 나올 수 있습니다. 실제 외부 접속 가능 여부나 인증 상태는 판정하지 않습니다. |
-| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
+| `DOCKER_PRIVILEGED` | HIGH | Docker·Podman이 특권 모드, 호스트 PID, 강한 권한, 민감한 호스트 경로 또는 Podman API 소켓(예: `/run/podman/podman.sock`)을 요청합니다. Git 자격증명 파일과 이를 포함하는 디렉터리, 지원되는 XDG Git 자격증명 경로는 읽기 전용 연결도 포함합니다. 불필요한 권한을 제거하고 필요한 폴더만 연결하세요. |
 | `DOCKER_HOST_NET` | WARN | 컨테이너가 호스트 네트워크를 사용합니다. 독립된 네트워크로 실행할 수 있는지 검토하세요. |
 | `DOCKER_SECURITY_PROFILE` | HIGH | `--security-opt`에서 `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`을 찾습니다. 격리를 유지하고 필요한 경우 범위를 제한한 프로필을 검토하세요. 호스트의 실제 프로필 적용 상태는 확인하지 않습니다. |
 | `DOCKER_DEVICE` | WARN | `--device`로 호스트 장치 연결을 요청합니다. 불필요하면 제거하고, 필요하면 장치와 접근 모드를 제한하세요. 실제 장치나 접근 가능 여부는 검사하지 않습니다. |
@@ -103,7 +103,7 @@ Docker·Podman의 `run` 명령에서 이미지 이름 앞에 오는 옵션을 �
 | --- | --- | --- |
 | `RETIRED` | HIGH | `@modelcontextprotocol/server-postgres`처럼 지원 종료 목록에 있는 패키지입니다. 유지보수되는 대체 수단을 검토하세요. 버전을 고정해도 이 경고는 남습니다. |
 | `UNMAINTAINED` | WARN | 로컬 `@notionhq/notion-mcp-server`의 유지보수 상태에 대한 경고입니다. 지원되는 연동 방식으로 전환할 수 있는지 확인하세요. |
-| `BROWSER_SCOPE` | WARN | Playwright MCP가 브라우저 기능을 제공합니다. 프로필 격리, 허용 도구, 저장되는 화면 정보를 점검하세요. `--isolated`를 사용해도 경고가 남을 수 있습니다. |
+| `BROWSER_SCOPE` | WARN | Playwright MCP가 브라우저 기능을 제공합니다. 전용 `--user-data-dir`를 사용하고 프로필 격리와 허용 도구를 확인하세요. `--isolated` 세션에도 `--storage-state`로 쿠키와 로컬 저장소를 불러올 수 있어 경고는 유지됩니다. |
 | `RUNTIME_INSTALL` | WARN | `mcp-server-fetch`가 처음 HTML을 처리할 때 의존성을 설치할 수 있습니다. 기능상 문제가 없다면 `--no-readability-js`를 추가하세요. |
 | `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` 검사에서 선언 버전이 높은 위험도의 권고에 해당하면 HIGH, 중간 위험도이거나 잠금 파일에서만 발견되면 WARN입니다. 권고의 적용 조건과 두 버전을 확인하세요. |
 

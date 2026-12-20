@@ -1742,6 +1742,10 @@ test('client adapters preserve physical credential, launch and package evidence 
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
   const notionHeaders = JSON.stringify({ Authorization: 'Bearer DEMO_SECRET_PRIVATE' })
   const sample = [
+    ['opencode', 'json', ['{"mcp":{"demo":{"type":"local","command":["docker","run","-v",',
+      '"{env:XDG_CONFIG_HOME}/git:/work:ro","demo:1"]}}}'], [['DOCKER_PRIVILEGED', 2]]],
+    ['cursor', 'json', ['{"mcpServers":{"demo":{"command":"local","env":{',
+      '"ALLOWED_ROOTS":"./public;${env:XDG_CONFIG_HOME}/git"}}}}'], [['FILESYSTEM_SCOPE', 2]]],
     ['zed', 'json', ['{"context_servers":{"demo":{"command":{"path":"npx","args":[',
       '"@notionhq/notion-mcp-server@2.7.0"],"env":{',
       '"OPENAPI_MCP_HEADERS":' + JSON.stringify(notionHeaders), '}}}}}'],
@@ -2359,6 +2363,67 @@ test('remote credentials use complete query names and do not duplicate database 
   assert.deepEqual(rules('local', ['postgres://db.invalid/main?password=DEMO_DB_PRIVATE']), ['DB_PASSWORD'])
   assert.deepEqual(rules('local', ['--header=Authorization: Bearer ${env:TOKEN}']), [])
   assert.deepEqual(rules('local', ['--header=X-Request-ID: demo']), [])
+})
+
+test('Git XDG scope requires a supported variable at the root of a recognized client path', () => {
+  const editor = '${env:XDG_CONFIG_HOME}', portable = '${XDG_CONFIG_HOME}', bare = '$XDG_CONFIG_HOME'
+  const open = '{env:XDG_CONFIG_HOME}', windows = '%XDG_CONFIG_HOME%'
+  for (const [client, group, accepted] of [
+    ['Cursor', 'mcpServers', [editor]], ['VS Code', 'servers', [editor]],
+    ['VS Code', 'mcpServers', [portable]], ['GitHub Copilot CLI', 'mcpServers', [portable]],
+    ['Claude Code', 'mcpServers', [portable]], ['Gemini CLI', 'mcpServers', [portable, bare]],
+    ['OpenCode', 'mcp', [open]], ['Claude Desktop', 'mcpServers', []], [null, 'mcpServers', []],
+  ]) {
+    const options = { origin: { client, scope: 'unknown' }, layout: group === 'mcp' ? 'opencode' : 'standard' }
+    for (const ref of [editor, portable, bare, open, windows]) {
+      const path = ref + '/git/credentials'
+      const entry = group === 'mcp' ? { type: 'local', command: ['local', path], environment: { WORKSPACE: path } }
+        : { command: 'local', args: [path], env: { WORKSPACE: path } }
+      const report = inspect({ [group]: { a: entry } }, 'Test', {}, '', options)
+      const expected = accepted.includes(ref) ? 2 : client === 'Gemini CLI' && ref === windows ? 1 : 0
+      assert.equal(report.servers, 1)
+      assert.deepEqual(report.findings.map(f => [f.rule, f.severity]),
+        Array(expected).fill(['FILESYSTEM_SCOPE', 'HIGH']), [client, group, ref].join(' '))
+    }
+  }
+  const cursor = { origin: { client: 'Cursor', scope: 'project' } }
+  const check = (...args) => rules('local', args, {}, {}, '', cursor)
+  assert.deepEqual(check('--dir=' + editor + '\\git\\'), ['FILESYSTEM_SCOPE'])
+  for (const dir of ['git', 'github', 'git/templates', 'git/credentials.example', 'git/../github']) {
+    assert.deepEqual(check('/workspace/' + editor + '/' + dir, './work/../' + editor + '/' + dir), [])
+    if (dir !== 'git') assert.deepEqual(check(editor + '/' + dir), [])
+  }
+  assert.deepEqual(check('${env:xdg_config_home}/git', '${env:XDG_CONFIG_HOME_OTHER}/git'), [])
+  assert.deepEqual(rules('env', ['WORKSPACE=' + editor + '/git', 'local'], {}, {}, '', cursor), ['FILESYSTEM_SCOPE'])
+  assert.deepEqual(rules('docker', ['run', '-v', './work:' + editor + '/git', 'demo:1'], {}, {}, '', cursor), [])
+})
+
+test('XDG detection follows client paths without assigning a new inventory identity', t => {
+  const dir = temp(t)
+  const files = [
+    ['.cursor/mcp.json', 'mcpServers', '${env:XDG_CONFIG_HOME}'],
+    ['.vscode/settings.json', 'mcp.servers', '${env:XDG_CONFIG_HOME}'],
+    ['.mcp.json', 'mcpServers', '${XDG_CONFIG_HOME}'],
+    ['.github/mcp.json', null, '${XDG_CONFIG_HOME}'],
+    ['.gemini/settings.json', 'mcpServers', '$XDG_CONFIG_HOME'],
+  ]
+  for (const [file, group, ref] of files) {
+    const map = { demo: { command: 'local', args: [ref + '/git'] } }
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(group ? { [group]: map } : map))
+  }
+  const paths = files.flatMap(([f]) => ['--path', f])
+  for (const args of [[], ['--workspace', '.'], paths]) {
+    const result = execute([...args, '--json', '--inventory'], dir)
+    assert.equal(result.status, 1)
+    const report = JSON.parse(result.stdout)
+    assert.equal(report.servers, files.length)
+    assert.deepEqual(report.inventory.map(row => row.findingCount), files.map(() => 1))
+    if (args === paths) assert.ok(report.inventory.every(row => row.client === null))
+  }
+  const override = execute(['--path', '.cursor/mcp.json', '--client', 'claude-desktop', '--json'], dir)
+  assert.equal(override.status, 0)
+  assert.equal(JSON.parse(override.stdout).servers, 1)
 })
 
 test('universal filesystem roots, profile aliases and credential directories on any MCP server', () => {
@@ -3680,6 +3745,28 @@ test('container baselines distinguish isolation, device grants and environment s
     ['DOCKER_ENV_PASSTHROUGH/INFO', 9], ['DOCKER_DEVICE/WARN', 10], ['DOCKER_SECURITY_PROFILE/HIGH', 12],
     ['PERMISSION_EXPANSION/WARN', 9],
   ])
+})
+
+test('OpenCode variable colons stay inside scope paths and host mounts in baseline comparisons', t => {
+  const { write, emit, run } = comparisonFixture(t, ['--path', 'opencode.json'])
+  const root = '{env:XDG_CONFIG_HOME}'
+  for (const entry of [
+    value => ({ command: ['local'], environment: { ALLOWED_DIRECTORIES: value + ';/work' } }),
+    value => ({ command: ['docker', 'run', '-v', value + ':/repo:ro', 'demo:1'] }),
+    value => ({ command: ['mcp-server-filesystem', value] }),
+  ]) {
+    const save = value => write('opencode.json', { mcp: { a: { type: 'local', ...entry(value) } } })
+    save('.')
+    emit()
+    save(root + '/git')
+    const result = run([], 1)
+    assert.deepEqual(result.comparison.changes.map(c => c.permissions), [['DIRECTORY']])
+    assert.doesNotMatch(JSON.stringify(emit(1)), /XDG_CONFIG_HOME|\/git/)
+    save(root + '/git/credentials')
+    assert.deepEqual(run([], 1).comparison.changes, [])
+    save(root + '/other')
+    assert.deepEqual(run().comparison.changes.map(c => c.permissions), [['DIRECTORY']])
+  }
 })
 
 test('filesystem baselines compare effective write access within each declared root', t => {

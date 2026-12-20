@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { binaries, known } from './packages'
+import { pathPrefixColon, type PathSyntax } from './filesystem'
 import type { Environment } from './model'
 
 type ContainerAccess =
@@ -116,21 +117,21 @@ const containerValueFlags = new Set([
   '--label-file', '-l', '--network-alias', '--volumes-from', '--stop-signal', '--stop-timeout',
 ])
 
-function mountSource(key: string, spec: string) {
+function mountSource(key: string, spec: string, syntax: PathSyntax) {
   if (key === '--mount') {
     const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase()
     if (type && type !== 'bind') return ''
     return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? ''
   }
-  // The drive letter or variable prefix can have its own colon.
-  const prefix = /^(?:[a-z]:(?=[\\/])|\$\{?env:)/i.exec(spec)?.[0] ?? ''
-  const separator = spec.indexOf(':', prefix.length)
+  let separator = spec.indexOf(':')
+  if (separator >= 0 && pathPrefixColon(spec.slice(0, separator), spec.slice(separator + 1), syntax))
+    separator = spec.indexOf(':', separator + 1)
   return separator < 0 ? '' : spec.slice(0, separator)
 }
 
 // Findings and baseline grants share this interpretation of host options.
 // Keep only the evidence needed for review. Never resolve a file or device.
-function containerAccess(runner: string, key: string, value: string): ContainerAccess | undefined {
+function containerAccess(runner: string, key: string, value: string, syntax: PathSyntax): ContainerAccess | undefined {
   const enabled = /^(?:true|1|t)$/i.test(value)
   if (key === '--privileged' && enabled) return { kind: 'privileged' }
   if (key === '--pid' && value.toLowerCase() === 'host') return { kind: 'host-pid' }
@@ -146,13 +147,15 @@ function containerAccess(runner: string, key: string, value: string): ContainerA
   if (key === '--mount' || key === '--volume' || key === '-v') {
     const readOnly = key === '--mount' ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value)
       : /(?:^|,)ro(?:,|$)/.test(value.split(':').at(-1)!)
-    return { kind: 'mount', source: mountSource(key, value), readOnly }
+    return { kind: 'mount', source: mountSource(key, value, syntax), readOnly }
   }
 }
 
 type Assignment = (key: string, value: string, index: number) => void
 
-function parseContainerLaunch(runner: string, args: string[], start: number, onAssignment: Assignment): Launch {
+type LaunchOptions = { onAssignment: Assignment, syntax: PathSyntax }
+
+function parseContainerLaunch(runner: string, args: string[], start: number, { onAssignment, syntax }: LaunchOptions): Launch {
   if (args[start] !== 'run') {
     return { name: runner, runner, floating: false, offset: start }
   }
@@ -187,7 +190,7 @@ function parseContainerLaunch(runner: string, args: string[], start: number, onA
         if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: raw })
       }
     }
-    const access = containerAccess(runner, key, value)
+    const access = containerAccess(runner, key, value, syntax)
     if (access) containerOptions.push({ ...access, index, valueIndex: i })
   }
   const image = args[i] || ''
@@ -374,7 +377,7 @@ export function unwrapEnv(
 }
 
 // Parse runner options separately so a package-like value after a tool flag cannot spoof rule selection.
-export function launch(command: string, args: string[], start: number, onAssignment: Assignment): Launch {
+export function launch(command: string, args: string[], start: number, options: LaunchOptions): Launch {
   let bin = basename(command)
   if (bin.toLowerCase() === 'cmd' && args[start]?.toLowerCase() === '/c' && args[start + 1]) {
     const nextBin = basename(args[start + 1]).toLowerCase()
@@ -396,7 +399,7 @@ export function launch(command: string, args: string[], start: number, onAssignm
     return shell
   }
   if (runner === 'docker' || runner === 'podman') {
-    return parseContainerLaunch(runner, args, start, onAssignment)
+    return parseContainerLaunch(runner, args, start, options)
   }
   if (runner === 'go' && args[start] === 'run') {
     let i = start + 1

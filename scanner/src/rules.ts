@@ -1,5 +1,7 @@
 import { launch, requestedName, serverName, unwrapEnv, type Context, type Launch } from './launch'
-import { filesystemAccess, normalizePosixPath } from './filesystem'
+import {
+  filesystemAccess, normalizePosixPath, scopeEnvKey, splitScopePaths, xdgGitPath, type PathSyntax,
+} from './filesystem'
 import { checkApprovals, type ToolPolicy } from './approvals'
 import { checkArguments, checkEndpoints, checkEnvironment, checkNotionHeaders } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
@@ -80,28 +82,10 @@ function optionValue(args: string[], opt: string) {
   return val && !val.startsWith('-') ? val.trim() : ''
 }
 
-export const scopeEnvKey = /^(?:ALLOWED_(?:DIRECTORIES|PATHS|ROOTS)|ROOT_(?:DIR|PATH)|WORKSPACE(?:_DIR|_ROOT)?|BASE_DIR)$/i
-export function splitScopePaths(value: string): string[] {
-  const paths: string[] = []
-  let start = 0
-  for (let i = 0; i < value.length; i++) {
-    if (!',;:'.includes(value[i])) continue
-    const part = value.slice(start, i).trim()
-    // Drive letters and client variable references contain literal colons.
-    if (value[i] === ':' && (
-      (/^[a-z]$/i.test(part) && /[\\/]/.test(value[i + 1] || '')) || /^\$\{?env$/i.test(part)
-    )) continue
-    paths.push(part)
-    start = i + 1
-  }
-  paths.push(value.slice(start).trim())
-  return paths.filter(Boolean)
-}
-
 const reviewCapabilities = new Set(['NET_ADMIN', 'SYS_PTRACE', 'SYS_MODULE', 'SYS_RAWIO', 'DAC_READ_SEARCH'])
 
 function inspectShellAndContainer(
-  command: string, args: string[], launchInfo: Launch, context: Context, home: string, add: Add,
+  command: string, args: string[], launchInfo: Launch, context: Context, home: string, add: Add, syntax: PathSyntax,
 ) {
   const { runner, scriptIndex, shellCommand, inlineIndex } = launchInfo
   if (isTempOrDownloadsPath(command, home)) {
@@ -188,10 +172,10 @@ function inspectShellAndContainer(
         'Podman requests the entire host environment. Pass only the variables required by the server.')
     } else if (option.kind === 'mount') {
       const { source } = option
-      if (broadDirectory(source, home) ||
+      if (broadDirectory(source, home) || xdgGitPath(source, syntax) ||
         (/[\\/]/.test(source) && (/[\\/](?:docker|podman)\.sock$/i.test(source) || sensitiveHostPath(source, home)))) {
         add('HIGH', 'DOCKER_PRIVILEGED', value,
-          'A bind mount exposes a sensitive host path. Mount only a dedicated project directory.')
+          'A bind mount may expose a sensitive host path. Mount only a dedicated project directory.')
       }
     }
   }
@@ -205,7 +189,7 @@ export function checkServer(
   home: string,
   findings: Finding[],
   options: Options,
-  { auth, policy }: { auth?: RemoteAuth, policy?: ToolPolicy },
+  { auth, policy, syntax }: { auth?: RemoteAuth, policy?: ToolPolicy, syntax: PathSyntax },
   locate?: Locate,
 ) {
   const configured = server.env || {}
@@ -224,7 +208,7 @@ export function checkServer(
     return index === undefined ? '.env' : '.args[' + index + ']'
   }
   const launchInfo: Launch = command && unresolved === undefined
-    ? launch(context.command, args, start, onAssignment)
+    ? launch(context.command, args, start, { onAssignment, syntax })
     : { name: '', runner: '', floating: false, offset: 0 }
   const { runner, floating, offset } = launchInfo
   const requested = requestedName(launchInfo)
@@ -262,7 +246,7 @@ export function checkServer(
 
   const remoteCredential = checkEndpoints(server, options, add, auth)
   if (command) {
-    inspectShellAndContainer(command, args, launchInfo, context, home, add)
+    inspectShellAndContainer(command, args, launchInfo, context, home, add, syntax)
   }
 
   const network = networkLaunch(launchInfo, args)
@@ -273,11 +257,11 @@ export function checkServer(
     if (checked.invalid) invalidHeaders = true
   }
 
-  const unsafeScope = (value: string) =>
-    broadDirectory(value, home) || sensitiveHostPath(value, home) ||
+  const unsafeScope = (value: string, envField = false) =>
+    xdgGitPath(value, syntax, envField) || broadDirectory(value, home) || sensitiveHostPath(value, home) ||
     (env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME)))
   const filesystem = name === '@modelcontextprotocol/server-filesystem' && !launchInfo.containerOptions
-    ? filesystemAccess(args, offset) : undefined
+    ? filesystemAccess(args, offset, syntax) : undefined
   const broadPaths = new Set<number>()
   if (runner !== 'docker' && runner !== 'podman') {
     toolArgs.forEach((arg, i) => {
@@ -296,8 +280,8 @@ export function checkServer(
   }
   for (const [ek, ev] of Object.entries(env)) {
     if (!scopeEnvKey.test(ek) || !ev.trim()) continue
-    const parts = splitScopePaths(ev)
-    if (parts.some(unsafeScope)) {
+    const parts = splitScopePaths(ev, syntax)
+    if (parts.some(value => unsafeScope(value, !positions.has(ek)))) {
       add(
         'HIGH',
         'FILESYSTEM_SCOPE',
@@ -317,7 +301,7 @@ export function checkServer(
       'WARN',
       'BROWSER_SCOPE',
       '.args',
-      'Review exposed browser tools and plaintext snapshots. Confirm profile isolation and access controls.',
+      'Review browser tools and plaintext snapshots. Use a dedicated profile. Even --isolated can load cookies via --storage-state.',
     )
   }
   if (
@@ -328,7 +312,7 @@ export function checkServer(
       'HIGH',
       'MEMORY_PATH',
       envLocation('MEMORY_FILE_PATH'),
-      'Choose a private MEMORY_FILE_PATH. The tested default stored plaintext in the package directory.',
+      'Set MEMORY_FILE_PATH to a private absolute path. Relative paths resolve from the server directory.',
     )
 
   // Host option values can look like server flags. Keep the original argument indexes.
@@ -390,5 +374,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add, options.layout)
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential, invalidHeaders }
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, syntax, filesystem, remoteCredential, invalidHeaders }
 }
