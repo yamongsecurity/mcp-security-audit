@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [New server findings](docs/policy.md#review-authentication-for-a-new-target) now identify which credentials to review for a direct MCP endpoint or bridge upstream. Transport fixes come first. OAuth settings and inbound listener keys receive separate guidance. The comparison, policy and report formats are unchanged.
+
 - Use the [last valid `--privileged` option](docs/scanning.md#runtime-and-container-option-boundaries) for Docker and Podman. Repeated flags produce at most one privilege warning. Canceling the only HIGH can change the exit code from 1 to 0. Review [older baselines](docs/policy.md#runtime-and-container-baselines) that captured an overridden grant.
 - Recognize more direct [requests to disclose credentials](docs/scanning.md#tool-list-snapshots) in five languages, including descriptions inside input and output schemas. The existing `TOOL_INSTRUCTION` warning retains WARN severity.
 

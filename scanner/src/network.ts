@@ -1,6 +1,6 @@
 import { nodeOptionsProxy, runsPythonTool, serverName, type Context, type Launch } from './launch'
 import { direct, known } from './packages'
-import { tlsVariables, type AddFinding as Add, type Options } from './model'
+import { tlsVariables, type AddFinding as Add, type Options, type TargetReview } from './model'
 
 type Argument = { index: number, value: string }
 type AuthArgument =
@@ -14,6 +14,8 @@ export interface NetworkLaunch {
   bearer?: string
   basicPassword?: string
   oauthUrl?: Argument
+  oauthClient?: boolean
+  listenerKey?: boolean
   authArgs?: Map<number, AuthArgument>
   enableProxy?: boolean
   wildcard?: number
@@ -52,6 +54,7 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
   let username = ''
   let password = ''
   let basic = true
+  let oauthClient = false
   for (let i = start; i < end; i++) {
     const arg = args[i]
     if (!arg.startsWith('-')) {
@@ -84,7 +87,10 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
     if (key === '--named-server-config') named = Boolean(value)
     // OAuth takes precedence over username/password. Digest does not send
     // a Basic credential, even though both modes take the same two flags.
-    if (key === '--client-id' || key === '--client-secret' || key === '--token-url') basic = false
+    if (key === '--client-id' || key === '--client-secret' || key === '--token-url') {
+      basic = false
+      if (value.trim()) oauthClient = true
+    }
     if (key === '--username') username = value
     if (key === '--password') password = value
     if (key === '--token-url') tokenUrl = { value, index: i }
@@ -92,7 +98,7 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 }
   if (target && /^https?:\/\//.test(target.value)) {
     const basicPassword = basic && username.trim() ? password : undefined
-    return { bridge: 'mcp-proxy', authArgs, upstream: target, oauthUrl: tokenUrl, tlsDisabled, basicPassword }
+    return { bridge: 'mcp-proxy', authArgs, upstream: target, oauthUrl: tokenUrl, oauthClient, tlsDisabled, basicPassword }
   }
   return { authArgs, wildcard: target || named ? wildcard(host ?? legacyHost) : undefined }
 }
@@ -162,6 +168,7 @@ function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
   let host: Argument | undefined
   let config = false
   let remote = false
+  let listenerKey = false
   for (let i = start; i < end; i++) {
     const arg = args[i]
     if (!arg.startsWith('-')) continue
@@ -172,6 +179,7 @@ function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
     if (key === '--config' || key === '-c') config = Boolean(value)
     if (key === '--type' || key === '--server-type') remote = /^(sse|streamable[-_]?http)$/.test(value)
     if (key === '--header' || key === '-H') headers.push({ index, value })
+    if (key === '-k' || key === '--api-key') listenerKey = Boolean(value.trim())
     if (key === '-k') authArgs.set(index, { kind: 'secret', value })
   }
   const target = args[end + 1]
@@ -180,7 +188,7 @@ function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
     upstream = { index: end + 1, value: target }
     for (const { index, value } of headers) authArgs.set(index, { kind: 'headers', value })
   }
-  return { bridge: 'mcpo', upstream, authArgs, wildcard: config || target ? wildcard(host) : undefined }
+  return { bridge: 'mcpo', upstream, authArgs, listenerKey, wildcard: config || target ? wildcard(host) : undefined }
 }
 
 // Inspect only options owned by the recognized executable, before any child
@@ -207,6 +215,7 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   let upstream: Argument | undefined
   const headerLines: string[] = []
   let bearer: string | undefined
+  let oauthClient = false
   let output: string | undefined
   let inactive = false
   let stdio = false
@@ -223,6 +232,7 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     if (gateway) {
       if (key === '--header') headerLines.push(value)
       if (key === '--oauth2Bearer' || key === '--oauth2-bearer') bearer = value
+      if (key === '--oauthClientSecret' && value.trim()) oauthClient = true
       if (key === '--oauth2Bearer' || key === '--oauthClientSecret')
         authArgs.set(index, { kind: 'secret', value })
       if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) &&
@@ -250,7 +260,7 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   }
   const listener = listen ? wildcard(host) : undefined
   return gateway
-    ? { bridge: 'supergateway', upstream, authArgs, headerLines, bearer, wildcard: listener }
+    ? { bridge: 'supergateway', upstream, authArgs, headerLines, bearer, oauthClient, wildcard: listener }
     : { wildcard: listener, tlsDisabled }
 }
 
@@ -263,7 +273,7 @@ function disablesTLS(key: string, value?: string) {
 
 export function checkTransport(
   args: string[], serverFlagStart: number, launch: Launch, network: NetworkLaunch, context: Context,
-  envLocation: EnvLocation, add: Add, bridgeCredential: boolean,
+  envLocation: EnvLocation, add: Add, review?: TargetReview,
 ) {
   if (network.wildcard !== undefined)
     add('WARN', 'WILDCARD_BIND', '.args[' + network.wildcard + ']',
@@ -280,7 +290,8 @@ export function checkTransport(
     const affectsBridge = key
       ? node && key === 'NODE_TLS_REJECT_UNAUTHORIZED' && !['bun', 'bunx', 'deno'].includes(launch.runner)
       : network.bridge === 'mcp-proxy' && network.tlsDisabled !== undefined
-    const combined = bridgeCredential && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? '')
+    const combined = review?.sources.length && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? '')
+    if (combined) review.transport = 'unverified'
     const message = 'A setting disables TLS verification. Remove the override and configure trusted certificates.'
     add('HIGH', 'TLS_DISABLED', key ? envLocation(key) : '.args[' + index + ']',
       combined ? message + ' Verify the HTTPS destination before forwarding configured credentials.' : message,
