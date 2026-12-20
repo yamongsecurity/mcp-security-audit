@@ -886,6 +886,15 @@ test('RAGFlow exports flag stored tokens and local header bindings without expos
       { DEMO_VAR_PRIVATE: token })
     return [p.status, JSON.parse(p.stdout)]
   }
+  const http = 'http://host.invalid/mcp'
+  const [code, clear] = scan('ragflow', {
+    empty: { ...raw, url: http }, fallback: { ...raw, url: http, headers: undefined },
+    custom: { ...entries.named, url: http }, unused: { ...entries.unused, url: http },
+    shared: { ...raw, url: http, headers: { 'X-Custom': '$authorization_token' } },
+  })
+  assert.equal(code, 1)
+  assert.deepEqual(clear.findings.filter(f => f.rule === 'INSECURE_REMOTE_URL').map(f => f.riskContext),
+    [undefined, 'CLEARTEXT_CREDENTIAL', 'CLEARTEXT_CREDENTIAL', undefined, 'CLEARTEXT_CREDENTIAL'])
   const [status, report] = scan('ragflow', entries)
   assert.equal(status, 1)
   assert.equal(report.coverage.status, 'COMPLETE')
@@ -3049,6 +3058,9 @@ test('container access checks distinguish host options from server arguments', (
 
 test('file approval context follows the declared roots and effective tool selection on one server', () => {
   const files = { command: 'mcp-server-filesystem', args: ['/'], autoApprove: ['read_file'] }
+  const directory = 'BROAD_DIRECTORY_APPROVAL'
+  const metadata = ['list_directory', 'list_directory_with_sizes', 'directory_tree', 'search_files', 'get_file_info']
+  const readers = ['read_text_file', 'read_file', 'read_multiple_files', 'read_media_file']
   const scan = (servers, client) => inspect({ [client === 'Codex' ? 'mcp_servers' : 'mcpServers']: servers },
     'Test', {}, '', { origin: { client, scope: 'user' } }).findings.filter(f => f.riskContext)
   for (const [overrides, expected, client] of [
@@ -3070,11 +3082,19 @@ test('file approval context follows the declared roots and effective tool select
     [{ default_tools_approval_mode: 'approve', enabled_tools: ['edit_file', 'other'],
       tools: { edit_file: { approval_mode: 'prompt' } } }, false, 'Codex'],
     [{ default_tools_approval_mode: 'approve', args: ['--read-only', '/'],
-      disabled_tools: ['read_text_file', 'read_file', 'read_multiple_files', 'read_media_file'] }, false, 'Codex'],
+      disabled_tools: readers }, directory, 'Codex'],
+    [{ default_tools_approval_mode: 'approve', args: ['--read-only', '/'],
+      disabled_tools: [...readers, ...metadata] }, false, 'Codex'],
+    ...metadata.map(tool => [{ autoApprove: [tool], args: ['--read-only', '~'] }, directory]),
+    [{ autoApprove: ['list_directory'], alwaysAllow: ['read_file'] }, true],
+    [{ autoApprove: ['list_directory'], args: ['/work'] }, false],
+    [{ trust: true, includeTools: ['list_directory', 'other'], excludeTools: ['list_directory'] }, false, 'Gemini CLI'],
+    [{ trust: true, includeTools: ['get_file_info(path)'] }, directory, 'Qwen Code'],
+    [{ autoApprove: ['list_directory', 'other'], disabledTools: ['list_directory'] }, false, 'Kiro'],
   ]) {
     const result = scan({ files: { ...files, ...overrides } }, client)
     assert.deepEqual(result.map(f => [f.rule, f.riskContext]),
-      expected ? [['AUTO_APPROVE', 'BROAD_FILE_APPROVAL']] : [], JSON.stringify(overrides))
+      expected ? [['AUTO_APPROVE', expected === true ? 'BROAD_FILE_APPROVAL' : expected]] : [], JSON.stringify(overrides))
   }
   assert.deepEqual(scan({ files: { ...files, autoApprove: [] }, other: { ...files, args: ['/work'] } }), [])
 })
@@ -3099,6 +3119,9 @@ test('unpinned write context requires write access on the same launch', () => {
     ['deno', ['run', '-A', 'npm:demo'], true],
     ['deno', ['run', 'npm:demo', '--allow-write'], false],
     ['docker', ['run', '-v', '/work:/app', 'demo'], true],
+    ['docker', ['run', '-v', '.:/data', 'demo'], true],
+    ['podman', ['run', '--mount', 'type=bind,src=..,dst=/data', 'demo'], true],
+    ['docker', ['run', '-v', '.:/data:ro', 'demo'], false],
     ['docker', ['run', '-v', 'cache:/app', 'demo'], false],
     ['docker', ['run', '-v', '/work:/app:ro', 'demo'], false],
     ['docker', ['container', 'run', '--mount', 'type=bind,src=/work,dst=/data,readonly=t', 'demo'], false],
@@ -3113,6 +3136,27 @@ test('unpinned write context requires write access on the same launch', () => {
     const f = findings.find(f => f.rule === 'UNPINNED')
     assert.equal(f?.severity, 'WARN', args.join(' '))
     assert.equal(f.riskContext, expected ? 'UNPINNED_WRITE' : undefined, args.join(' '))
+  }
+})
+
+test('only the effective privileged switch can combine with the launched image', () => {
+  for (const command of ['docker', 'podman']) {
+    for (const [options, expected] of [
+      [['--privileged', 'demo'], [1]],
+      [['--pid=host', '--privileged=true', 'demo:latest'], [2]],
+      [['--privileged', '--privileged', 'demo'], [2]],
+      [['--privileged', '--privileged=false', 'demo'], []],
+      [['--privileged', 'demo:1'], []],
+      [['--privileged', 'demo:latest@sha256:' + 'a'.repeat(64)], []],
+      [['--pid=host', '--cap-add=ALL', 'demo'], []],
+      [['--label', '--privileged', 'demo', '--privileged'], []],
+    ]) {
+      const demo = { command, args: ['run', ...options] }
+      const { findings } = inspect({ servers: { demo } }, 'Test')
+      assert.deepEqual(findings.filter(f => f.riskContext).map(f => [f.rule, f.severity, f.riskContext, f.location]),
+        expected.map(i => ['DOCKER_PRIVILEGED', 'HIGH', 'UNPINNED_PRIVILEGED', 'Test servers[1].args[' + i + ']']),
+        command + ' ' + options.join(' '))
+    }
   }
 })
 
@@ -3133,6 +3177,11 @@ test('cleartext context keeps embedded credentials, direct bindings and OAuth re
     [{ url, env_http_headers: { Authorization: 'DEMO_NAME_PRIVATE' } }, ['.url'], 'Codex'],
     [{ url, bearer_token_env_var: 'DEMO_NAME_PRIVATE' }, []],
     [{ url, oauth_headers: headers, oauth: { client_secret: 'DEMO_SECRET_PRIVATE' } }, [], 'LibreChat'],
+    ...['bearer', 'basic', 'custom'].map(authorization_type => [
+      { url, apiKey: { source: 'admin', key: '${DEMO_NAME_PRIVATE}', authorization_type } }, ['.url'], 'LibreChat',
+    ]),
+    [{ url, apiKey: { source: 'user', authorization_type: 'bearer' } }, [], 'LibreChat'],
+    [{ url, apiKey: { source: 'admin', key: 'DEMO_SECRET_PRIVATE' } }, [], 'LibreChat'],
     [{ httpUrl: url, headers, oauth: { tokenUrl: url + '/token' } }, ['.httpUrl'], 'Gemini CLI'],
     [{ url, oauth: { tokenUrl: url + '?token=DEMO_SECRET_PRIVATE' } }, ['.oauth.tokenUrl'], 'Gemini CLI'],
     [{ command: 'other', args: [url, '--token', 'DEMO_ARG_PRIVATE'] }, []],
@@ -3145,6 +3194,57 @@ test('cleartext context keeps embedded credentials, direct bindings and OAuth re
     const contexts = report.findings.filter(f => f.riskContext)
     assert.deepEqual(contexts.map(f => [f.rule, f.riskContext, f.location.split('[1]')[1]]),
       expected.map(field => ['INSECURE_REMOTE_URL', 'CLEARTEXT_CREDENTIAL', field]), JSON.stringify(server))
+  }
+})
+
+test('bridge context follows only credentials bound to the recognized upstream', () => {
+  const http = 'http://DEMO_HOST_PRIVATE.invalid'
+  const https = 'https://DEMO_HOST_PRIVATE.invalid'
+  const token = '${DEMO_TOKEN_PRIVATE}'
+  const line = 'Authorization: Bearer ' + token
+  const headers = JSON.stringify({ Authorization: token })
+  const node = { NODE_TLS_REJECT_UNAUTHORIZED: '0' }
+  const proxy = { API_ACCESS_TOKEN: token }
+  for (const [command, args, env, cleartext, disabled] of [
+    ['mcp-remote', ['--header', line, http, '--authorization-server', http + '/auth'], {}, 2],
+    ['mcp-remote', [http, '--header-file', 'secret', '--header-command', line]],
+    ['mcp-remote', [http, '--static-oauth-client-info', '{"client_secret":"DEMO_SECRET_PRIVATE"}']],
+    ['mcp-remote', [http, '--header', 'Authorization:  ']],
+    ['npx', ['mcp-remote@1.0.0', https, '--header', line], node, undefined, '.env'],
+    ['deno', ['run', 'npm:mcp-remote@1.0.0', https, '--header', line], node],
+    ['supergateway', ['--sse=' + http, '--header=' + line], {}, 0],
+    ['supergateway', ['--checkConfig', '--sse', http, '--header', line]],
+    ['supergateway', ['--sse', http, '--oauthClientSecret', token]],
+    ['supergateway', ['--streamableHttp', https, '--oauth2Bearer', token], node, undefined, '.env'],
+    ['supergateway', ['--sse', https, '--oauth2Bearer', token], { GIT_SSL_NO_VERIFY: '1' }],
+    ['mcp-proxy', [http, '--no-verify-ssl'], proxy, 0],
+    ['mcp-proxy', ['--username=user', '--password=' + token, http], {}, 2],
+    ['mcp-proxy', [http, '--password', token]],
+    ['mcp-proxy', [http, '--username', 'user', '--password', token, '--digest']],
+    ['mcp-proxy', [http, '--username', 'user', '--password', token,
+      '--client-id', 'id', '--client-secret', token, '--token-url', https]],
+    ['env', ['-u', 'API_ACCESS_TOKEN', 'mcp-proxy', http], proxy],
+    ['uvx', ['mcp-proxy', '--headers', 'X-Api-Key', token, http], {}, 4],
+    ['mcp-proxy', [https, '--no-verify-ssl', '-H', 'Authorization', token], {}, undefined, '.args[1]'],
+    ['mcp-proxy', [https + '?token=DEMO_TOKEN_PRIVATE', '--verify-ssl=false'], {}, undefined, '.args[1]'],
+    ['mcp-proxy', [https, '--no-verify-ssl', '--verify-ssl', 'true'], proxy],
+    ['mcp-proxy', [https, '-H', 'Authorization', token], node],
+    ['mcp-proxy', [https, '--no-verify-ssl', '-H', 'Accept', 'text/plain']],
+    ['mcpo', ['--type=sse', '-H', headers, '--', http], {}, 4],
+    ['mcpo', ['--type=sse', '-H', headers, '-H', '{}', '--', http]],
+    ['mcpo', ['--type=sse', '-k', token, '--', http]],
+    ['mcp-proxy-for-aws', [http, '--header', 'X-Api-Key=' + token], {}, 0],
+    ['mcp-proxy-for-aws', [http, '--header=Authorization=DEMO_VALUE_PRIVATE', '--metadata', 'x-token=' + token]],
+    ['other', [http, '--header', line], node],
+  ]) {
+    const { findings } = inspect({ servers: { demo: { command, args, env } } }, 'Test')
+    assert.doesNotMatch(JSON.stringify(findings), /DEMO_\w+_PRIVATE/)
+    const expected = []
+    if (cleartext !== undefined)
+      expected.push(['INSECURE_REMOTE_URL', 'CLEARTEXT_CREDENTIAL', 'Test servers[1].args[' + cleartext + ']'])
+    if (disabled) expected.push(['TLS_DISABLED', 'TLS_DISABLED_CREDENTIAL', 'Test servers[1]' + disabled])
+    assert.deepEqual(findings.filter(f => f.riskContext).map(f => [f.rule, f.riskContext, f.location]),
+      expected, command + ' ' + args.join(' '))
   }
 })
 
@@ -3698,6 +3798,34 @@ test('new target context preserves exceptions and does not put credential eviden
   assert.equal(allowed.comparison.exceptionsApplied, 1)
   assert.equal(allowed.inventory[0].findingCount, 0)
   assert.deepEqual(allowed.findings, [])
+})
+
+test('new bridge target context follows one upstream without changing its baseline identity', t => {
+  const { servers, emit, run, write, args, dir } = comparisonFixture(t)
+  const url = 'https://DEMO_HOST_PRIVATE.invalid/mcp'
+  const launch = (target, ...options) => ({ command: 'mcp-remote', args: [target, '--enable-proxy', ...options] })
+  const auth = ['--header', 'Authorization: Bearer ${DEMO_TOKEN_PRIVATE}']
+  servers({ bridge: launch(url) })
+  emit()
+  servers({ renamed: launch(url, ...auth) })
+  assert.deepEqual(run().comparison.changes, [])
+  const next = url + '/new'
+  servers({ bridge: launch(next) })
+  const plain = run()
+  assert.equal(plain.findings[0].riskContext, undefined)
+  servers({ bridge: launch(next, ...auth) })
+  const updated = run(['--inventory'])
+  assert.deepEqual(updated.comparison, plain.comparison)
+  assert.deepEqual(updated.findings.map(f => [f.rule, f.riskContext]), [['NEW_SERVER', 'NEW_TARGET_CREDENTIAL']])
+  const sarif = execute([...args, ...repoArgs], dir)
+  assert.equal(sarif.status, 0)
+  assert.doesNotMatch(sarif.stdout + JSON.stringify(updated), /DEMO_\w+_PRIVATE/)
+  const results = JSON.parse(sarif.stdout).runs[0].results
+  assert.deepEqual(results.map(r => [r.ruleId, r.properties.riskContext, point(r)[2]]),
+    [['NEW_SERVER/WARN', 'NEW_TARGET_CREDENTIAL', 4]])
+  const { rule, changeId } = plain.comparison.changes.find(c => c.rule === 'NEW_SERVER')
+  write('policy', { policyVersion: 1, exceptions: [{ rule, changeId, reason: 'Reviewed', expires: '9999-12-31' }] })
+  assert.deepEqual(run(['--policy', 'policy']).findings, [])
 })
 
 test('combined context enriches the same CLI, inventory and SARIF findings, including partial scans', t => {

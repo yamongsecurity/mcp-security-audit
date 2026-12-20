@@ -148,45 +148,57 @@ function approvalMessage(policy: ToolPolicy) {
   return policy.client + ' can skip confirmation for ' + scope + ' in a trusted folder. ' + action
 }
 
-// Only tools that read file content or modify files on the reference server.
+// Directory metadata alone does not establish access to file contents.
 // https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md#L433-L450
 const readers = ['read_file', 'read_text_file', 'read_media_file', 'read_multiple_files']
+const directoryTools = ['list_directory', 'list_directory_with_sizes', 'directory_tree', 'search_files', 'get_file_info']
 const writers = ['write_file', 'append_file', 'edit_file', 'move_file', 'copy_file', 'create_directory',
   'delete_file', 'delete_directory']
 
 export function checkApprovals(server: Server, policy: ToolPolicy | undefined, add: AddFinding,
   broadScope?: 'read' | 'write') {
-  let explained = false
-  function report(dangerous: boolean, source: ApprovalSource, message: string, approved: (name: string) => boolean) {
-    const combined = !explained && !policy?.invalid && broadScope &&
-      (readers.some(approved) || (broadScope === 'write' && writers.some(approved)))
-    if (combined) {
-      message += ' File operations can be approved automatically across a broad or sensitive path. Narrow the directory scope.'
-      explained = true
-    }
-    add(dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, message,
-      combined ? { riskContext: 'BROAD_FILE_APPROVAL' } : undefined, source.member)
-  }
+  type Approval = { dangerous: boolean, source: ApprovalSource, message: string, approved: (name: string) => boolean }
+  const alerts: Approval[] = []
   if (policy) {
     if (!policy.broad && !policy.approved.size) return
     const entries = [...policy.approved]
     const dangerous = entries.find(([name]) => risky(name))
     const source = policy.broad ?? (dangerous ?? entries[0])[1]
-    report(Boolean(policy.broad || dangerous), source, approvalMessage(policy),
-      name => policy.broad ? !policy.broad.except.has(name) : policy.approved.has(name))
-    return
+    alerts.push({
+      dangerous: Boolean(policy.broad || dangerous), source, message: approvalMessage(policy),
+      approved: name => policy.broad ? !policy.broad.except.has(name) : policy.approved.has(name),
+    })
+  } else {
+    for (const field of genericApprovalLists) {
+      const list = server[field]
+      if (!Array.isArray(list)) continue
+      const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+      if (!names.length) continue
+      const dangerous = names.find(risky)
+      alerts.push({
+        dangerous: Boolean(dangerous), source: { field: '.' + field, member: list.indexOf(dangerous ?? names[0]) },
+        message: dangerous
+          ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
+          : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
+        approved: name => names.includes('*') || names.includes(name),
+      })
+    }
   }
-  for (const field of genericApprovalLists) {
-    const list = server[field]
-    if (!Array.isArray(list)) continue
-    const names = list.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
-    if (!names.length) continue
-    const dangerous = names.find(risky)
-    report(Boolean(dangerous), { field: '.' + field, member: list.indexOf(dangerous ?? names[0]) },
-      dangerous
-        ? 'Automatic approval covers a wildcard or a potentially destructive tool. Require confirmation.'
-        : 'A tool list bypasses interactive confirmation. Review each entry and remove unnecessary approvals.',
-      name => names.includes('*') || names.includes(name),
-    )
+
+  // Explain the strongest supported access once, even with both generic lists.
+  const scoped = broadScope && !policy?.invalid
+  const file = scoped && alerts.find(({ approved }) =>
+    readers.some(approved) || (broadScope === 'write' && writers.some(approved)))
+  const directory = scoped && !file && alerts.find(({ approved }) => directoryTools.some(approved))
+  for (const alert of alerts) {
+    const { source, dangerous } = alert
+    let message = alert.message
+    if (alert === file)
+      message += ' File operations can be approved automatically across a broad or sensitive path. Narrow the directory scope.'
+    if (alert === directory)
+      message += ' Directory listings or file metadata can be approved across a broad or sensitive path. Narrow the roots and require confirmation.'
+    const riskContext = alert === file ? 'BROAD_FILE_APPROVAL' : alert === directory ? 'BROAD_DIRECTORY_APPROVAL' : undefined
+    add(dangerous ? 'HIGH' : 'WARN', 'AUTO_APPROVE', source.field, message,
+      riskContext ? { riskContext } : undefined, source.member)
   }
 }

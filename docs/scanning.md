@@ -327,6 +327,14 @@ The scanner checks credentials written in arguments for the selected executable.
 
 Literal authorization headers and inline OAuth secrets trigger `ARG_SECRET` (HIGH). Complete references in these headers and JSON fields do not count as literal credentials. Flags taking a secret directly, such as `--oauth2Bearer`, still warn for references because expansion can expose the value in process listings. Malformed inline JSON, a non-object, a non-string header value or a non-string `client_secret` produces `INVALID_ENTRY` and exit code 2. Checks on readable fields continue. For `mcp-proxy` and MCP Proxy for AWS, a link in a header can expose a URL credential without selecting an MCP destination.
 
+For [combined risks](rules.md#combined-risk-context), the scanner pairs authentication with one recognized HTTP or HTTPS upstream. It can identify a sensitive header name, a recognizable token or an authentication scheme. A reference can indicate a binding without exposing a literal. An arbitrary name such as `X-Key` with an opaque value is insufficient on its own.
+
+- `mcpo` uses the final header option if it contains a valid JSON header map. A listener key supplies no upstream evidence. MCP Proxy for AWS excludes [signer-owned headers](https://github.com/aws/mcp-proxy-for-aws/blob/618fe37835207c9a7bf67b6b7ccf449a051d6b3e/mcp_proxy_for_aws/sigv4_helper.py#L86-L88).
+- `mcp-remote` and [Supergateway](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/README.md#L253-L258) accept inline `--header NAME:VALUE` settings. Supergateway also accepts a bearer token. For these Node bridges, [`NODE_TLS_REJECT_UNAUTHORIZED=0`](https://nodejs.org/api/cli.html#node_tls_reject_unauthorizedvalue) can add credential context to an existing TLS finding.
+- [Python `mcp-proxy`](https://github.com/sparfenyuk/mcp-proxy/blob/b669f07818d45166004a62f4dd0854ca44d945c5/src/mcp_proxy/__main__.py#L365-L415) can supply split headers, an explicitly configured `API_ACCESS_TOKEN` or a Basic authentication pair (`--username` and `--password`). The pair is excluded with `--digest` or OAuth client options. Its own `--no-verify-ssl` or `--verify-ssl false` setting can add the TLS context.
+
+The scanner does not use OAuth client secrets, helper output, credentials from another declaration or an inherited host token as evidence that a bridge sends authentication to an MCP server. Actual delivery and certificate validation depend on the running client.
+
 [Baseline comparison](policy.md#how-changes-are-matched) tracks the remote MCP destination. OAuth URLs are outside the destination comparison. Verify the installed version's options before relying on a setting.
 
 ### `mcp-proxy` command-line headers

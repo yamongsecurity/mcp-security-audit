@@ -20,12 +20,15 @@
 
 | 说明 | 一起考虑的证据 | 建议措施 |
 | --- | --- | --- |
-| `BROAD_FILE_APPROVAL` | 已识别的 MCP 文件系统服务器使用宽泛或敏感路径，并自动批准读取或修改文件的工具。会考虑客户端排除项和服务器声明的只读模式。 | 缩小路径和自动批准范围。请查阅官方[文件系统服务器访问选项](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md)。 |
-| `UNPINNED_WRITE` | 未固定版本的启动配置同时声明文件系统服务器可写目录、Deno 写权限或可写的主机 bind 挂载。 | 固定代码或镜像，并将写入限制在专用目录。 |
-| `CLEARTEXT_CREDENTIAL` | 非本机 HTTP 或 WS MCP 地址，以及该 URL 或同一直接连接声明的认证头中的凭据。变量引用也算已声明绑定，但不会读取其值。 | 使用 HTTPS 或 WSS，并核实凭据接收方。请参阅 [OAuth bearer token 传输要求](https://www.rfc-editor.org/rfc/rfc6750#section-5.2)和 [MCP 授权规范](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)。 |
-| `NEW_TARGET_CREDENTIAL` | 基线比较发现新的直接目标或额外实例，并声明了认证信息。HTTPS 目标也包括在内。 | 接受基线变化前核实目标和凭据的用途范围。 |
+| `BROAD_FILE_APPROVAL` | 已识别的 MCP 文件系统服务器使用宽泛或敏感路径，并自动批准读取文件内容或修改文件的工具。会考虑客户端排除项和服务器声明的只读模式。 | 缩小路径和自动批准范围。请查阅官方[文件系统服务器访问选项](https://github.com/modelcontextprotocol/servers/blob/27190e142ff46b7795382ebdb54bff916d751726/src/filesystem/README.md)。 |
+| `BROAD_DIRECTORY_APPROVAL` | 没有自动批准读取文件内容或实际写入的工具，但在宽泛或敏感路径上自动批准了目录列表、目录树、文件搜索或元数据查询工具。服务器即使声明为只读也会触发。 | 缩小路径，并减少自动批准的目录查询工具。 |
+| `UNPINNED_WRITE` | 未固定版本的启动配置同时声明文件系统服务器可写目录、Deno 写权限或可写的主机 bind 挂载。挂载主机当前目录（`.`）或父目录（`..`）也包括在内。 | 固定软件包版本或镜像摘要，并将写入限制在专用目录。 |
+| `UNPINNED_PRIVILEGED` | 同一次 Docker 或 Podman 启动中显式使用了 `--privileged`，而镜像版本未固定。精确标签或镜像摘要固定的镜像不在此列。 | 固定镜像摘要；如果不需要，请移除 `--privileged`。 |
+| `TLS_DISABLED_CREDENTIAL` | MCP 桥接器为 HTTPS 连接配置了认证信息，同时显式关闭 TLS 证书验证。例如 Python `mcp-proxy` 的跳过验证选项，或 Node 中运行 `mcp-remote`、Supergateway 时设置 `NODE_TLS_REJECT_UNAUTHORIZED=0`。 | 重新启用证书验证并配置可信证书。桥接器选项请参阅[认证信息检查说明](../scanning.md#bridge-credentials)。 |
+| `CLEARTEXT_CREDENTIAL` | 非本机 HTTP 或 WS MCP 地址，或已识别桥接器的远程上游地址配置了认证信息。包括 URL 中的明文秘密、认证请求头和变量引用。 | 使用 HTTPS 或 WSS 并核实凭据接收方。桥接器选项请参阅[认证信息检查说明](../scanning.md#bridge-credentials)。 |
+| `NEW_TARGET_CREDENTIAL` | 基线比较发现新的直接目标、已识别桥接器的远程上游目标或额外实例，并配置了认证信息。也包括 HTTPS 目标。 | 接受基线变化前核实新目标及凭据的接收范围。 |
 
-这些说明只描述配置声明。扫描器不会启动服务器或解析秘密变量，也无法证明凭据确实发送给某个接收方或文件访问实际有效。不会按别名关联服务器声明。现有基线例外和严重级别策略继续适用。
+这些说明只描述配置声明。桥接器认证仅关联已识别的远程 URL 与该桥接器的请求头或认证配置。OAuth 客户端密钥、接收端监听密钥、无关命令参数和其他服务器的认证配置不会被当作该 MCP 上游的认证信息。RAGFlow 的专用令牌仅在未提供请求头时作为后备值。LibreChat 还支持管理员 API 密钥。扫描器不会启动服务器或解析秘密变量，也无法证明凭据确实发送给某个接收方或文件访问实际有效。不会按别名关联服务器声明。现有基线例外和严重级别策略继续适用。
 
 ## MCP 工具列表
 

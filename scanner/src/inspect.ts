@@ -97,8 +97,10 @@ function remoteAuth(raw: unknown, client: string | undefined, prefix: string): R
   if (client !== 'LibreChat') return auth
   if (isMap(raw.apiKey)) {
     if (raw.apiKey.source === 'admin') {
-      if (typeof raw.apiKey.key === 'string') auth.adminKey = raw.apiKey.key
-      else if (raw.apiKey.key !== undefined) auth.invalid = true
+      if (typeof raw.apiKey.key === 'string') {
+        const mode = raw.apiKey.authorization_type
+        auth.adminKey = { value: raw.apiKey.key, header: mode === 'basic' || mode === 'bearer' || mode === 'custom' }
+      } else if (raw.apiKey.key !== undefined) auth.invalid = true
     }
   } else if (raw.apiKey !== undefined) auth.invalid = true
   if (isMap(raw.oauth_headers)) {

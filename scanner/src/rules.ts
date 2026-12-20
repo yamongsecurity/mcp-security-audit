@@ -147,8 +147,11 @@ function inspectShellAndContainer(
     const value = '.args[' + option.valueIndex + ']'
     if (option.kind === 'privileged' || option.kind === 'host-pid' ||
       (option.kind === 'cap' && (option.value === 'ALL' || option.value === 'SYS_ADMIN'))) {
+      const combined = launchInfo.floating && option.index === launchInfo.privilegedIndex
+      const message = 'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.'
       add('HIGH', 'DOCKER_PRIVILEGED', flag,
-        'A privileged container option weakens isolation. Remove host privileges and grant only required capabilities.')
+        combined ? message + ' The image is also unpinned. Pin a reviewed image digest before granting privileges.' : message,
+        combined ? { riskContext: 'UNPINNED_PRIVILEGED' } : undefined)
     } else if (option.kind === 'host-network') {
       add('WARN', 'DOCKER_HOST_NET', flag,
         'The container shares the host network. Use an isolated network if possible.')
@@ -244,14 +247,16 @@ export function checkServer(
   if (requested === notionServer)
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
-  const remoteCredential = checkEndpoints(server, options, add, auth)
+  const directCredential = checkEndpoints(server, options, add, auth)
   if (command) {
     inspectShellAndContainer(command, args, launchInfo, context, home, add, syntax)
   }
 
   const network = networkLaunch(launchInfo, args)
   const notion = name === notionServer
-  let invalidHeaders = checkArguments(command, args, add, network, options.layout, notion ? headerArgs : undefined)
+  const { invalid, bridgeCredential } = checkArguments(server, env, add, network, options.layout, notion ? headerArgs : undefined)
+  const remoteCredential = directCredential || bridgeCredential
+  let invalidHeaders = invalid
   if (notion && Object.hasOwn(configured, notionHeaders)) {
     const checked = checkNotionHeaders(configured[notionHeaders], add, options.layout)
     if (checked.invalid) invalidHeaders = true
@@ -316,7 +321,7 @@ export function checkServer(
     )
 
   // Runtime option values and inline code are not server flags.
-  checkTransport(args, offset, launchInfo, network, context, envLocation, add)
+  checkTransport(args, offset, launchInfo, network, context, envLocation, add, bridgeCredential)
 
   let unrestricted = launchInfo.denoAllIndex ?? -1
   let broad = launchInfo.denoWriteIndex ?? -1
@@ -357,7 +362,8 @@ export function checkServer(
   checkProxy(launchInfo, network, context, args, options, envLocation, add)
   if (floating) {
     if (launchInfo.denoWrites) writeAccess = 'Deno write permission'
-    if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly && /[\\/]/.test(o.source)))
+    if (launchInfo.containerOptions?.some(o => o.kind === 'mount' && !o.readOnly &&
+      (o.source === '.' || o.source === '..' || /[\\/]/.test(o.source))))
       writeAccess = 'a host bind mount without a read-only restriction'
     const message = 'Pin the runner package or image to an exact version.'
     add('WARN', 'UNPINNED', '.args',
