@@ -1,0 +1,265 @@
+[
+  {
+    "id": "access-read-home",
+    "why": "Read approval on a protected home can still disclose contents.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["--read-only", "/home/BENCH_NAME_PRIVATE"], "trust": true, "includeTools": ["read_text_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:WARN", "at": "mcpServers[1].args[1]", "mentions": ["entire home", "still disclose"]},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[1].trust", "context": "BROAD_FILE_APPROVAL", "mentions": ["reading file contents", "entire user home"], "avoids": ["file changes on writable roots"]}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1], "related": [2], "mentions": ["entire home", "Review automatic approvals separately"]}
+    ]
+  },
+  {
+    "id": "access-list-only",
+    "why": "Directory listing can disclose names without file content access.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/"], "trust": true, "includeTools": ["list_directory"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[1].trust", "context": "BROAD_DIRECTORY_APPROVAL", "mentions": ["listing names and metadata"], "avoids": ["reading file contents", "file changes on writable roots"]}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1], "related": [2], "mentions": ["Review automatic approvals separately"]}
+    ]
+  },
+  {
+    "id": "access-write-root",
+    "why": "Selected writes can affect an unprotected system root.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/"], "trust": true, "includeTools": ["write_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"},
+      {"label": "AUTO_APPROVE:HIGH", "at": "mcpServers[1].trust", "context": "BROAD_FILE_APPROVAL", "mentions": ["file changes on writable roots"], "avoids": ["reading file contents"]}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1], "related": [2], "mentions": ["Review automatic approvals separately"]}
+    ]
+  },
+  {
+    "id": "access-write-protected",
+    "why": "The selected tool skips approval but cannot write to any declared root.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["--read-only", "/"], "trust": true, "includeTools": ["write_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[1]", "mentions": ["read-only", "disclosure"]},
+      {"label": "AUTO_APPROVE:HIGH", "at": "mcpServers[1].trust", "mentions": ["cannot grant writes"], "avoids": ["file changes on writable roots"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-write-excluded",
+    "why": "An explicit exclusion overrides the trusted allow list.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/"], "trust": true, "includeTools": ["write_file"], "excludeTools": ["write_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]", "mentions": ["filters block"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-write-separate-root",
+    "why": "A writable project does not make the protected sensitive root writable.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["--read-only-dir", "/etc", "/workspace/project"], "trust": true, "includeTools": ["write_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[1]", "mentions": ["read-only"]},
+      {"label": "AUTO_APPROVE:HIGH", "at": "mcpServers[1].trust", "mentions": ["file changes on writable roots"], "avoids": ["applies to a broad"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-approval-off",
+    "why": "Requiring confirmation still leaves the same directory exposed.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/"], "trust": false, "includeTools": ["write_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-project-only",
+    "why": "Unrestricted trust remains a risk even with a narrow project root.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/home/BENCH_NAME_PRIVATE/project"], "trust": true}}},
+    "findings": [
+      {"label": "AUTO_APPROVE:HIGH", "at": "mcpServers[1].trust", "mentions": ["file changes on writable roots"], "avoids": ["entire user home", "applies to a broad"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-possible-home",
+    "why": "A conventional profile path alone warrants a conditional warning.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/Users/BENCH_NAME_PRIVATE"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:WARN", "at": "mcpServers[1].args[0]", "mentions": ["may expose an entire home"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-declared-home",
+    "why": "A server declaring the same home adds evidence for HIGH.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/Users/BENCH_NAME_PRIVATE"], "env": {"HOME": "/Users/BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]", "avoids": ["may expose"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-project-subdirectory",
+    "why": "A project under a user profile is narrower than that profile.",
+    "client": "gemini-cli",
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/home/BENCH_NAME_PRIVATE/work"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "access-cross-declaration-no-link",
+    "why": "Identical roots on separate server declarations remain separate evidence and must not be joined into one action.",
+    "config": {"mcpServers": {"alpha": {"command": "mcp-server-filesystem", "args": ["/"]}, "beta": {"command": "mcp-server-filesystem", "args": ["/"]}}},
+    "client": "gemini-cli",
+    "servers": 2,
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[2].args[0]"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-floating-root",
+    "why": "A writable sensitive root and read approval both remain relevant when pinning a filesystem server.",
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem", "/etc"], "autoApprove": ["read_text_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[1]"},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[1].autoApprove", "context": "BROAD_FILE_APPROVAL"},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args", "context": "UNPINNED_WRITE"}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1], "related": [2, 3], "mentions": ["Review automatic approvals separately", "Restrict writes and pin"]}
+    ]
+  },
+  {
+    "id": "access-pin-only",
+    "why": "An exact launch request leaves both root breadth and read approval unchanged.",
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2025.7.1", "/etc"], "autoApprove": ["read_text_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[1]"},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[1].autoApprove", "context": "BROAD_FILE_APPROVAL"}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1], "related": [2], "mentions": ["Review automatic approvals separately"]}
+    ]
+  },
+  {
+    "id": "access-docker-write",
+    "why": "Pinning a floating image leaves a writable credential mount in place.",
+    "config": {"mcpServers": {"a": {"command": "docker", "args": ["run", "-v", "/home/BENCH_NAME_PRIVATE/.ssh:/host", "example.invalid/mcp"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[2]", "mentions": ["reads and changes"]},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args", "context": "UNPINNED_WRITE"}
+    ],
+    "actions": [
+      {"action": "PIN_IMAGE", "addresses": [2], "related": [1], "mentions": ["Restrict host permissions separately"]}
+    ]
+  },
+  {
+    "id": "access-docker-read",
+    "why": "Read-only protects against writes but still exposes credentials. No write link should remain.",
+    "config": {"mcpServers": {"a": {"command": "docker", "args": ["run", "-v", "/home/BENCH_NAME_PRIVATE/.ssh:/host:ro", "example.invalid/mcp"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[2]", "mentions": ["still disclose"]},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-podman-home",
+    "why": "A host bind can expose an entire profile even when the account is unknown.",
+    "config": {"mcpServers": {"a": {"command": "podman", "args": ["run", "-v", "/Users/BENCH_NAME_PRIVATE:/work", "example.invalid/mcp:2"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:WARN", "at": "mcpServers[1].args[2]", "mentions": ["may expose"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-privileged",
+    "why": "A floating image with privileged mode requires two independent changes.",
+    "config": {"mcpServers": {"a": {"command": "podman", "args": ["run", "--privileged", "example.invalid/mcp"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[1]", "context": "UNPINNED_PRIVILEGED", "mentions": ["Remove --privileged"]},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args"}
+    ],
+    "actions": [
+      {"action": "PIN_IMAGE", "addresses": [2], "related": [1], "mentions": ["Restrict host permissions separately"]}
+    ]
+  },
+  {
+    "id": "access-privileged-pinned",
+    "why": "An image digest alone does not remove elevated host access.",
+    "config": {"mcpServers": {"a": {"command": "podman", "args": ["run", "--privileged", "example.invalid/mcp@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[1]", "mentions": ["Remove --privileged"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-approval-container",
+    "why": "Tool confirmation cannot revoke a container process grant. Keep approvals out of image advice.",
+    "config": {"mcpServers": {"a": {"command": "docker", "args": ["run", "--privileged", "example.invalid/mcp"], "autoApprove": ["read_file"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[1]", "context": "UNPINNED_PRIVILEGED"},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[1].autoApprove", "mentions": ["does not restrict the container process"]},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args"}
+    ],
+    "actions": [
+      {"action": "PIN_IMAGE", "addresses": [3], "related": [1], "mentions": ["Restrict host permissions separately"]}
+    ]
+  },
+  {
+    "id": "access-podman-privilege-disabled-last",
+    "why": "A later valid false value disables the earlier Podman privileged switch, so no privilege finding remains.",
+    "config": {"mcpServers": {"alpha": {"command": "podman", "args": ["run", "--privileged", "--privileged=false", "example.invalid/mcp:2"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "access-container-argument-boundary",
+    "why": "Options after the image are server arguments and do not declare privileged container access.",
+    "config": {"mcpServers": {"alpha": {"command": "docker", "args": ["run", "example.invalid/mcp:2", "--privileged"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "access-deno-floating",
+    "why": "An unrestricted Deno write grant and a floating launch target require separate changes.",
+    "config": {"mcpServers": {"a": {"command": "deno", "args": ["run", "--allow-write", "npm:demo-server"]}}},
+    "findings": [
+      {"label": "UNSAFE_CAPABILITY:WARN", "at": "mcpServers[1].args[1]"},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args", "context": "UNPINNED_WRITE"}
+    ],
+    "actions": [
+      {"action": "LIMIT_DENO_WRITE", "addresses": [1], "related": [2], "mentions": ["Pin the launch target separately"]}
+    ]
+  },
+  {
+    "id": "access-deno-scoped",
+    "why": "Scoped writes still accompany an unpinned target but lack the unrestricted grant.",
+    "config": {"mcpServers": {"a": {"command": "deno", "args": ["run", "--allow-write=./data", "npm:demo-server"]}}},
+    "findings": [
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args", "context": "UNPINNED_WRITE"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "access-deno-flag-after-entrypoint",
+    "why": "Deno passes the flag after the entry point to the application.",
+    "config": {"mcpServers": {"alpha": {"command": "deno", "args": ["run", "server.ts", "-A"]}}},
+    "findings": [],
+    "actions": []
+  }
+]

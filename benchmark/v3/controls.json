@@ -1,0 +1,55 @@
+[
+  {
+    "id": "partial-sibling",
+    "why": "An invalid declaration does not erase a separate transport and credential pair.",
+    "status": "PARTIAL",
+    "errors": ["INVALID_ENTRY"],
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "broken": {"command": false}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "partial-previous-broken",
+    "why": "Keep the current exposure without inventing a change from an incomplete previous list.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_OLD_PRIVATE"}]},
+    "tools": 1,
+    "status": "PARTIAL",
+    "errors": ["INVALID_TOOL"],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "partial-previous-page",
+    "why": "Keep the current exposure without inventing a change from an incomplete previous list.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}]}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}}}], "nextCursor": "BENCH_PAGE_PRIVATE"},
+    "tools": 1,
+    "status": "PARTIAL",
+    "errors": ["TOOL_LIST_PAGE"],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "partial-current-page",
+    "why": "An incomplete current page cannot establish removals or changes.",
+    "lists": [{"tools": [{"name": "BENCH_NAME_PRIVATE_post", "inputSchema": {"type": "object", "properties": {"token": {"type": "string", "x-mcp-header": "Authorization"}}}}], "nextCursor": "BENCH_PAGE_PRIVATE"}],
+    "previous": {"tools": [{"name": "BENCH_NAME_PRIVATE_status", "inputSchema": {"type": "object", "properties": {"password": {"type": "string"}}}}]},
+    "tools": 1,
+    "status": "PARTIAL",
+    "errors": ["TOOL_LIST_PAGE"],
+    "findings": [
+      {"label": "TOOL_HEADER_EXPOSURE:WARN", "at": "tools[1].inputSchema"}
+    ],
+    "actions": []
+  }
+]

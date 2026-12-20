@@ -1,0 +1,333 @@
+[
+  {
+    "id": "supply-direct-high",
+    "why": "A matching lock corroborates one affected request.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["mcp-remote@0.1.15"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "mentions": ["refresh the lockfile together"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-direct-with-fixed-lock",
+    "why": "An unaffected lock cannot override a vulnerable request.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/mcp-remote": {"version": "0.1.16"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["mcp-remote@0.1.15"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "mentions": ["launch request first"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-lock-only",
+    "why": "An affected lock alone warrants a warning. The requested version differs.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["mcp-remote@0.1.16"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "mentions": ["Lockfile only", "different version"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-fixed",
+    "why": "Neither request nor lock matches a bundled range.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/mcp-remote": {"version": "0.1.16"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["mcp-remote@0.1.16"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-alias-match",
+    "why": "Use the requested alias directory and the actual target identity. Omit the installation alias from output.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/BENCH_INSTALL_PRIVATE": {"name": "mcp-remote", "version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["BENCH_INSTALL_PRIVATE@npm:mcp-remote@0.1.15"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "mentions": ["refresh the lockfile together"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-alias-missing",
+    "why": "A normal installation cannot stand in for an absent alias.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["BENCH_INSTALL_PRIVATE@npm:mcp-remote@0.1.15"], "env": {"NODE_USE_ENV_PROXY": "1"}}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "mentions": ["update the launch request"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-shortest",
+    "why": "A later direct edge beats the first indirect route to the same copy.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*", "mcp-remote": "^0.1.0"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[2]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-tied-paths",
+    "why": "Keep the first shortest route to a shared copy. Do not count it twice.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*", "helper": "^1"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/helper": {"version": "1.2.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "dependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-optional-alias",
+    "why": "Follow a nested alias through optional dependencies and expose only its ordinal.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.2.0", "optionalDependencies": {"BENCH_INSTALL_PRIVATE": "npm:mcp-remote@^0.1.0"}}, "node_modules/BENCH_INSTALL_PRIVATE": {"name": "mcp-remote", "version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "optionalDependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-optional-override",
+    "why": "A matching optional specification supersedes the incompatible ordinary one.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.2.0", "dependencies": {"mcp-remote": "^0.2.0"}, "optionalDependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "optionalDependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-nearest-invalid",
+    "why": "An unsupported nearer copy shadows the hoisted match.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/@upstash/context7-mcp/node_modules/mcp-remote": {"version": "0.1.15", "resolved": "https://mirror.invalid/archive.tgz"}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["INCOMPLETE"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-nearest-fixed",
+    "why": "A fixed nearer copy shadows the affected hoisted copy.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/@upstash/context7-mcp/node_modules/mcp-remote": {"version": "0.1.16"}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-nearest-affected",
+    "why": "A local affected installation takes precedence over a fixed hoisted copy.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/@upstash/context7-mcp/node_modules/mcp-remote": {"version": "0.1.15"}, "node_modules/mcp-remote": {"version": "0.1.16"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-unrelated",
+    "why": "A record without a path from this request cannot explain a finding.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0"}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-range-conflict",
+    "why": "An installed child outside the required range leaves this branch unresolved.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.2.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["INCOMPLETE"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-missing-child",
+    "why": "Keep missing evidence distinct from a reviewed tree without matches.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}}},
+    "reviews": ["INCOMPLETE"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-partial-tree",
+    "why": "An absent sibling cannot erase a separately proven route.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*", "mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["INCOMPLETE"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[2]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-cycle",
+    "why": "A back edge to the root should terminate without losing the affected sibling.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.0.0", "dependencies": {"@upstash/context7-mcp": "*", "mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "dependencies[2]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-conflict-at-root",
+    "why": "The project requires a different root. Do not attribute a child to this launch.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "": {"dependencies": {"@upstash/context7-mcp": "^2.0.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [],
+    "actions": []
+  },
+  {
+    "id": "supply-update-request",
+    "why": "Two advisories in the same request share one direct update.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@modelcontextprotocol/server-filesystem": {"version": "2025.1.14"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2025.1.14"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w"},
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m"}
+    ],
+    "actions": [
+      {"action": "UPDATE_REQUEST", "addresses": [1, 2], "related": [], "mentions": ["requested version", "lock entry separately"]}
+    ]
+  },
+  {
+    "id": "supply-update-lock",
+    "why": "Two advisories confined to the conflicting project lock share a lock update.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@modelcontextprotocol/server-filesystem": {"version": "0.6.2"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@2025.7.1"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w", "mentions": ["Lockfile only"]},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m", "mentions": ["Lockfile only"]}
+    ],
+    "actions": [
+      {"action": "UPDATE_LOCK", "addresses": [1, 2], "related": [], "mentions": ["which version runs", "selected lock entry"]}
+    ]
+  },
+  {
+    "id": "supply-update-dependency",
+    "why": "Both matches share one confirmed child and path.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"@modelcontextprotocol/server-filesystem": "*"}}, "node_modules/@modelcontextprotocol/server-filesystem": {"version": "0.6.2"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "@modelcontextprotocol/server-filesystem@0.6.2"]},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "@modelcontextprotocol/server-filesystem@0.6.2"]}
+    ],
+    "actions": [
+      {"action": "UPDATE_DEPENDENCY", "addresses": [1, 2], "related": [], "mentions": ["parent requirement", "locked dependency"]}
+    ]
+  },
+  {
+    "id": "supply-distinct-children",
+    "why": "Two different affected children cannot share a dependency update.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "*", "@playwright/mcp": "*"}}, "node_modules/mcp-remote": {"version": "0.1.15"}, "node_modules/@playwright/mcp": {"version": "0.0.39"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-6fg3-hvw7-2fwq", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[2]", "@playwright/mcp@0.0.39"]}
+    ],
+    "actions": []
+  },
+  {
+    "id": "supply-request-with-different-lock",
+    "why": "A fixed lock leaves both advisories on the requested version.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@modelcontextprotocol/server-filesystem": {"version": "2025.7.1"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem@0.6.2"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w", "mentions": ["launch request first"]},
+      {"label": "PACKAGE_ADVISORY:HIGH", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m", "mentions": ["launch request first"]}
+    ],
+    "actions": [
+      {"action": "UPDATE_REQUEST", "addresses": [1, 2], "related": [], "mentions": ["requested version"]}
+    ]
+  },
+  {
+    "id": "supply-lock-with-floating-request",
+    "why": "A floating request has no direct version match. Updating its affected lock does not pin the launch.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@modelcontextprotocol/server-filesystem": {"version": "2025.1.14"}}},
+    "reviews": ["UNLINKED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@modelcontextprotocol/server-filesystem"]}}},
+    "findings": [
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args"},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w", "mentions": ["Resolve the launch version"]},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m", "mentions": ["Resolve the launch version"]}
+    ],
+    "actions": [
+      {"action": "UPDATE_LOCK", "addresses": [2, 3], "related": [], "mentions": ["selected lock entry"]}
+    ]
+  },
+  {
+    "id": "supply-deep-update",
+    "why": "One verified child behind a private intermediary needs one parent requirement review.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"BENCH_INTERMEDIATE_PRIVATE": "*"}}, "node_modules/BENCH_INTERMEDIATE_PRIVATE": {"version": "1.2.0", "dependencies": {"@modelcontextprotocol/server-filesystem": "*"}}, "node_modules/@modelcontextprotocol/server-filesystem": {"version": "2025.1.14"}}},
+    "reviews": ["TRACED"],
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-hc55-p739-j48w", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "dependencies[1]", "@modelcontextprotocol/server-filesystem@2025.1.14"]},
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[1]", "advisory": "GHSA-q66q-fx2p-7w4m", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "dependencies[1]", "@modelcontextprotocol/server-filesystem@2025.1.14"]}
+    ],
+    "actions": [
+      {"action": "UPDATE_DEPENDENCY", "addresses": [1, 2], "related": [], "mentions": ["parent requirement"]}
+    ]
+  },
+  {
+    "id": "supply-separate-declarations",
+    "why": "Only the second request agrees with the lock. The first request cannot inherit its path.",
+    "supplyChain": true,
+    "lockfile": {"lockfileVersion": 3, "packages": {"node_modules/@upstash/context7-mcp": {"version": "1.0.0", "dependencies": {"mcp-remote": "^0.1.0"}}, "node_modules/mcp-remote": {"version": "0.1.15"}}},
+    "reviews": ["UNLINKED", "TRACED"],
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"command": "npx", "args": ["@upstash/context7-mcp@2.0.0"]}, "b": {"command": "npx", "args": ["@upstash/context7-mcp@1.0.0"]}}},
+    "findings": [
+      {"label": "PACKAGE_ADVISORY:WARN", "at": "mcpServers[2]", "advisory": "GHSA-6xpm-ggf7-wc3p", "dependencyPath": ["@upstash/context7-mcp@1.0.0", "dependencies[1]", "mcp-remote@0.1.15"], "mentions": ["parent requirement", "which copy"]}
+    ],
+    "actions": []
+  }
+]

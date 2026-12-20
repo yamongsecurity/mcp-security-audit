@@ -1,0 +1,153 @@
+[
+  {
+    "id": "rank-direct-high",
+    "why": "Direct HIGH findings take priority over an unpinned image with related HIGH host grants.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"command": "docker", "args": ["run", "--privileged", "-v", "/:/host", "example.invalid/mcp"]}, "b": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[1]", "context": "UNPINNED_PRIVILEGED"},
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[3]"},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args", "context": "UNPINNED_WRITE"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [4], "related": [5], "mentions": ["Move exposed credentials"]},
+      {"action": "PIN_IMAGE", "addresses": [3], "related": [1, 2], "mentions": ["Restrict host permissions separately"]}
+    ]
+  },
+  {
+    "id": "rank-direct-count",
+    "why": "With one direct HIGH each, a second direct warning outranks a related credential.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "b": {"command": "mcp-server-filesystem", "args": ["/etc", "/Users/BENCH_NAME_PRIVATE"]}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[2].args[0]"},
+      {"label": "FILESYSTEM_SCOPE:WARN", "at": "mcpServers[2].args[1]"}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [3, 4], "related": [], "mentions": ["entire home"]},
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "rank-related-count",
+    "why": "With the same direct weight, prioritize the endpoint that also carries a separate literal header.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "http://user:BENCH_KEY_PRIVATE@first.invalid/mcp"}, "b": {"url": "http://service:BENCH_KEY_PRIVATE@second.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].url"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].url"},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [3, 4], "related": [5], "mentions": ["Remove embedded credentials", "Move exposed credentials"]},
+      {"action": "SECURE_URL", "addresses": [1, 2], "related": [], "mentions": ["Remove embedded credentials"], "avoids": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "rank-first-direct",
+    "why": "When all counts tie, the first direct finding breaks the tie across action types.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/etc", "/home/BENCH_NAME_PRIVATE/.ssh"]}, "b": {"url": "http://user:BENCH_KEY_PRIVATE@first.invalid/mcp"}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[1]"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].url"}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [1, 2], "related": [], "mentions": ["dedicated project"]},
+      {"action": "SECURE_URL", "addresses": [3, 4], "related": [], "mentions": ["Remove embedded credentials"]}
+    ]
+  },
+  {
+    "id": "rank-repeated-labels",
+    "why": "Identical rule pairs on separate declarations require separate actions in declaration order.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "http://first.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "b": {"url": "http://second.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]},
+      {"action": "SECURE_URL", "addresses": [3], "related": [4], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "rank-no-combining",
+    "why": "An approval on a narrow project cannot justify an action on a sensitive root declared elsewhere.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"command": "mcp-server-filesystem", "args": ["/etc"]}, "b": {"command": "mcp-server-filesystem", "args": ["/srv/project"], "autoApprove": ["read_text_file"]}}},
+    "findings": [
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[1].args[0]"},
+      {"label": "AUTO_APPROVE:WARN", "at": "mcpServers[2].autoApprove"}
+    ],
+    "actions": []
+  },
+  {
+    "id": "rank-changed-priority",
+    "why": "Two protected roots still warrant narrowing ahead of the single credential transfer. No write link remains.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "b": {"command": "mcp-server-filesystem", "args": ["--read-only", "/etc", "/home/BENCH_NAME_PRIVATE/.ssh"]}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[2].args[1]", "mentions": ["read-only"]},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[2].args[2]", "mentions": ["read-only"]}
+    ],
+    "actions": [
+      {"action": "NARROW_ROOTS", "addresses": [3, 4], "related": [], "mentions": ["dedicated project"]},
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "rank-after-narrowing",
+    "why": "Replacing both protected roots with a project directory leaves only the credential action.",
+    "servers": 2,
+    "config": {"mcpServers": {"a": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "b": {"command": "mcp-server-filesystem", "args": ["--read-only", "/srv/project"]}}},
+    "findings": [
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[1].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[1].headers"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [1], "related": [2], "mentions": ["Move exposed credentials"]}
+    ]
+  },
+  {
+    "id": "rank-six-actions",
+    "why": "Keep all six groups in machine reports. Render only the five highest priorities in text.",
+    "servers": 6,
+    "config": {"mcpServers": {"a": {"command": "docker", "args": ["run", "--privileged", "example.invalid/runtime"]}, "b": {"url": "http://api.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "c": {"command": "npx", "args": ["-y", "mcp-remote@0.1.16", "https://upstream.invalid/mcp", "--header", "Authorization: Bearer BENCH_NAME_PRIVATE", "--enable-proxy"], "env": {"NODE_TLS_REJECT_UNAUTHORIZED": "0"}}, "d": {"command": "mcp-server-filesystem", "args": ["/etc", "/home/BENCH_NAME_PRIVATE/.ssh"]}, "e": {"url": "http://service:BENCH_KEY_PRIVATE@second.invalid/mcp", "headers": {"Authorization": "Bearer BENCH_NAME_PRIVATE"}}, "f": {"command": "deno", "args": ["run", "--allow-write", "npm:demo-server"]}}},
+    "findings": [
+      {"label": "DOCKER_PRIVILEGED:HIGH", "at": "mcpServers[1].args[1]", "context": "UNPINNED_PRIVILEGED"},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[1].args"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[2].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[2].headers"},
+      {"label": "TLS_DISABLED:HIGH", "at": "mcpServers[3].env", "context": "TLS_DISABLED_CREDENTIAL", "mentions": ["forwarding configured credentials"]},
+      {"label": "ARG_SECRET:HIGH", "at": "mcpServers[3].args[4]"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[4].args[0]"},
+      {"label": "FILESYSTEM_SCOPE:HIGH", "at": "mcpServers[4].args[1]"},
+      {"label": "INSECURE_REMOTE_URL:HIGH", "at": "mcpServers[5].url", "context": "CLEARTEXT_CREDENTIAL", "mentions": ["cleartext"]},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[5].url"},
+      {"label": "REMOTE_SECRET:HIGH", "at": "mcpServers[5].headers"},
+      {"label": "UNSAFE_CAPABILITY:WARN", "at": "mcpServers[6].args[1]"},
+      {"label": "UNPINNED:WARN", "at": "mcpServers[6].args", "context": "UNPINNED_WRITE"}
+    ],
+    "actions": [
+      {"action": "SECURE_URL", "addresses": [9, 10], "related": [11], "mentions": ["Remove embedded credentials"]},
+      {"action": "NARROW_ROOTS", "addresses": [7, 8], "related": [], "mentions": ["dedicated project"]},
+      {"action": "SECURE_URL", "addresses": [3], "related": [4], "mentions": ["Move exposed credentials"]},
+      {"action": "VERIFY_TLS", "addresses": [5], "related": [6]},
+      {"action": "PIN_IMAGE", "addresses": [2], "related": [1], "mentions": ["Restrict host permissions separately"]},
+      {"action": "LIMIT_DENO_WRITE", "addresses": [12], "related": [13]}
+    ]
+  }
+]
