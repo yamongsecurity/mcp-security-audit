@@ -16,10 +16,13 @@ export const direct = new Set([
   '@sentry/mcp-server',
   '@supabase/mcp-server-supabase',
 ])
+export const notionServer = '@notionhq/notion-mcp-server'
+export const notionHeaders = 'OPENAPI_MCP_HEADERS'
+
 const npmPackages = [
   ...retiredNpm,
   ...direct,
-  '@notionhq/notion-mcp-server',
+  notionServer,
   '@modelcontextprotocol/server-filesystem',
   '@modelcontextprotocol/server-memory',
   '@playwright/mcp',
@@ -41,7 +44,7 @@ export const binaries = new Map([
   ['mcp-server-postgres', '@modelcontextprotocol/server-postgres'],
   ['mcp-server-puppeteer', '@modelcontextprotocol/server-puppeteer'],
   ['mcp-server-playwright', '@playwright/mcp'],
-  ['notion-mcp-server', '@notionhq/notion-mcp-server'],
+  ['notion-mcp-server', notionServer],
   ['mcp-server-filesystem', '@modelcontextprotocol/server-filesystem'],
   ['mcp-server-memory', '@modelcontextprotocol/server-memory'],
   ['mcp-server-supabase', '@supabase/mcp-server-supabase'],

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check [Notion headers stored as JSON](docs/scanning.md#notion-headers-in-environment-values) for literal credentials. `REMOTE_SECRET` (HIGH) can change the exit code to 1. Malformed header settings report partial coverage and exit 2 while retaining other findings.
+
 - Resolve [npm aliases and full Git commit pins](docs/supply-chain.md#npm-aliases-and-git-sources). A declared alias can now trigger existing package findings, including HIGH with `--supply-chain`. Separate package requests from the executable used for server-specific checks.
 - Stop treating Python tool launcher version queries as package requests. This removes false Git access and advisory findings. Review [affected baselines](docs/policy.md) and the [updated supplement score](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement#the-uvx-version-query).
 

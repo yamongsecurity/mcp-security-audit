@@ -1,6 +1,7 @@
 import type { Layout } from './clients'
 import type { NetworkLaunch } from './network'
-import { isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
+import { notionHeaders } from './packages'
+import { decodeJsonField, isMap, type AddFinding as Add, type Options, type RemoteAuth, type Server } from './model'
 
 const MASK = '<redacted>'
 const sensitive =
@@ -59,6 +60,27 @@ function literalHeader(key: string, value: string, layout?: Layout) {
   if (masked(value, layout)) return false
   const v = credentialValue(value.trim(), layout)
   return v && !isCredentialReference(v, layout) && credentialHeader(key, v)
+}
+
+// A serialized header map occupies one source value. Keep checking its shape
+// after a match, and keep a visible credential even if a sibling is invalid.
+export function checkNotionHeaders(raw: string, add: Add, layout?: Layout, index?: number) {
+  // Notion falls back to NOTION_TOKEN for an empty string, but parses whitespace.
+  if (!raw || masked(raw, layout) || valueReference(credentialValue(raw.trim(), layout), layout))
+    return { invalid: false, literal: false }
+  const headers = decodeJsonField(raw)
+  if (!isMap(headers)) return { invalid: true, literal: false }
+  let invalid = false
+  let literal = false
+  for (const [key, value] of Object.entries(headers)) {
+    if (typeof value !== 'string' || !key.trim()) invalid = true
+    if (typeof value === 'string' && literalHeader(key, value, layout)) literal = true
+  }
+  if (literal)
+    add('HIGH', 'REMOTE_SECRET', index === undefined ? '.env' : '.args[' + index + ']',
+      'Literal credential in Notion headers. Use a client-supported secret reference and keep tokens out of arguments.',
+      { value: MASK }, index === undefined ? notionHeaders : undefined)
+  return { invalid, literal }
 }
 
 // Inspect the stored value once per variable, even when many headers refer
@@ -260,7 +282,11 @@ const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
 const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i
 const inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i
 
-export function checkArguments(command: string, args: string[], add: Add, network: NetworkLaunch, layout?: Layout) {
+export function checkArguments(
+  command: string, args: string[], add: Add, network: NetworkLaunch, layout?: Layout,
+  headerArgs?: ReadonlyMap<number, string>,
+) {
+  let invalid = false
   const headers = network.headerValues
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
@@ -269,6 +295,12 @@ export function checkArguments(command: string, args: string[], add: Add, networ
   for (let i = -1; i < args.length; i++) {
     const arg = argument(i === -1 ? command : args[i])
     if (!arg) continue
+    const raw = headerArgs?.get(i)
+    if (raw !== undefined) {
+      const checked = checkNotionHeaders(raw, add, layout, i)
+      if (checked.invalid) invalid = true
+      if (checked.literal) continue
+    }
     const at = i === -1 ? '.command' : '.args[' + i + ']'
     const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout)
     const token = network.tokenUrl?.index === i
@@ -300,6 +332,7 @@ export function checkArguments(command: string, args: string[], add: Add, networ
         'A secret argument can appear in process listings. Move it out of argv.',
       { value: MASK })
   }
+  return invalid
 }
 
 function hasDatabasePassword(value: string, layout?: Layout) {

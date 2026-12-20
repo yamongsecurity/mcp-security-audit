@@ -174,6 +174,31 @@ Automatic discovery and `--path` recognize `opencode.json` and `opencode.jsonc`.
 
 A public client ID or `"oauth": false` produces no secret warning. The scanner recognizes complete [environment and file references](https://github.com/anomalyco/opencode/blob/8d164324a1c6db268ae77eede1137b3f82aa4692/services/site/src/docs/content/config.mdx#L576-L620) such as `{env:MCP_SECRET}` and `{file:~/.secrets/mcp}` without reading their contents. A header such as `Authorization: Bearer {file:./token}` counts as a reference. Adding literal text to the token still triggers a warning.
 
+### Notion headers in environment values
+
+The local Notion server accepts a JSON string in `OPENAPI_MCP_HEADERS`. The scanner checks that setting only for a recognized Notion launch. It covers [Cursor, Claude Desktop and Zed environment blocks](https://github.com/makenotion/notion-mcp-server/blob/9508ae7c1b19baff04e247d864cf82cf42e53072/README.md#L134-L190), assignments in an `env` wrapper and explicit `-e` or `--env` assignments in [Docker](https://github.com/makenotion/notion-mcp-server/blob/9508ae7c1b19baff04e247d864cf82cf42e53072/README.md#L247-L264) or Podman `run` options.
+
+This synthetic example produces one `REMOTE_SECRET` (HIGH) and the existing maintenance warning. The scanner never runs the server.
+
+```json
+{
+  "mcpServers": {
+    "notion": {
+      "command": "npx",
+      "args": ["-y", "@notionhq/notion-mcp-server@2.7.0"],
+      "env": {
+        "OPENAPI_MCP_HEADERS": "{\"Authorization\":\"Bearer demo\",\"Notion-Version\":\"2025-09-03\"}"
+      }
+    }
+  }
+}
+```
+
+- Remove literal credentials from the configuration and launch arguments. Use a secret reference supported by your client. A complete reference such as `${env:NOTION_TOKEN}` in place of the token, or a version header alone, produces no literal-header finding. References are never resolved.
+- The [Notion server](https://github.com/makenotion/notion-mcp-server/blob/9508ae7c1b19baff04e247d864cf82cf42e53072/src/openapi-mcp-server/mcp/proxy.ts#L253-L282) can fall back to `NOTION_TOKEN` for an empty string or `{}`. A configured `env.NOTION_TOKEN` keeps its separate `ENV_CREDENTIALS` (INFO) summary. The scanner checks stored values even if another assignment overrides them.
+- Use a JSON object with nonempty header names and string values. Malformed JSON, arrays and invalid entries result in `INVALID_ENTRY`, `PARTIAL` coverage and exit 2. Valid string headers in a mixed object still get checked. A syntax error prevents inspecting the contents of that string. Other findings remain visible.
+- Each affected setting produces at most one header finding. Repository SARIF points to the outer setting or argument. The scanner does not inspect the host variable, read an environment file or infer which credentials a running server uses.
+
 ### Database passwords in environment values
 
 The scanner checks database and message broker URIs in the server's configured environment, including [Postgres MCP's `DATABASE_URI`](https://github.com/crystaldba/postgres-mcp/blob/03c9b31684c178dff0a4139811626411083cebf6/README.md#L158-L173), [MongoDB MCP's `MDB_MCP_CONNECTION_STRING`](https://github.com/mongodb-js/mongodb-mcp-server/blob/28dccf50a8accf03b88e0947693c5231ce96e120/README.md#L269-L288) and `REDIS_URL`. It never connects to the database or resolves credential references.
