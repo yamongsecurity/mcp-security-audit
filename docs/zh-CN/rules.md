@@ -64,6 +64,8 @@
 | `REMOTE_CODE_PIPE` | HIGH | 将下载内容通过管道交给解释器执行。移除启动时下载，使用已审查的本地入口文件。 包括 Python 直接执行管道中标准输入的代码。向脚本、模块或 `-c` 传递数据时保留 shell 警告。 |
 | `ENV_WRAPPER` | WARN | `env -S` 等包装器使实际命令难以识别。将程序和参数分别写入配置。 |
 
+Deno 的 `-W` 是 `--allow-write` 的别名。不受限的写入权限为 WARN；限定到具体路径时，不会触发此广泛权限警告。Bun 的 `-e`、`--eval`、`-p` 和 `--print` 内联代码为 WARN。临时目录或 Downloads 中的 Bun 入口文件为 HIGH。入口文件之后的参数属于应用参数；扫描器不会根据 `package.json` 脚本推断执行文件。
+
 ## 版本与连接
 
 | 规则 | 级别 | 触发条件与建议 |
@@ -91,6 +93,8 @@
 容器规则检查镜像之前选定的 Docker 和 Podman `run` 选项，并将独立的选项值与对应选项关联。镜像之后的参数属于服务器参数，选项值不会作为服务器标志扫描。
 
 权限基线按主机路径和请求的权限（默认为 `rwm`）比较 Unix 设备。其他设备标识符和环境文件引用按声明值比较。权限信息以加盐摘要保存。Podman 的 `--env-host` 与 `--env '*'` 表示同一主机环境权限。旧 v1 基线不包含这些权限。替换前应审查可信配置及权限扩展警告。详见[变更策略](../policy.md)。
+
+Docker 和 Podman 检查镜像之前的 `run`、`container run`、可识别的全局连接选项，以及 `--cpuset-cpus`、`--health-cmd` 等部分运行选项。基线比较会记录 bind mount 明确指定的只读或可写模式。敏感主机路径即使只读仍为 HIGH。将容器根文件系统设为只读不会使主机 bind mount 变为只读。详见[运行环境与容器选项边界](../scanning.md#runtime-and-container-option-boundaries)。
 
 ## 包状态与已知风险
 

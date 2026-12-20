@@ -86,6 +86,8 @@ Los patrones de credenciales son heurísticos. Un resultado no demuestra que el 
 | `ENV_WRAPPER` | WARN cuando `env -S` divide una cadena antes de identificar el ejecutable. | Separe el comando y los argumentos en la configuración. Algunos envoltorios ambiguos impiden identificar el paquete. |
 | `UNPINNED` | WARN si se selecciona una versión flotante, como `npx demo@latest`, una herramienta `uvx` sin versión o una imagen sin etiqueta. | Fije una versión exacta o un digest de imagen. Las etiquetas de imagen pueden cambiar aunque no sean `latest`. No se inspecciona código instalado. |
 
+En Deno, `-W` es un alias de `--allow-write`. La escritura sin restricciones genera WARN. Limitarla a una ruta evita esa advertencia. El código en línea de Bun con `-e`, `--eval`, `-p` o `--print` genera WARN. Un archivo de entrada Bun en una carpeta temporal o Descargas genera HIGH. Los argumentos después del punto de entrada son argumentos de la aplicación. El escáner no deduce qué ejecuta un script de `package.json`.
+
 ## Conexiones y contenedores
 
 | Regla | Gravedad y ejemplo | Mitigación |
@@ -107,6 +109,8 @@ Las reglas de contenedor reconocen opciones de `docker run` y `podman run` antes
 La advertencia de bind solo se aplica a hosts comodín explícitos en los modos de escucha reconocidos. No se infiere el host predeterminado ni se inspeccionan archivos de configuración, cortafuegos, proxies o autenticación.
 
 La [línea base](../policy.md#how-changes-are-matched) compara la ruta del dispositivo Unix en el host y los permisos solicitados (`rwm` por defecto). Otros identificadores de dispositivo y las referencias a archivos de entorno se comparan tal como se declaran. Los permisos se guardan como hashes con sal. La comparación considera equivalentes las opciones de Podman `--env-host` y `--env '*'`. Las líneas base v1 anteriores pueden dar avisos de ampliación de permisos sin cambios de configuración. Revise la configuración antes de actualizarlas.
+
+El análisis de Docker y Podman reconoce `run`, `container run`, opciones globales de conexión admitidas y algunas opciones de ejecución, como `--cpuset-cpus` y `--health-cmd`, antes de la imagen. La comparación de bases conserva el modo explícito de solo lectura o escritura de los montajes bind. Las rutas sensibles del host siguen siendo HIGH aunque el montaje sea de solo lectura. Hacer de solo lectura el sistema de archivos raíz del contenedor no cambia el modo de un bind del host. Consulte los [límites de opciones de ejecución y contenedor](../scanning.md#runtime-and-container-option-boundaries).
 
 ## Paquetes y mantenimiento
 

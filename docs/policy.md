@@ -73,6 +73,10 @@ Baseline and policy inputs must be local JSON files within the 8 MiB input limit
 
 Older scanners could split an OpenCode reference such as `{env:XDG_CONFIG_HOME}` at the colon inside a scope variable or truncate the host path of a `-v` or `--volume` mount. An unchanged declaration can therefore produce a `DIRECTORY` expansion on the first comparison. Review the actual scope and regenerate the baseline from the approved settings. A new baseline does not suppress a [Git credential path finding](scanning.md#xdg-git-credential-paths).
 
+### Runtime and container baselines
+
+A first comparison with an older baseline can report `NEW_SERVER` for `docker container run` or `podman container run`. A newly recognized Bun script can appear as a removed target and a new server. An inline Bun program has an ambiguous target. A corrected bind-mount mode can add a `DIRECTORY` grant, and Deno `-W` can add a `CAPABILITY` grant. Review the image, entry point and requested permissions before capturing a fresh baseline. A baseline does not hide direct configuration findings such as `DOCKER_PRIVILEGED` or `UNSAFE_CAPABILITY`.
+
 ## Policy format
 
 A policy can set the severity of each comparison rule and define expiring exceptions. The [policy v1 schema](../schemas/policy-v1.json) defines the JSON structure.

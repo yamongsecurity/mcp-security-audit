@@ -313,7 +313,8 @@ export class Capture {
     }
     if (entry.unrestrictedGit) capabilities.push(grant('CAPABILITY', 'unrestricted-git', locate?.('.args')))
     for (const i of entry.capabilities) {
-      const flag = i === launch.denoAllIndex ? '--allow-all' : server.args![i].toLowerCase()
+      const flag = i === launch.denoAllIndex ? '--allow-all' :
+        i === launch.denoWriteIndex ? '--allow-write' : server.args![i].toLowerCase()
       capabilities.push(grant('CAPABILITY', flag, locate?.('.args', i)))
     }
     const state: State = {

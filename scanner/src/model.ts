@@ -15,6 +15,7 @@ export function decodeJsonField(value: string): unknown {
   }
 }
 
+export const tlsVariables = ['NODE_TLS_REJECT_UNAUTHORIZED', 'PYTHONHTTPSVERIFY', 'GIT_SSL_NO_VERIFY']
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
 export type Origin = {

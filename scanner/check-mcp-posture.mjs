@@ -7412,6 +7412,7 @@ function decodeJsonField(value) {
     return void 0;
   }
 }
+var tlsVariables = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"];
 
 // scanner/src/profiles.ts
 function importLayout(doc, layout) {
@@ -8550,50 +8551,8 @@ var binaries = /* @__PURE__ */ new Map([
   ["context7-mcp", "@upstash/context7-mcp"]
 ]);
 
-// scanner/src/launch.ts
-var tlsVariables = ["NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY", "GIT_SSL_NO_VERIFY"];
+// scanner/src/container.ts
 var containerNetworkVariables = /* @__PURE__ */ new Set([...tlsVariables, "NO_PROXY", "no_proxy"]);
-var basename = (s) => path4.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
-var exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
-function specOf(text) {
-  const clean = text.replace(/^(?:npm|jsr):/, "");
-  const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean);
-  return { name: m?.[1] || "", version: m?.[2] || "" };
-}
-function pythonSpec(text, index, uvShorthand) {
-  const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
-  const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
-  if (!m) return null;
-  const name = m[1].toLowerCase().replace(/[-_.]+/g, "-");
-  return { ecosystem: "PyPI", index, name, version: m[2] || "" };
-}
-var npmRequest = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.*))?$/;
-function npmSpec(text, index, aliases) {
-  const request = npmRequest.exec(text);
-  if (!request) return null;
-  const [, name, version = ""] = request;
-  if (!version.startsWith("npm:")) return { ecosystem: "npm", index, name, version };
-  const target = aliases && npmRequest.exec(version.slice(4));
-  if (!target || /^[._]/.test(name) || /^[._]/.test(target[1]) || /[@:/\\#?]/.test(target[2] ?? "")) return null;
-  return {
-    ecosystem: "npm",
-    index,
-    alias: name === target[1] ? void 0 : name,
-    name: target[1],
-    version: target[2] || ""
-  };
-}
-function pinnedGitSource(source, uv) {
-  if (!/^git\+(?:https|ssh):\/\//.test(source) || /[\s\\?]/.test(source)) return false;
-  try {
-    const url = new URL(source.slice(4));
-    if (!url.hostname || url.pathname.length < 2) return false;
-    if (uv) return !url.hash && /^[^@]+[^/@]@[a-f\d]{40}$/i.test(url.pathname);
-    return /^#[a-f\d]{40}$/i.test(url.hash);
-  } catch {
-    return false;
-  }
-}
 var containerValueFlags = /* @__PURE__ */ new Set([
   "-v",
   "--volume",
@@ -8641,6 +8600,29 @@ var containerValueFlags = /* @__PURE__ */ new Set([
   "--userns",
   "--log-driver",
   "--log-opt",
+  "--health-cmd",
+  "--health-interval",
+  "--health-retries",
+  "--health-timeout",
+  "--health-start-period",
+  "--cpuset-cpus",
+  "--cpuset-mems",
+  "--cpu-period",
+  "--cpu-quota",
+  "--cidfile",
+  "--cgroup-parent",
+  "--memory-reservation",
+  "--memory-swappiness",
+  "--oom-score-adj",
+  "--dns-search",
+  "--dns-option",
+  "--ip",
+  "--ip6",
+  "--mac-address",
+  "--expose",
+  "--sysctl",
+  "--storage-opt",
+  "--device-cgroup-rule",
   "--label-file",
   "-l",
   "--network-alias",
@@ -8648,16 +8630,81 @@ var containerValueFlags = /* @__PURE__ */ new Set([
   "--stop-signal",
   "--stop-timeout"
 ]);
-function mountSource(key, spec, syntax) {
-  if (key === "--mount") {
-    const type = /(?:^|,)\s*type=([^,]+)/i.exec(spec)?.[1].trim().toLowerCase();
-    if (type && type !== "bind") return "";
-    return /(?:^|,)\s*(?:source|src)=([^,]+)/i.exec(spec)?.[1].trim() ?? "";
+var dockerGlobalValues = /* @__PURE__ */ new Set([
+  "--config",
+  "--context",
+  "-c",
+  "--host",
+  "-H",
+  "--log-level",
+  "-l",
+  "--tlscacert",
+  "--tlscert",
+  "--tlskey"
+]);
+var podmanGlobalValues = /* @__PURE__ */ new Set(["--connection", "-c", "--url", "--identity", "--log-level", "--root", "--runroot"]);
+var dockerSwitches = /* @__PURE__ */ new Set(["--debug", "-D", "--tls", "--tlsverify"]);
+var podmanSwitches = /* @__PURE__ */ new Set(["--remote", "-r"]);
+function runStart(runner, args, start) {
+  const docker = runner === "docker";
+  const values = docker ? dockerGlobalValues : podmanGlobalValues;
+  const switches = docker ? dockerSwitches : podmanSwitches;
+  let i = start;
+  while (args[i]?.startsWith("-")) {
+    const flag = args[i++];
+    const eq = flag.indexOf("=");
+    const key = eq < 0 ? flag : flag.slice(0, eq);
+    if (values.has(key)) {
+      if (eq < 0) i++;
+    } else if (!switches.has(key)) return;
   }
+  if (args[i] === "container") i++;
+  if (args[i] === "run") return i + 1;
+}
+function* mountFields(spec) {
+  let start = 0;
+  while (start < spec.length) {
+    if (spec[start] === '"') {
+      let i = start + 1;
+      for (; i < spec.length; i++) {
+        if (spec[i] !== '"') continue;
+        if (spec[i + 1] !== '"') break;
+        i++;
+      }
+      if (i === spec.length || i + 1 < spec.length && spec[i + 1] !== ",") return;
+      yield spec.slice(start + 1, i).replaceAll('""', '"');
+      start = i + 2;
+    } else {
+      const comma = spec.indexOf(",", start);
+      yield spec.slice(start, comma < 0 ? void 0 : comma);
+      if (comma < 0) return;
+      start = comma + 1;
+    }
+  }
+}
+function longMount(runner, spec) {
+  const docker = runner === "docker";
+  let bind = !docker, source = "", readOnly = false;
+  for (const field of mountFields(spec.trim())) {
+    const eq = field.indexOf("=");
+    const key = (eq < 0 ? field : field.slice(0, eq)).trim().toLowerCase();
+    const value = eq < 0 ? "" : field.slice(eq + 1).trim();
+    if (key === "type") bind = value.toLowerCase() === "bind";
+    else if (key === "src" || key === "source") source = value;
+    else if (key === "readonly" || key === "ro")
+      readOnly = eq < 0 || value.toLowerCase() === "true" || docker && /^(?:1|t)$/i.test(value);
+    else if (!docker && key === "rw") readOnly = value.toLowerCase() === "false";
+  }
+  return bind ? { source, readOnly } : void 0;
+}
+function volumeMount(spec, syntax) {
   let separator = spec.indexOf(":");
   if (separator >= 0 && pathPrefixColon(spec.slice(0, separator), spec.slice(separator + 1), syntax))
     separator = spec.indexOf(":", separator + 1);
-  return separator < 0 ? "" : spec.slice(0, separator);
+  if (separator < 0) return;
+  const mode = spec.lastIndexOf(":");
+  const readOnly = mode > separator && /(?:^|,)ro(?:,|$)/.test(spec.slice(mode + 1));
+  return { source: spec.slice(0, separator), readOnly };
 }
 function containerAccess(runner, key, value, syntax) {
   const enabled = /^(?:true|1|t)$/i.test(value);
@@ -8672,17 +8719,18 @@ function containerAccess(runner, key, value, syntax) {
   if (key === "--env-file" && value.trim()) return { kind: "env-file", value };
   if (runner === "podman" && (key === "--env-host" && enabled || (key === "-e" || key === "--env") && value === "*")) return { kind: "host-env" };
   if (key === "--mount" || key === "--volume" || key === "-v") {
-    const readOnly = key === "--mount" ? /(?:^|,)(?:readonly|ro)(?:=true)?(?:,|$)/i.test(value) : /(?:^|,)ro(?:,|$)/.test(value.split(":").at(-1));
-    return { kind: "mount", source: mountSource(key, value, syntax), readOnly };
+    const mount = key === "--mount" ? longMount(runner, value) : volumeMount(value, syntax);
+    if (mount?.source) return { kind: "mount", ...mount };
   }
 }
 function parseContainerLaunch(runner, args, start, { onAssignment, syntax }) {
-  if (args[start] !== "run") {
+  const first = runStart(runner, args, start);
+  if (first === void 0) {
     return { name: runner, runner, floating: false, offset: start };
   }
   const containerOptions = [];
   const containerEnv = /* @__PURE__ */ new Map();
-  let i = start + 1;
+  let i = first;
   for (; i < args.length; i++) {
     const a = args[i];
     if (a === "--") {
@@ -8730,6 +8778,49 @@ function parseContainerLaunch(runner, args, start, { onAssignment, syntax }) {
     containerOptions,
     containerEnv
   };
+}
+
+// scanner/src/launch.ts
+var basename = (s) => path4.win32.basename(s).replace(/\.(cmd|exe|bat|ps1)$/i, "");
+var exact = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
+function specOf(text) {
+  const clean = text.replace(/^(?:npm|jsr):/, "");
+  const m = /^((?:@[\w.-]+\/)?[\w./-]+?)(?:(?:@|==)([^<>=~!^]+)|[<>=~!^].*)?$/.exec(clean);
+  return { name: m?.[1] || "", version: m?.[2] || "" };
+}
+function pythonSpec(text, index, uvShorthand) {
+  const request = uvShorthand ? text.replace(/^([a-zA-Z0-9_.-]+)@/, "$1==") : text;
+  const m = /^([a-zA-Z0-9_.-]+)(?:==([^=]+)|[<>=~!].*)?$/.exec(request);
+  if (!m) return null;
+  const name = m[1].toLowerCase().replace(/[-_.]+/g, "-");
+  return { ecosystem: "PyPI", index, name, version: m[2] || "" };
+}
+var npmRequest = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.*))?$/;
+function npmSpec(text, index, aliases) {
+  const request = npmRequest.exec(text);
+  if (!request) return null;
+  const [, name, version = ""] = request;
+  if (!version.startsWith("npm:")) return { ecosystem: "npm", index, name, version };
+  const target = aliases && npmRequest.exec(version.slice(4));
+  if (!target || /^[._]/.test(name) || /^[._]/.test(target[1]) || /[@:/\\#?]/.test(target[2] ?? "")) return null;
+  return {
+    ecosystem: "npm",
+    index,
+    alias: name === target[1] ? void 0 : name,
+    name: target[1],
+    version: target[2] || ""
+  };
+}
+function pinnedGitSource(source, uv) {
+  if (!/^git\+(?:https|ssh):\/\//.test(source) || /[\s\\?]/.test(source)) return false;
+  try {
+    const url = new URL(source.slice(4));
+    if (!url.hostname || url.pathname.length < 2) return false;
+    if (uv) return !url.hash && /^[^@]+[^/@]@[a-f\d]{40}$/i.test(url.pathname);
+    return /^#[a-f\d]{40}$/i.test(url.hash);
+  } catch {
+    return false;
+  }
 }
 var pythonBin = /^(?:python(?:\d+(?:\.\d+)?)?|py)$/;
 function recognizedPackage(spec) {
@@ -8789,6 +8880,18 @@ var nodeValueFlags = /* @__PURE__ */ new Set([
   "--inspect-port",
   "--title"
 ]);
+var bunValueFlags = /* @__PURE__ */ new Set([
+  "--cwd",
+  "--env-file",
+  "--config",
+  "-c",
+  "--preload",
+  "--require",
+  "--import",
+  "-r",
+  "--title"
+]);
+var bunSwitches = /* @__PURE__ */ new Set(["--smol", "--silent", "--watch", "--hot", "--bun", "--no-env-file", "--if-present"]);
 var denoValueFlags = /* @__PURE__ */ new Set([
   "--config",
   "-c",
@@ -8825,10 +8928,17 @@ function scriptLaunch(runner, args, start) {
   const base = { runner, name: runner, floating: false, offset: start };
   const uv = runner === "uv";
   const node = runner === "node";
+  const bun = runner === "bun";
+  let bunRun = false;
   if (uv) i++;
   const python = pythonBin.test(runner);
   while (i < args.length) {
     const flag = args[i];
+    if (bun && !bunRun && flag === "run") {
+      bunRun = true;
+      i++;
+      continue;
+    }
     if (flag === "--") {
       i++;
       break;
@@ -8838,11 +8948,17 @@ function scriptLaunch(runner, args, start) {
       const module = (args[i + 1] || "").replaceAll("_", "-");
       return { ...base, name: module, offset: i + 2 };
     }
-    if (python && flag.startsWith("-c") || node && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag)) {
+    if (python && flag.startsWith("-c") || (node || bun) && /^(?:-e|-p|--eval|--print)(?:=|$)/.test(flag)) {
       const joined = python ? flag.length > 2 : flag.includes("=");
       const codeIndex = joined ? i : i + 1;
       const code = joined ? flag.slice(python ? 2 : flag.indexOf("=") + 1) : args[codeIndex];
       return { ...base, inlineIndex: code?.trim() ? i : void 0, offset: codeIndex + 1 };
+    }
+    if (bun) {
+      const key = flag.split("=", 1)[0];
+      if (bunValueFlags.has(key)) {
+        if (flag === key) i++;
+      } else if (!bunSwitches.has(key)) return base;
     }
     if (node && flag === "--use-env-proxy") base.useEnvProxy = true;
     if (node && nodeValueFlags.has(flag)) i++;
@@ -8853,6 +8969,7 @@ function scriptLaunch(runner, args, start) {
   if (uv && pythonBin.test(basename(args[i] || "").toLowerCase()))
     return scriptLaunch("python", args, i + 1);
   const entry = args[i] || "";
+  if (bun && !/^(?:[a-z]:[\\/]|[\\/]|\.{1,2}[\\/])/i.test(entry) && (bunRun || !/\.(?:[cm]?[jt]s|[jt]sx)$/.test(entry))) return base;
   const name = node ? nodePackage(entry) : uv ? basename(entry) : "";
   return { ...base, name: name || runner, scriptIndex: i, targetIndex: i, offset: i + 1 };
 }
@@ -8911,7 +9028,7 @@ function launch(command2, args, start, options) {
     }
   }
   const runner = bin.toLowerCase();
-  if (runner === "node" || pythonBin.test(runner) || runner === "uv" && args[start] === "run")
+  if (runner === "node" || pythonBin.test(runner) || runner === "uv" && args[start] === "run" || runner === "bun" && args[start] !== "x")
     return scriptLaunch(runner, args, start);
   if (shellBins.has(runner) && runner !== "cmd") {
     const shell = { name: runner, runner, floating: false, offset: start };
@@ -8945,8 +9062,8 @@ function launch(command2, args, start, options) {
       const flag = args[i2++];
       if (flag === "--") break;
       if (flag === "-A" || flag === "--allow-all") denoAllIndex = i2 - 1;
-      if (flag === "--allow-write") denoWriteIndex = i2 - 1;
-      if (flag === "-W" || /^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true;
+      if (flag === "--allow-write" || flag === "-W") denoWriteIndex = i2 - 1;
+      if (/^(?:-W|--allow-write)=.+/.test(flag)) scopedWrite = true;
       if (flag === "--deny-write" || flag.startsWith("--deny-write=")) denyWrite = true;
       if (denoValueFlags.has(flag)) i2++;
     }
@@ -9463,7 +9580,7 @@ var Capture = class {
     }
     if (entry.unrestrictedGit) capabilities.push(grant("CAPABILITY", "unrestricted-git", locate?.(".args")));
     for (const i of entry.capabilities) {
-      const flag = i === launch2.denoAllIndex ? "--allow-all" : server.args[i].toLowerCase();
+      const flag = i === launch2.denoAllIndex ? "--allow-all" : i === launch2.denoWriteIndex ? "--allow-write" : server.args[i].toLowerCase();
       capabilities.push(grant("CAPABILITY", flag, locate?.(".args", i)));
     }
     const state = {
@@ -10572,13 +10689,12 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       envLocation("MEMORY_FILE_PATH"),
       "Set MEMORY_FILE_PATH to a private absolute path. Relative paths resolve from the server directory."
     );
-  const serverFlagStart = launchInfo.containerOptions || launchInfo.launcherOnly ? offset : 0;
-  checkTransport(args, serverFlagStart, launchInfo, network, context, envLocation, add);
+  checkTransport(args, offset, launchInfo, network, context, envLocation, add);
   let unrestricted = launchInfo.denoAllIndex ?? -1;
   let broad = launchInfo.denoWriteIndex ?? -1;
   const capabilities = [];
   args.forEach((arg, i) => {
-    if (i < serverFlagStart) return;
+    if (i < offset && i !== launchInfo.denoAllIndex && i !== launchInfo.denoWriteIndex) return;
     const flag = arg.toLowerCase();
     if (i === launchInfo.denoAllIndex || ["--dangerously-skip-permissions", "--no-sandbox", "--unsafe"].includes(flag)) {
       if (unrestricted < 0) unrestricted = i;
