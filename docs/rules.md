@@ -68,6 +68,8 @@ These four WARN rules run only when you explicitly select a saved tool list with
 
 ## Credentials
 
+For the local Notion server, [headers encoded in `OPENAPI_MCP_HEADERS`](scanning.md#notion-headers-in-environment-values) use the same `REMOTE_SECRET` rule as ordinary headers. Invalid header JSON or shape gives `PARTIAL` coverage and exit 2. A separate `env.NOTION_TOKEN` keeps its INFO summary.
+
 | Rule | Trigger example | Change and recheck | Limit |
 | --- | --- | --- | --- |
 | `DB_PASSWORD` · HIGH | A database URI such as `postgres://user:demo@db.invalid/app` in a server's launch arguments or environment contains a password. | Configure a credential provider and use a password-free URI such as `postgres://user@db.invalid/app`. | Checks common database and broker URI formats and password query fields in launch arguments and environment values, regardless of the environment variable name. An environment value already reported as `DB_PASSWORD` is not also counted as `ENV_CREDENTIALS`. HTTP endpoint credentials use `REMOTE_SECRET`. |

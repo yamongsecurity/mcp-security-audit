@@ -187,6 +187,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
         : serverLocator(lines, list, key, entry, codex, layout))
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate)
       const { launch } = evidence
+      if (evidence.invalidHeaders) invalid++
       if (hasMaskedCredentials(server, evidence.network, layout)) incomplete = 'REDACTED_VALUE'
       if (options.observe && isMap(entry)) {
         options.observe({

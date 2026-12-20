@@ -41,6 +41,8 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 
 ## 인증정보
 
+로컬 Notion 서버의 [`OPENAPI_MCP_HEADERS` 설정](../scanning.md#notion-headers-in-environment-values)에 평문 인증정보가 있으면 `REMOTE_SECRET`(HIGH)으로 경고합니다. 일반 헤더와 완전한 변수 참조에는 이 경고가 발생하지 않습니다. JSON이나 헤더 형식이 잘못되면 확인한 경고를 유지하고 `PARTIAL`과 종료 코드 2를 반환합니다. `env.NOTION_TOKEN`은 기존대로 INFO로 안내합니다.
+
 | 규칙 | 심각도 | 확인할 설정과 조치 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 실행 인자 또는 환경변수에 들어 있는 DB·메시지 브로커 연결 문자열에 평문 비밀번호가 있습니다. 변수 이름과 관계없이 연결 문자열을 검사합니다. 비밀번호를 제거하고 서버가 지원하는 인증정보 제공 방식을 사용하세요. 같은 환경변수는 `ENV_CREDENTIALS`로 중복 집계하지 않습니다. |

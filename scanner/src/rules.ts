@@ -1,10 +1,10 @@
 import { launch, requestedName, serverName, unwrapEnv, type Context, type Launch } from './launch'
 import { filesystemAccess, normalizePosixPath } from './filesystem'
 import { checkApprovals, type ToolPolicy } from './approvals'
-import { checkArguments, checkEndpoints, checkEnvironment } from './credentials'
+import { checkArguments, checkEndpoints, checkEnvironment, checkNotionHeaders } from './credentials'
 import type { AddFinding as Add, Environment, Finding, Options, RemoteAuth, Server } from './model'
 import type { Locate } from './source-lines'
-import { known, retired } from './packages'
+import { known, notionHeaders, notionServer, retired } from './packages'
 import { checkProxy, checkTransport, networkLaunch } from './network'
 import { remoteCodePipe } from './shell'
 
@@ -211,7 +211,12 @@ export function checkServer(
   const configured = server.env || {}
   const args = server.args || []
   const command = server.command || ''
-  const context = unwrapEnv(command, args, configured, inherited)
+  // A later assignment may override the value but cannot erase it from argv.
+  let headerArgs: Map<number, string> | undefined
+  const onAssignment = (key: string, value: string, index: number) => {
+    if (key === notionHeaders) (headerArgs ??= new Map()).set(index, value)
+  }
+  const context = unwrapEnv(command, args, configured, inherited, onAssignment)
   const { start, env, host, positions, unresolved } = context
   const envLocation = (...keys: (string | undefined)[]) => {
     const key = keys.find((k) => k !== undefined && positions.has(k))
@@ -219,7 +224,7 @@ export function checkServer(
     return index === undefined ? '.env' : '.args[' + index + ']'
   }
   const launchInfo: Launch = command && unresolved === undefined
-    ? launch(context.command, args, start)
+    ? launch(context.command, args, start, onAssignment)
     : { name: '', runner: '', floating: false, offset: 0 }
   const { runner, floating, offset } = launchInfo
   const requested = requestedName(launchInfo)
@@ -252,7 +257,7 @@ export function checkServer(
   }
   if (retired.has(requested))
     add('HIGH', 'RETIRED', '', 'Archived or retired package. Review a supported replacement.')
-  if (requested === '@notionhq/notion-mcp-server')
+  if (requested === notionServer)
     add('WARN', 'UNMAINTAINED', '', 'Local Notion support ended. Review the hosted alternative.')
 
   const remoteCredential = checkEndpoints(server, options, add, auth)
@@ -261,7 +266,12 @@ export function checkServer(
   }
 
   const network = networkLaunch(launchInfo, args)
-  checkArguments(command, args, add, network, options.layout)
+  const notion = name === notionServer
+  let invalidHeaders = checkArguments(command, args, add, network, options.layout, notion ? headerArgs : undefined)
+  if (notion && Object.hasOwn(configured, notionHeaders)) {
+    const checked = checkNotionHeaders(configured[notionHeaders], add, options.layout)
+    if (checked.invalid) invalidHeaders = true
+  }
 
   const unsafeScope = (value: string) =>
     broadDirectory(value, home) || sensitiveHostPath(value, home) ||
@@ -380,5 +390,5 @@ export function checkServer(
     )
 
   checkEnvironment(configured, env, args, command, add, options.layout)
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential }
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential, invalidHeaders }
 }

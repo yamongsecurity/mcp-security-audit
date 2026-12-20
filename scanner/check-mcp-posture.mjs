@@ -7361,6 +7361,13 @@ import path2 from "node:path";
 
 // scanner/src/model.ts
 var isMap2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
+function decodeJsonField(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return void 0;
+  }
+}
 
 // scanner/src/profiles.ts
 function importLayout(doc, layout) {
@@ -7370,13 +7377,6 @@ function importLayout(doc, layout) {
     if (layout === "llama-cpp" && isMap2(doc.mcpServers) && !(isMap2(doc.config) && Object.hasOwn(doc.config, "mcpServers"))) return "llama-server";
   }
   return layout;
-}
-function decode(value) {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return void 0;
-  }
 }
 var agentFields = ["agent_settings.mcp_server_config", "deep_research_agent.mcp_server_config"];
 function browserUse(doc, visit3) {
@@ -7389,7 +7389,7 @@ function browserUse(doc, visit3) {
   }
   for (const key of fields) {
     const value = doc[key];
-    const config = value === null || value === "" ? {} : typeof value === "string" ? decode(value) : void 0;
+    const config = value === null || value === "" ? {} : typeof value === "string" ? decodeJsonField(value) : void 0;
     const list = isMap2(config) && Object.hasOwn(config, "mcpServers") ? config.mcpServers : config;
     visit3(list, '["' + key + '"]', false, { parent: doc, key });
   }
@@ -7402,7 +7402,7 @@ function llamaSettings(doc, exported, visit3) {
   if (!Object.hasOwn(settings2, "mcpServers")) return;
   const value = settings2.mcpServers;
   if (typeof value !== "string") return visit3(value, label, true);
-  visit3(value.trim() ? decode(value) : [], label, true, { parent: settings2, key: "mcpServers" });
+  visit3(value.trim() ? decodeJsonField(value) : [], label, true, { parent: settings2, key: "mcpServers" });
 }
 function flowise(doc, visit3) {
   const sections = ["ChatFlow", "AgentFlow", "AgentFlowV2", "AssistantFlow"].filter((key) => Object.hasOwn(doc, key));
@@ -7418,7 +7418,7 @@ function flowise(doc, visit3) {
         if (!isMap2(inputs)) return visit3(void 0, label);
         const config = inputs.mcpServerConfig;
         const encoded = typeof config === "string" ? { parent: inputs, key: "mcpServerConfig" } : void 0;
-        visit3([typeof config === "string" ? decode(config) : config], label + ".mcpServerConfig", true, outer ?? encoded);
+        visit3([typeof config === "string" ? decodeJsonField(config) : config], label + ".mcpServerConfig", true, outer ?? encoded);
       }
     }
     flow.nodes.forEach((node, index) => {
@@ -7450,7 +7450,7 @@ function flowise(doc, visit3) {
     }
     rows.forEach((row, i) => {
       if (!isMap2(row) || typeof row.flowData !== "string") return visit3(void 0, key);
-      graph(decode(row.flowData), key + "[" + (i + 1) + "].flowData.", { parent: row, key: "flowData" });
+      graph(decodeJsonField(row.flowData), key + "[" + (i + 1) + "].flowData.", { parent: row, key: "flowData" });
     });
   }
   if (unresolved) return "unresolved";
@@ -7669,7 +7669,7 @@ function profileServer(raw, layout) {
     if (typeof headers2 === "string") {
       if (!headers2.trim()) headers2 = void 0;
       else {
-        headers2 = decode(headers2);
+        headers2 = decodeJsonField(headers2);
         if (!isMap2(headers2)) return null;
       }
     }
@@ -8471,10 +8471,12 @@ var direct = /* @__PURE__ */ new Set([
   "@sentry/mcp-server",
   "@supabase/mcp-server-supabase"
 ]);
+var notionServer = "@notionhq/notion-mcp-server";
+var notionHeaders = "OPENAPI_MCP_HEADERS";
 var npmPackages = [
   ...retiredNpm,
   ...direct,
-  "@notionhq/notion-mcp-server",
+  notionServer,
   "@modelcontextprotocol/server-filesystem",
   "@modelcontextprotocol/server-memory",
   "@playwright/mcp",
@@ -8492,7 +8494,7 @@ var binaries = /* @__PURE__ */ new Map([
   ["mcp-server-postgres", "@modelcontextprotocol/server-postgres"],
   ["mcp-server-puppeteer", "@modelcontextprotocol/server-puppeteer"],
   ["mcp-server-playwright", "@playwright/mcp"],
-  ["notion-mcp-server", "@notionhq/notion-mcp-server"],
+  ["notion-mcp-server", notionServer],
   ["mcp-server-filesystem", "@modelcontextprotocol/server-filesystem"],
   ["mcp-server-memory", "@modelcontextprotocol/server-memory"],
   ["mcp-server-supabase", "@supabase/mcp-server-supabase"],
@@ -8625,7 +8627,7 @@ function containerAccess(runner, key, value) {
     return { kind: "mount", source: mountSource(key, value), readOnly };
   }
 }
-function parseContainerLaunch(runner, args, start) {
+function parseContainerLaunch(runner, args, start, onAssignment) {
   if (args[start] !== "run") {
     return { name: runner, runner, floating: false, offset: start };
   }
@@ -8653,7 +8655,9 @@ function parseContainerLaunch(runner, args, start) {
       if (equal < 0) containerEnv.delete(value);
       else {
         const name = value.slice(0, equal);
-        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: value.slice(equal + 1) });
+        const raw = value.slice(equal + 1);
+        onAssignment(name, raw, i);
+        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: raw });
       }
     }
     const access = containerAccess(runner, key, value);
@@ -8803,7 +8807,7 @@ function scriptLaunch(runner, args, start) {
   const name = node ? nodePackage(entry) : uv ? basename(entry) : "";
   return { ...base, name: name || runner, scriptIndex: i, targetIndex: i, offset: i + 1 };
 }
-function unwrapEnv(command2, args, configured, host) {
+function unwrapEnv(command2, args, configured, host, onAssignment) {
   const context = { command: command2, start: 0, env: configured, host, positions: /* @__PURE__ */ new Map(), commands: [] };
   if (basename(command2) !== "env") return context;
   context.env = Object.assign(/* @__PURE__ */ Object.create(null), configured);
@@ -8837,6 +8841,7 @@ function unwrapEnv(command2, args, configured, host) {
       if (eq <= 0) break;
       const key = args[i].slice(0, eq);
       context.env[key] = args[i].slice(eq + 1);
+      onAssignment(key, context.env[key], i);
       context.unset?.delete(key);
       context.positions.set(key, i++);
     }
@@ -8847,7 +8852,7 @@ function unwrapEnv(command2, args, configured, host) {
   }
   return context;
 }
-function launch(command2, args, start) {
+function launch(command2, args, start, onAssignment) {
   let bin = basename(command2);
   if (bin.toLowerCase() === "cmd" && args[start]?.toLowerCase() === "/c" && args[start + 1]) {
     const nextBin = basename(args[start + 1]).toLowerCase();
@@ -8869,7 +8874,7 @@ function launch(command2, args, start) {
     return shell;
   }
   if (runner === "docker" || runner === "podman") {
-    return parseContainerLaunch(runner, args, start);
+    return parseContainerLaunch(runner, args, start, onAssignment);
   }
   if (runner === "go" && args[start] === "run") {
     let i2 = start + 1;
@@ -9220,6 +9225,28 @@ function literalHeader(key, value, layout) {
   const v = credentialValue(value.trim(), layout);
   return v && !isCredentialReference(v, layout) && credentialHeader(key, v);
 }
+function checkNotionHeaders(raw, add, layout, index) {
+  if (!raw || masked(raw, layout) || valueReference(credentialValue(raw.trim(), layout), layout))
+    return { invalid: false, literal: false };
+  const headers = decodeJsonField(raw);
+  if (!isMap2(headers)) return { invalid: true, literal: false };
+  let invalid2 = false;
+  let literal = false;
+  for (const [key, value] of Object.entries(headers)) {
+    if (typeof value !== "string" || !key.trim()) invalid2 = true;
+    if (typeof value === "string" && literalHeader(key, value, layout)) literal = true;
+  }
+  if (literal)
+    add(
+      "HIGH",
+      "REMOTE_SECRET",
+      index === void 0 ? ".env" : ".args[" + index + "]",
+      "Literal credential in Notion headers. Use a client-supported secret reference and keep tokens out of arguments.",
+      { value: MASK },
+      index === void 0 ? notionHeaders : void 0
+    );
+  return { invalid: invalid2, literal };
+}
 function checkRagflowBindings(variables, headers, add) {
   const token = variables.authorization_token;
   if (typeof token === "string" && literalHeader("Authorization", token))
@@ -9409,7 +9436,8 @@ function argumentHeader(arg) {
 var passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i;
 var assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|ACCESS_KEY)=(.+)/i;
 var inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i;
-function checkArguments(command2, args, add, network, layout) {
+function checkArguments(command2, args, add, network, layout, headerArgs) {
+  let invalid2 = false;
   const headers = network.headerValues;
   const argument = (value) => layout === "flowise" ? credentialValue(value, layout) : value;
   const expansion = "A credential reference may expand into process arguments. Use a credential provider outside argv.";
@@ -9417,6 +9445,12 @@ function checkArguments(command2, args, add, network, layout) {
   for (let i = -1; i < args.length; i++) {
     const arg = argument(i === -1 ? command2 : args[i]);
     if (!arg) continue;
+    const raw = headerArgs?.get(i);
+    if (raw !== void 0) {
+      const checked = checkNotionHeaders(raw, add, layout, i);
+      if (checked.invalid) invalid2 = true;
+      if (checked.literal) continue;
+    }
     const at = i === -1 ? ".command" : ".args[" + i + "]";
     const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout);
     const token = network.tokenUrl?.index === i;
@@ -9454,6 +9488,7 @@ function checkArguments(command2, args, add, network, layout) {
       { value: MASK }
     );
   }
+  return invalid2;
 }
 function hasDatabasePassword(value, layout) {
   if (dbScheme.exec(value)?.index !== 0) return false;
@@ -9963,14 +9998,18 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   const configured = server.env || {};
   const args = server.args || [];
   const command2 = server.command || "";
-  const context = unwrapEnv(command2, args, configured, inherited);
+  let headerArgs;
+  const onAssignment = (key, value, index) => {
+    if (key === notionHeaders) (headerArgs ??= /* @__PURE__ */ new Map()).set(index, value);
+  };
+  const context = unwrapEnv(command2, args, configured, inherited, onAssignment);
   const { start, env, host, positions, unresolved } = context;
   const envLocation = (...keys) => {
     const key = keys.find((k) => k !== void 0 && positions.has(k));
     const index = key === void 0 ? context.reset : positions.get(key);
     return index === void 0 ? ".env" : ".args[" + index + "]";
   };
-  const launchInfo = command2 && unresolved === void 0 ? launch(context.command, args, start) : { name: "", runner: "", floating: false, offset: 0 };
+  const launchInfo = command2 && unresolved === void 0 ? launch(context.command, args, start, onAssignment) : { name: "", runner: "", floating: false, offset: 0 };
   const { runner, floating, offset } = launchInfo;
   const requested = requestedName(launchInfo);
   const name = serverName(launchInfo, args);
@@ -10001,14 +10040,19 @@ function checkServer(server, location, inherited, home, findings, options, { aut
   }
   if (retired.has(requested))
     add("HIGH", "RETIRED", "", "Archived or retired package. Review a supported replacement.");
-  if (requested === "@notionhq/notion-mcp-server")
+  if (requested === notionServer)
     add("WARN", "UNMAINTAINED", "", "Local Notion support ended. Review the hosted alternative.");
   const remoteCredential = checkEndpoints(server, options, add, auth);
   if (command2) {
     inspectShellAndContainer(command2, args, launchInfo, context, home, add);
   }
   const network = networkLaunch(launchInfo, args);
-  checkArguments(command2, args, add, network, options.layout);
+  const notion = name === notionServer;
+  let invalidHeaders = checkArguments(command2, args, add, network, options.layout, notion ? headerArgs : void 0);
+  if (notion && Object.hasOwn(configured, notionHeaders)) {
+    const checked = checkNotionHeaders(configured[notionHeaders], add, options.layout);
+    if (checked.invalid) invalidHeaders = true;
+  }
   const unsafeScope = (value) => broadDirectory(value, home) || sensitiveHostPath(value, home) || env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME));
   const filesystem = name === "@modelcontextprotocol/server-filesystem" && !launchInfo.containerOptions ? filesystemAccess(args, offset) : void 0;
   const broadPaths = /* @__PURE__ */ new Set();
@@ -10115,7 +10159,7 @@ function checkServer(server, location, inherited, home, findings, options, { aut
       "HTML parsing may launch npm install. Review --no-readability-js."
     );
   checkEnvironment(configured, env, args, command2, add, options.layout);
-  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential };
+  return { launch: launchInfo, context, capabilities, unrestrictedGit, network, filesystem, remoteCredential, invalidHeaders };
 }
 
 // scanner/src/baseline.ts
@@ -10823,6 +10867,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
       const locate = lines && (encoded ? () => lines.get(encoded.parent, encoded.key) : serverLocator(lines, list, key, entry, codex, layout));
       const evidence = checkServer(server, location, host, home, findings, checks, { auth, policy }, locate);
       const { launch: launch2 } = evidence;
+      if (evidence.invalidHeaders) invalid2++;
       if (hasMaskedCredentials(server, evidence.network, layout)) incomplete2 = "REDACTED_VALUE";
       if (options.observe && isMap2(entry)) {
         options.observe({

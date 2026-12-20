@@ -40,6 +40,8 @@
 
 ## 认证信息和权限
 
+如果本地 Notion 服务器的 [`OPENAPI_MCP_HEADERS`](../scanning.md#notion-headers-in-environment-values) 中存在明文凭据，扫描器会报告 `REMOTE_SECRET`（HIGH）。普通请求头和完整的变量引用不会触发该警告。JSON 或请求头格式有误时，扫描器会保留已发现的警告，报告 `PARTIAL` 并返回退出码 2。`env.NOTION_TOKEN` 仍按 INFO 级别报告。
+
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 启动参数或环境变量中的数据库或消息服务 URI 含有明文密码。无论环境变量名称如何，都会检查连接字符串。请移除密码并使用服务支持的凭据提供程序。同一环境变量不会重复计入 `ENV_CREDENTIALS`。 |

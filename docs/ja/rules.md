@@ -48,6 +48,8 @@
 
 ## 認証情報
 
+ローカルの Notion サーバーの [`OPENAPI_MCP_HEADERS`](../scanning.md#notion-headers-in-environment-values) に認証情報が直接書かれていると、`REMOTE_SECRET`（HIGH）が出ます。通常のヘッダーや完全な変数参照は対象外です。JSON やヘッダーの形式が不正な場合は、確認できた警告を残し、`PARTIAL` と終了コード 2 を返します。`env.NOTION_TOKEN` は引き続き INFO です。
+
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
 | `DB_PASSWORD` | HIGH | 起動引数または環境変数に含まれるデータベースやメッセージブローカーの接続 URI に平文パスワードがあります。環境変数名に関係なく検査します。パスワードを取り除き、対応する資格情報プロバイダーを使用します。同じ環境変数を `ENV_CREDENTIALS` として重複集計しません。 |

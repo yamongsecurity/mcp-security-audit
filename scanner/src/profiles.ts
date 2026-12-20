@@ -1,5 +1,5 @@
 import type { Layout } from './clients'
-import { isMap } from './model'
+import { decodeJsonField, isMap } from './model'
 
 export type EncodedField = { parent: object, key: string }
 type Visit = (list: unknown, label: string, array?: boolean, encoded?: EncodedField) => void
@@ -17,16 +17,6 @@ export function importLayout(doc: unknown, layout?: Layout): Layout | undefined 
   return layout
 }
 
-// Decode only the documented string fields. Returning an invalid entry lets
-// the scan keep findings from other servers or the other agent in a save.
-function decode(value: string): unknown {
-  try {
-    return JSON.parse(value)
-  } catch {
-    return undefined
-  }
-}
-
 const agentFields = ['agent_settings.mcp_server_config', 'deep_research_agent.mcp_server_config']
 
 function browserUse(doc: Record<string, unknown>, visit: Visit) {
@@ -40,7 +30,7 @@ function browserUse(doc: Record<string, unknown>, visit: Visit) {
   }
   for (const key of fields) {
     const value = doc[key]
-    const config = value === null || value === '' ? {} : typeof value === 'string' ? decode(value) : undefined
+    const config = value === null || value === '' ? {} : typeof value === 'string' ? decodeJsonField(value) : undefined
     const list = isMap(config) && Object.hasOwn(config, 'mcpServers') ? config.mcpServers : config
     visit(list, '["' + key + '"]', false, { parent: doc, key })
   }
@@ -54,7 +44,7 @@ function llamaSettings(doc: Record<string, unknown>, exported: boolean, visit: V
   if (!Object.hasOwn(settings, 'mcpServers')) return
   const value = settings.mcpServers
   if (typeof value !== 'string') return visit(value, label, true)
-  visit(value.trim() ? decode(value) : [], label, true, { parent: settings, key: 'mcpServers' })
+  visit(value.trim() ? decodeJsonField(value) : [], label, true, { parent: settings, key: 'mcpServers' })
 }
 
 // Flowise also uses mcpServerConfig to expose a flow as a server. Only
@@ -74,7 +64,7 @@ function flowise(doc: Record<string, unknown>, visit: Visit) {
         if (!isMap(inputs)) return visit(undefined, label)
         const config = inputs.mcpServerConfig
         const encoded = typeof config === 'string' ? { parent: inputs, key: 'mcpServerConfig' } : undefined
-        visit([typeof config === 'string' ? decode(config) : config], label + '.mcpServerConfig', true, outer ?? encoded)
+        visit([typeof config === 'string' ? decodeJsonField(config) : config], label + '.mcpServerConfig', true, outer ?? encoded)
       }
     }
     flow.nodes.forEach((node, index) => {
@@ -105,7 +95,7 @@ function flowise(doc: Record<string, unknown>, visit: Visit) {
     }
     rows.forEach((row, i) => {
       if (!isMap(row) || typeof row.flowData !== 'string') return visit(undefined, key)
-      graph(decode(row.flowData), key + '[' + (i + 1) + '].flowData.', { parent: row, key: 'flowData' })
+      graph(decodeJsonField(row.flowData), key + '[' + (i + 1) + '].flowData.', { parent: row, key: 'flowData' })
     })
   }
   if (unresolved) return 'unresolved' as const
@@ -346,7 +336,7 @@ export function profileServer(raw: Record<string, unknown>, layout: Layout) {
     if (typeof headers === 'string') {
       if (!headers.trim()) headers = undefined
       else {
-        headers = decode(headers)
+        headers = decodeJsonField(headers)
         if (!isMap(headers)) return null
       }
     }

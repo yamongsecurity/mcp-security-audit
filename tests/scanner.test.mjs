@@ -1740,7 +1740,17 @@ test('client adapters preserve physical credential, launch and package evidence 
   const root = temp(t)
   const endpoint = { url: 'http://host.invalid', headers: { Authorization: 'DEMO_TOKEN_PRIVATE' } }
   const entry = { ...endpoint, headers: JSON.stringify(endpoint.headers) }
+  const notionHeaders = JSON.stringify({ Authorization: 'Bearer DEMO_SECRET_PRIVATE' })
   const sample = [
+    ['zed', 'json', ['{"context_servers":{"demo":{"command":{"path":"npx","args":[',
+      '"@notionhq/notion-mcp-server@2.7.0"],"env":{',
+      '"OPENAPI_MCP_HEADERS":' + JSON.stringify(notionHeaders), '}}}}}'],
+      [['UNMAINTAINED', 2], ['REMOTE_SECRET', 3]]],
+    ['cursor', 'json', ['{"mcpServers":{"demo":{"command":"docker","args":["run","-e",',
+      JSON.stringify('OPENAPI_MCP_HEADERS=' + notionHeaders) + ',', '"notion-mcp-server:demo"]}}}'],
+      [['UNMAINTAINED', 3], ['REMOTE_SECRET', 2]]],
+    ['codex', 'toml', ['[mcp_servers.demo]', 'command = "notion-mcp-server"', '[mcp_servers.demo.env]',
+      "OPENAPI_MCP_HEADERS = '" + notionHeaders + "'"], [['UNMAINTAINED', 2], ['REMOTE_SECRET', 4]]],
     ['gemini-cli', 'json', ['{"mcpServers":{"demo":{"httpUrl":"https://host.invalid","oauth":{',
       '"enabled":true,', '"tokenUrl":"http://DEMO_HOST_PRIVATE.invalid/token"}}}}'], [['INSECURE_REMOTE_URL', 3]]],
     ['librechat', 'yaml', ['mcpServers:', '  demo:', '    url: https://host.invalid', '    oauth:',
@@ -2177,6 +2187,101 @@ test('split authentication headers belong to the mcp-proxy command and point to 
     ['mcp-proxy', ['--', 'other']], ['uvx', ['mcp-proxy', '--', 'other']],
     ['mcp-proxy', ['-H', 'Authorization', '--', 'other']],
   ]) assert.ok(!rules(command, [...prefix, ...headers, url]).includes('ARG_SECRET'), command)
+})
+
+test('Notion header JSON reuses header credentials and client references without inspecting unrelated values', () => {
+  const notion = '@notionhq/notion-mcp-server@2.7.0'
+  const literal = 'Bearer ntn_DEMO_TOKEN_PRIVATE'
+  const raw = JSON.stringify({ Authorization: literal, 'X-Api-Key': 'DEMO_SECRET_PRIVATE' })
+  const run = (value, options = {}, env = {}) =>
+    inspect({ mcpServers: { demo: { command: 'npx', args: [notion], env: { OPENAPI_MCP_HEADERS: value, ...env } } } },
+      'Test', {}, '', options)
+  for (const [value, expected] of [
+    [raw, true], [JSON.stringify({ 'Notion-Version': '2025-09-03', authorization: 'Basic DEMO_SECRET_PRIVATE' }), true],
+    [JSON.stringify({ 'DEMO_HEADER_PRIVATE': literal }), true],
+    [JSON.stringify({ Authorization: 'Bearer prefix-${TOKEN}' }), true],
+    [JSON.stringify({ Authorization: 'Bearer ${env:TOKEN}', 'X-Api-Key': '$KEY' }), false],
+    [JSON.stringify({ 'Notion-Version': '2025-09-03', Accept: 'application/json' }), false],
+    ['${env:DEMO_HEADERS_PRIVATE}', false], ['{}', false],
+  ]) {
+    const report = run(value)
+    assert.equal(report.invalid, 0)
+    const secrets = report.findings.filter(f => f.rule === 'REMOTE_SECRET')
+    assert.deepEqual(secrets.map(f => [f.severity, f.location, f.value]),
+      expected ? [['HIGH', 'Test mcpServers[1].env', '<redacted>']] : [])
+    assert.doesNotMatch(JSON.stringify(report), /DEMO_|OPENAPI_MCP_HEADERS/)
+  }
+  const token = { NOTION_TOKEN: 'DEMO_TOKEN_PRIVATE' }
+  const ref = JSON.stringify({ Authorization: 'Bearer {env:DEMO_KEY_PRIVATE}' })
+  const local = { type: 'local', command: ['notion-mcp-server'], environment: { OPENAPI_MCP_HEADERS: ref } }
+  const opencode = inspect({ mcp: { demo: local } }, 'Test', {}, '', { layout: 'opencode' })
+  assert.deepEqual(opencode.findings.map(f => f.rule), ['UNMAINTAINED'])
+  assert.ok(run(ref).findings.some(f => f.rule === 'REMOTE_SECRET'))
+  const empty = run('', {}, token)
+  assert.equal(empty.invalid, 0)
+  assert.deepEqual(empty.findings.map(f => f.rule), ['UNMAINTAINED', 'ENV_CREDENTIALS'])
+  assert.deepEqual(run(raw, {}, token).findings.map(f => f.rule).sort(), ['ENV_CREDENTIALS', 'REMOTE_SECRET', 'UNMAINTAINED'])
+  assert.deepEqual(rules('notion-mcp-server', [], { ...token, OTHER: raw }), ['UNMAINTAINED', 'ENV_CREDENTIALS'])
+  assert.deepEqual(rules('notion-mcp-server', [], {}, { OPENAPI_MCP_HEADERS: raw }), ['UNMAINTAINED'])
+  for (const [command, args] of [
+    ['other', []], ['npx', ['-p', notion, 'other']], ['uvx', ['notion-mcp-server@2.7.0']],
+  ]) {
+    const report = inspect({ servers: { demo: { command, args, env: { OPENAPI_MCP_HEADERS: raw } } } }, 'Test')
+    assert.equal(report.findings.some(f => f.rule === 'REMOTE_SECRET'), false)
+    assert.equal(report.invalid, 0)
+  }
+  for (const value of ['{', '  ', 'null', '[]', '123', '"{}"', '{"Authorization":{"token":"hidden"}}', '{"x":null}'])
+    assert.equal(run(value).invalid, 1)
+  assert.deepEqual(rules('node', [], { OPENAPI_MCP_HEADERS: '{' }), [])
+})
+
+test('Notion assignments keep argv locations, including shadowed values, without double-counting credentials', () => {
+  const assignment = 'OPENAPI_MCP_HEADERS=' + JSON.stringify({ Authorization: 'Bearer ghp_' + 'x'.repeat(24) })
+  for (const [command, args, indexes] of [
+    ['env', [assignment, 'notion-mcp-server'], [0]],
+    ['env', ['OPENAPI_MCP_HEADERS=', 'notion-mcp-server'], []],
+    ['npx', ['--package=demo@npm:@notionhq/notion-mcp-server@2.7.0', 'notion-mcp-server', assignment], []],
+    ['docker', ['run', '--rm', '-i', '-e', assignment, 'notion-mcp-server'], [4]],
+    ['podman', ['run', '--env=' + assignment, '-e' + assignment, 'team/notion-mcp-server:2.7.0'], [1, 2]],
+    ['docker', ['run', '--name', assignment, 'notion-mcp-server', '--env', assignment], []],
+    ['docker', ['run', '-e', assignment, 'other'], []],
+  ]) {
+    const report = inspect({ servers: { a: { command, args } } }, 'Test')
+    assert.equal(report.invalid, 0)
+    assert.deepEqual(report.findings.filter(f => f.rule === 'REMOTE_SECRET').map(f => f.location),
+      indexes.map(i => 'Test servers[1].args[' + i + ']'))
+    if (indexes.length) assert.ok(!report.findings.some(f => f.rule === 'ARG_SECRET'))
+    assert.doesNotMatch(JSON.stringify(report), /ghp_|OPENAPI_MCP_HEADERS/)
+  }
+})
+
+test('invalid Notion headers preserve visible findings, coverage and safe diagnostics across CLI formats', t => {
+  const root = temp(t)
+  const value = JSON.stringify({ invalid: 1, Authorization: 'Bearer DEMO_LITERAL_PRIVATE' })
+  const server = raw => ({ command: 'notion-mcp-server', env: { OPENAPI_MCP_HEADERS: raw } })
+  const wrapped = inspect({ servers: { a: { command: 'env', args: [
+    'OPENAPI_MCP_HEADERS={', 'OPENAPI_MCP_HEADERS=' + value, 'notion-mcp-server',
+  ] } } }, 'Test')
+  assert.equal(wrapped.invalid, 1)
+  assert.deepEqual(wrapped.findings.map(f => f.rule), ['UNMAINTAINED', 'REMOTE_SECRET'])
+  fs.writeFileSync(path.join(root, 'mcp.json'), JSON.stringify({ mcpServers: {
+    mixed: server(value), broken: server('{"Authorization":"DEMO_INVALID_PRIVATE"'),
+    other: { command: 'node', env: { API_KEY: 'DEMO_SECRET_PRIVATE' } },
+  } }, null, 2))
+  const args = ['--path', 'mcp.json']
+  const text = execute(args, root)
+  const json = execute([...args, '--json', '--inventory'], root)
+  const sarif = execute([...args, ...repoArgs], root)
+  assert.deepEqual([text.status, json.status, sarif.status], [2, 2, 2])
+  const report = JSON.parse(json.stdout)
+  assert.equal(report.coverage.status, 'PARTIAL')
+  assert.deepEqual(report.errors.map(e => e.code), ['INVALID_ENTRY'])
+  assert.deepEqual(report.inventory.map(e => e.findingCount), [2, 1, 1])
+  assert.deepEqual(report.counts, { HIGH: 1, WARN: 2, INFO: 1 })
+  const [run] = JSON.parse(sarif.stdout).runs
+  assert.deepEqual(run.results.filter(r => r.properties.rule === 'REMOTE_SECRET').map(point),
+    [['REMOTE_SECRET', 'mcp.json', 6]])
+  assert.equal(execute([...args, '--emit-baseline'], root).status, 2)
 })
 
 test('database passwords in configured environment values are distinct from name-based hints', () => {

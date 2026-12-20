@@ -54,6 +54,8 @@ El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha 
 
 ## Credenciales
 
+Si [`OPENAPI_MCP_HEADERS` del servidor local de Notion](../scanning.md#notion-headers-in-environment-values) contiene credenciales en texto plano, se genera `REMOTE_SECRET` (HIGH). Las cabeceras ordinarias y las referencias completas a variables no generan esta alerta. Si el JSON o el formato de las cabeceras no es válido, el escáner conserva las alertas detectadas e indica `PARTIAL` con código de salida 2. `env.NOTION_TOKEN` mantiene el nivel INFO.
+
 | Regla | Qué detecta | Mitigación |
 |---|---|---|
 | `DB_PASSWORD` · HIGH | Una URI de base de datos o de agente de mensajes contiene una contraseña literal en los argumentos de inicio o en el entorno del servidor. Se inspecciona sin depender del nombre de la variable. | Use un proveedor de credenciales y una URI sin contraseña, como `postgres://user@db.invalid/app`. La misma variable no se cuenta también como `ENV_CREDENTIALS`. |

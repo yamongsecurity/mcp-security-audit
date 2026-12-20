@@ -6,6 +6,15 @@ import type { SupplyInputs } from './supply-chain'
 export const isMap = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
 
+// Decode a documented JSON string without propagating parser errors or input fragments.
+export function decodeJsonField(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch {
+    return undefined
+  }
+}
+
 export type Environment = Record<string, string | undefined>
 export type Scope = 'user' | 'project' | 'managed' | 'unknown'
 export type Origin = { client: string | null, scope: Scope, clientHint?: 'Gemini CLI' | 'LibreChat' | 'Qwen Code' | 'Kiro' }

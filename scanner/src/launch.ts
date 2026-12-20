@@ -150,7 +150,9 @@ function containerAccess(runner: string, key: string, value: string): ContainerA
   }
 }
 
-function parseContainerLaunch(runner: string, args: string[], start: number): Launch {
+type Assignment = (key: string, value: string, index: number) => void
+
+function parseContainerLaunch(runner: string, args: string[], start: number, onAssignment: Assignment): Launch {
   if (args[start] !== 'run') {
     return { name: runner, runner, floating: false, offset: start }
   }
@@ -180,7 +182,9 @@ function parseContainerLaunch(runner: string, args: string[], start: number): La
       if (equal < 0) containerEnv.delete(value)
       else {
         const name = value.slice(0, equal)
-        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: value.slice(equal + 1) })
+        const raw = value.slice(equal + 1)
+        onAssignment(name, raw, i)
+        if (containerNetworkVariables.has(name)) containerEnv.set(name, { index: i, value: raw })
       }
     }
     const access = containerAccess(runner, key, value)
@@ -321,6 +325,7 @@ export function unwrapEnv(
   args: string[],
   configured: Record<string, string>,
   host: Environment,
+  onAssignment: Assignment,
 ): Context {
   const context: Context = { command, start: 0, env: configured, host, positions: new Map(), commands: [] }
   if (basename(command) !== 'env') return context
@@ -356,6 +361,7 @@ export function unwrapEnv(
       if (eq <= 0) break
       const key = args[i].slice(0, eq)
       context.env[key] = args[i].slice(eq + 1)
+      onAssignment(key, context.env[key], i)
       context.unset?.delete(key)
       context.positions.set(key, i++)
     }
@@ -368,7 +374,7 @@ export function unwrapEnv(
 }
 
 // Parse runner options separately so a package-like value after a tool flag cannot spoof rule selection.
-export function launch(command: string, args: string[], start: number): Launch {
+export function launch(command: string, args: string[], start: number, onAssignment: Assignment): Launch {
   let bin = basename(command)
   if (bin.toLowerCase() === 'cmd' && args[start]?.toLowerCase() === '/c' && args[start + 1]) {
     const nextBin = basename(args[start + 1]).toLowerCase()
@@ -390,7 +396,7 @@ export function launch(command: string, args: string[], start: number): Launch {
     return shell
   }
   if (runner === 'docker' || runner === 'podman') {
-    return parseContainerLaunch(runner, args, start)
+    return parseContainerLaunch(runner, args, start, onAssignment)
   }
   if (runner === 'go' && args[start] === 'run') {
     let i = start + 1
