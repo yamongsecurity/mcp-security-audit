@@ -9,11 +9,15 @@ MCP Security Audit 是一款面向开发者和安全团队的开源静态扫描�
 - 扫描器本身离线运行，不联网、不写入文件，也不会启动配置中的命令或 MCP 服务器。
 - 默认报告会遮蔽密钥值，并省略服务器别名、私人路径和配置的 URL。启用 GitHub 文件位置后，文件名和行号会出现在报告中。
 - 每条发现都带有规则 ID、配置位置、严重级别和修复建议。
-- 单文件可用 Node.js 18 或更新版本运行，支持 Linux、macOS 和 Windows，无需安装额外软件包。
+- 单文件支持 Node.js 18 及以上版本，可在 Linux、macOS 和 Windows 上运行。新安装建议使用仍受支持的 LTS 版本，无需安装额外软件包。
 
 ## 快速开始
 
-试用**[候选版本 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** 时，请下载 `check-mcp-posture.mjs` 和 `LICENSE`，先[验证文件](../reporting.md#verify-a-github-release)，再执行 `node check-mcp-posture.mjs --help`。下方示例文件位于源码仓库中。
+运行单文件扫描器无需注册账户或申请 API 密钥。项目不会发布到 npm registry。
+
+**[v1.0.0-rc.1 候选版本](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** 仅供试用，包含 11 个客户端配置档案和 28 条规则，不含当前代码中的 `--list-clients`、`--client` 和 `--tools-list`。下载 `check-mcp-posture.mjs` 与 `LICENSE`，先[验证文件完整性](../reporting.md#verify-a-github-release)，再运行 `node check-mcp-posture.mjs --help`。以下完整功能示例请在源码检出目录中运行。
+
+单文件和本地 npm 包的安装和升级方法请参阅[安装指南](../reporting.md#install-and-upgrade)。
 
 克隆仓库并进入仓库根目录，然后执行命令。先检查仓库提供的合成示例，避免读取自己的配置文件。
 
@@ -98,6 +102,8 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 `NEW_SERVER`、`PERMISSION_EXPANSION` 和 `AMBIGUOUS_SERVER` 默认级别为 WARN。使用 `--policy .mcp-policy.json` 可以将严重级别提高至 HIGH。只有新增服务器或权限扩大可以针对单项变化设置限时例外。例外不会屏蔽原有的配置告警。CI 必须从可信来源读取基线和策略，避免未信任 PR 替换它们。
 
 [基线与策略说明](../policy.md)
+
+升级旧基线时，请先保留原来的扫描器、基线和策略。使用可信的变更前配置，以相同的扫描方式和客户端配置档案生成新基线，检查差异并重新批准需要保留的例外。若无法恢复变更前配置，请勿直接将当前配置作为新基线批准。详细步骤见[基线升级指南](../policy.md#upgrade-a-baseline)。
 
 ## 软件包风险检查
 

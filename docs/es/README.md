@@ -18,9 +18,11 @@ También puede revisar sin conexión una respuesta `tools/list` guardada para in
 
 ## Inicio rápido
 
-Para probar la **[versión candidata v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**, descargue `check-mcp-posture.mjs` y `LICENSE`, [verifique los archivos](../reporting.md#verify-a-github-release) y ejecute `node check-mcp-posture.mjs --help`. Los ejemplos siguientes se incluyen en el repositorio de código fuente.
+El escáner funciona en Linux, macOS y Windows. Node.js 18 es la versión mínima. Para una instalación nueva, se recomienda una versión LTS con soporte vigente. El archivo independiente no requiere instalar paquetes, crear una cuenta ni usar una clave API. El paquete no se publica en npm.
 
-El escáner funciona con Node.js 18 o posterior en Linux, macOS y Windows.
+La **[versión candidata v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** es preliminar. Incluye 11 perfiles de cliente y 28 reglas. No incluye `--list-clients`, `--client` ni `--tools-list`, disponibles en el código actual. Descargue `check-mcp-posture.mjs` y `LICENSE`, [verifique su integridad](../reporting.md#verify-a-github-release) y ejecute `node check-mcp-posture.mjs --help`. Para usar las funciones actuales, ejecute los ejemplos siguientes desde una copia del repositorio.
+
+Consulte la [guía de instalación y actualización](../reporting.md#install-and-upgrade) para instalar el archivo independiente o actualizar un paquete local.
 
 Clone el repositorio y ejecute el ejemplo desde su directorio raíz.
 
@@ -100,6 +102,8 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 La comparación identifica servidores nuevos, ampliaciones de permisos y casos ambiguos. No infiere eliminaciones cuando la inspección está incompleta. Por defecto estos cambios generan WARN. Con `--policy .mcp-policy.json` puede elevar la gravedad a HIGH. Solo se admiten excepciones temporales para un servidor nuevo o una ampliación de permisos, vinculadas a un único cambio.
 
 La línea base incluye una sal aleatoria y hashes de valores seleccionados. Aunque no contiene los valores originales, alguien que obtenga el archivo puede probar valores predecibles sin conexión. Manténgala privada y evite que una solicitud de cambios no confiable sustituya la línea base o la política de CI. Consulte la [guía de políticas](../policy.md).
+
+Al actualizar una línea base antigua, conserve el escáner, la línea base y la política anteriores. Genere una nueva a partir de una configuración anterior de confianza, usando el mismo modo de análisis y perfil de cliente. Revise las diferencias y vuelva a aprobar las excepciones necesarias. Si no puede recuperar la configuración anterior, no apruebe directamente la configuración actual como nueva línea base. Consulte la [guía para actualizar líneas base](../policy.md#upgrade-a-baseline).
 
 ## Revisar paquetes
 

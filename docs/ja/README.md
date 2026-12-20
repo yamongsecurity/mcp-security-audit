@@ -17,9 +17,13 @@ MCP Security Audit は、AI 開発ツールに接続された Model Context Prot
 
 ## すぐ試す
 
-**[リリース候補 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** を試すには、`check-mcp-posture.mjs` と `LICENSE` をダウンロードし、[ファイルを検証](../reporting.md#verify-a-github-release)してから `node check-mcp-posture.mjs --help` を実行します。以下のサンプルはソースリポジトリにあります。
+Linux、macOS、Windows で利用できます。最小要件は Node.js 18 です。新規導入にはサポート中の LTS を推奨します。単一ファイルの実行に、追加パッケージ、アカウント、API キーは必要ありません。npm レジストリには公開していません。
 
-リポジトリを取得し、リポジトリのルートで Node.js 18 以降を実行します。
+**[v1.0.0-rc.1 リリース候補](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** は試用版です。クライアントプロファイルは 11 件、ルールは 28 件で、現在のチェックアウトにある `--list-clients`、`--client`、`--tools-list` は含まれません。`check-mcp-posture.mjs` と `LICENSE` をダウンロードし、[整合性を検証](../reporting.md#verify-a-github-release)してから `node check-mcp-posture.mjs --help` を実行してください。以下の全機能を使う例はソースチェックアウトから実行します。
+
+単一ファイルとローカル npm パッケージの導入と更新方法は[インストールガイド](../reporting.md#install-and-upgrade)を参照してください。
+
+リポジトリを取得し、ルートディレクトリで次のコマンドを実行します。
 
 ```sh
 git clone https://github.com/yamongsecurity/mcp-security-audit.git
@@ -102,6 +106,8 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 ```
 
 比較では新しいサーバー、選択された権限の拡大、安全に識別できない変更を報告します。`--policy .mcp-policy.json` で比較結果を WARN から HIGH に変更できます。新規サーバーと権限の拡大にのみ、変更 ID ごとの期限付き例外を設定できます。基準線にはソルトとハッシュが含まれますが、推測しやすい値を照合できる場合があります。基準線とポリシーを公開せず、信頼できるレビュー後に更新してください。詳しくは[基準線とポリシー](../policy.md)を参照してください。
+
+古い基準線を更新するときは、以前のスキャナー、基準線、ポリシーを一緒に保管してください。信頼できる変更前の設定に同じ入力方法とクライアントプロファイルを適用して新しい基準線を作り、差分を確認して必要な例外を再承認します。変更前の設定を復元できない場合、現在の設定をそのまま新しい基準線として承認しないでください。詳しくは[基準線の更新](../policy.md#upgrade-a-baseline)を参照してください。
 
 ### サプライチェーンの検査
 

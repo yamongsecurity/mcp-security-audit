@@ -20,11 +20,16 @@ MCP Security Audit reads Model Context Protocol (MCP) settings before you start 
 
 ### Quickstart
 
-Use Node.js 18 or newer on Linux, macOS or Windows. The [single script](scanner/check-mcp-posture.mjs) is ready to run. No package installation, account or API key is required. The default scan reads local configuration files only.
+Use a [supported Node.js LTS](https://nodejs.org/en/about/previous-releases) such as 24 on Linux, macOS or Windows. The minimum is Node.js 18. The [single script](scanner/check-mcp-posture.mjs) needs no package installation, account or API key.
 
-**[Try v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** on a test project. Download `check-mcp-posture.mjs` and `LICENSE`, [verify the download](docs/reporting.md#verify-a-github-release) and run `node check-mcp-posture.mjs --help`. This is a pre-release. The npm registry is not used.
+| Choose a build | What you get |
+| --- | --- |
+| **Repository checkout** | The 111 profiles and 38 rules described here. Start with the commands below. |
+| **[GitHub pre-release v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** | 11 clients and 28 rules. It predates `--list-clients`, `--client` and `--tools-list`. [Verify the download](docs/reporting.md#verify-a-github-release) before running it. |
 
-For the examples below, clone the repository or use an existing checkout. The first scan reads only a [synthetic example](https://github.com/yamongsecurity/mcp-security-audit/blob/main/tests/fixtures/risky.json).
+[Install or upgrade](docs/reporting.md#install-and-upgrade) · [Refresh an existing baseline](docs/policy.md#upgrade-a-baseline) · [Pin the GitHub Action](docs/reporting.md#github-actions)
+
+Clone the repository or use an existing checkout. The first scan reads only a [synthetic example](https://github.com/yamongsecurity/mcp-security-audit/blob/main/tests/fixtures/risky.json).
 
 ```sh
 git clone https://github.com/yamongsecurity/mcp-security-audit.git

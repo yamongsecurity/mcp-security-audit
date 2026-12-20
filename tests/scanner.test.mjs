@@ -4445,11 +4445,14 @@ test('saved v1 baseline and policy from 6fb969f still apply only to the original
   fs.writeFileSync(path.join(dir, 'baseline.json'), baseline)
   fs.writeFileSync(path.join(dir, 'policy.json'), policy)
 
-  const config = { mcpServers: { renamed: { command: 'node', args: ['./server.js'], autoApprove: ['read'] } } }
   const input = path.join(dir, 'config.json')
-  fs.writeFileSync(input, JSON.stringify(config))
-  const args = ['--path', input, '--baseline', 'baseline.json', '--policy', 'policy.json', '--json']
-  const applied = execute(args, dir)
+  const save = grants => fs.writeFileSync(input, JSON.stringify({
+    mcpServers: { renamed: { command: 'node', args: ['./server.js'], ...grants } },
+  }))
+  const check = name => execute(['--path', input, '--baseline', name, '--policy', 'policy.json', '--json'], dir)
+  const read = { autoApprove: ['read'] }
+  save(read)
+  const applied = check('baseline.json')
   assert.equal(applied.status, 0, applied.stderr)
   const report = JSON.parse(applied.stdout)
   assert.equal(report.comparison.status, 'COMPARED')
@@ -4461,9 +4464,8 @@ test('saved v1 baseline and policy from 6fb969f still apply only to the original
   assert.equal(report.counts.WARN, 1)
   assert.equal(report.counts.HIGH, 0)
 
-  config.mcpServers.renamed.alwaysAllow = ['list']
-  fs.writeFileSync(input, JSON.stringify(config))
-  const changed = execute(args, dir)
+  save({ ...read, alwaysAllow: ['list'] })
+  const changed = check('baseline.json')
   assert.equal(changed.status, 1, changed.stderr)
   const revised = JSON.parse(changed.stdout)
   assert.equal(revised.comparison.exceptionsApplied, 0)
@@ -4471,6 +4473,44 @@ test('saved v1 baseline and policy from 6fb969f still apply only to the original
   assert.notEqual(revised.comparison.changes[0].changeId, report.comparison.changes[0].changeId)
   assert.equal(revised.counts.HIGH, 1)
   assert.equal(revised.counts.WARN, 2)
+
+  // Even the same grant needs a new decision after re-exporting the trusted source.
+  save({})
+  const fresh = execute(['--path', input, '--emit-baseline'], dir)
+  assert.equal(fresh.status, 0, fresh.stderr)
+  fs.writeFileSync(path.join(dir, 'fresh.json'), fresh.stdout)
+  save(read)
+  const retry = check('fresh.json')
+  assert.equal(retry.status, 1, retry.stderr)
+  const replacement = JSON.parse(retry.stdout).comparison
+  assert.equal(replacement.exceptions[0].status, 'UNUSED')
+  assert.notEqual(replacement.changes[0].changeId, report.comparison.changes[0].changeId)
+})
+
+test('refreshing an rc.1 baseline from trusted settings preserves read-only evidence', t => {
+  const { dir, write, emit, run } = comparisonFixture(t)
+  // v1.0.0-rc.1 (4030b36) exported this file from the read-only declaration below.
+  const saved = fs.readFileSync(file('./fixtures/compatibility/baseline-4030b36.json'))
+  assert.equal(createHash('sha256').update(saved).digest('hex'),
+    '96065e82c2a376fd457bc8e9c745580e60f915987e87634cac33da7d03d56fa0')
+  fs.writeFileSync(path.join(dir, 'rc.json'), saved)
+  const setup = (...flags) => write('.mcp.json', { mcpServers: { files: {
+    command: 'npx', args: ['@modelcontextprotocol/server-filesystem@2025.8.21', ...flags, '/work/DEMO_PATH_PRIVATE'],
+  } } })
+  setup('--read-only')
+  const previous = ['--path', '.mcp.json', '--baseline', 'rc.json']
+  const original = execute([...previous, '--json'], dir)
+  assert.equal(original.status, 0, original.stderr)
+  assert.deepEqual(JSON.parse(original.stdout).comparison.changes, [])
+  emit()
+  assert.deepEqual(run().comparison.changes, [])
+  setup()
+  const text = execute(previous, dir)
+  assert.equal(text.status, 0, text.stderr)
+  assert.match(text.stdout, /trusted pre-change settings/)
+  assert.deepEqual(run().comparison.changes.map(c => [c.rule, c.permissions]),
+    [['PERMISSION_EXPANSION', ['DIRECTORY']]])
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'rc.json')), saved)
 })
 
 test('permission comparisons distinguish narrower roots, new tools, enablement and writable mounts', t => {
@@ -4954,6 +4994,7 @@ test('invalid or incomplete comparison inputs fail closed and retain unrelated f
     assert.equal(report.comparison.status, 'INCOMPLETE')
     assert.equal(report.counts.HIGH, 1)
   }
+  assert.doesNotMatch(execute(args, dir).stdout, /trusted pre-change settings/)
   write('.mcp-baseline.json', baseline)
   const valid = { rule: 'NEW_SERVER', changeId: 'a'.repeat(64), reason: 'reviewed', expires: '2028-02-29' }
   for (const doc of [{ rules: { TLS_DISABLED: 'WARN' } }, { rules: { NEW_SERVER: 'OFF' } },

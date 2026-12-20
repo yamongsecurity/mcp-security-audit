@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Upgrade the scanner](docs/reporting.md#install-and-upgrade) and [refresh a baseline](docs/policy.md#upgrade-a-baseline) from approved settings. Completed comparisons now include a reminder in the text report because older v1 exports may omit permissions. Existing baseline and policy files, machine-readable reports and exit codes remain compatible. The [Action examples](docs/reporting.md#github-actions) now pin a revision that accepts client profiles.
+
 - Add [benchmark v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3) with 100 synthetic cases and four partial scans to check finding locations, dependency evidence, tool changes and remediation priorities. Earlier scores remain separate.
 
 - [Home directory checks](docs/scanning.md#home-directories-in-local-and-ci-scans) now report WARN for possible home directories in arguments, scope variables and Docker or Podman host binds. Exact home matches and sensitive paths retain HIGH. A WARN alone leaves the CLI exit code at 0 and can affect policies that block warnings.

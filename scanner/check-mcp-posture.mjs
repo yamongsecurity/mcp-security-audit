@@ -13347,6 +13347,8 @@ function render(report) {
   if (report.comparison) {
     const c = report.comparison;
     output2.push("[COMPARISON] " + c.status + " | added=" + c.added + " removed=" + c.removed + " expanded=" + c.expanded + " ambiguous=" + c.ambiguous);
+    if (c.status === "COMPARED")
+      output2.push("  Older baselines can omit permissions. After upgrading, re-export from trusted pre-change settings and review exceptions.");
     for (const { location, rule, permissions, changeId, exception } of c.changes) {
       output2.push([
         "[CHANGE] " + rule,
@@ -13881,6 +13883,7 @@ var help = [
   "  --previous-tools-list FILE  Compare one current list with a trusted copy from the same server and scope.",
   "  --emit-baseline   Print a private baseline for one --path or --workspace to stdout.",
   "  --baseline FILE   Compare one --path or --workspace with a saved baseline.",
+  "                    Keep the same client profile. Older exports can lack permission data.",
   "  --policy FILE     Apply comparison severities and expiring exceptions. Requires --baseline.",
   "  --supply-chain    Check selected npm and PyPI versions against bundled advisories.",
   "  --lockfile FILE   Compare npm package-lock v2/v3 evidence. Requires --supply-chain and one --path.",
