@@ -72,9 +72,11 @@
 
 ## アクセス範囲と承認
 
+[ホームディレクトリの判定](../scanning.md#home-directories-in-local-and-ci-scans)はスキャンを実行するアカウントによって変わります。現在のホームや `~`、`$HOME` は HIGH です。別のアカウントで検査した場合、`/home/alex`、`/Users/alex`、`C:\Users\alex` のようにホーム全体の可能性があるパスは WARN です。通常のプロジェクトのサブディレクトリは対象外で、`.ssh` などの機密パスは引き続き HIGH です。
+
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。[対応クライアント形式の XDG 参照](../scanning.md#xdg-git-credential-paths)が `/git` または `/git/credentials` で終わる場合も対象です。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
+| `FILESYSTEM_SCOPE` | HIGH または WARN | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。[対応クライアント形式の XDG 参照](../scanning.md#xdg-git-credential-paths)が `/git` または `/git/credentials` で終わる場合も対象です。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
 | `GIT_SCOPE` | HIGH | `mcp-server-git` に対象リポジトリの制限がありません。意図したリポジトリを `--repository ./checkout` で明示します。 |
 | `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。自分で管理する専用の絶対パスを設定し、ファイル権限を別途確認します。相対パスはサーバーのインストール先を基準に解決されます。実際のファイルやアクセス権は確認しません。 |
 | `AUTO_APPROVE` | HIGH / WARN | クライアント別の `autoApprove` と `alwaysAllow`、Gemini CLI・Qwen Code の `trust: true`、Codex の `approve` を検査します。全体の承認や `writeFile` などの危険な操作は HIGH、一般的なツールだけの承認は WARN です。許可・拒否リストを適用し、Roo Code では `disabledTools` のツールを除外します。ワークスペースの信頼状態と Roo のグローバル承認設定は実際に確認しません。[ツールの許可・拒否・承認判定](../scanning.md#tool-approval-settings)を確認してください。 |
@@ -106,7 +108,7 @@ Deno の `-W` は `--allow-write` の別名です。制限のない書き込み�
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `DOCKER_PRIVILEGED` | HIGH | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount、Podman API ソケット（例 `/run/podman/podman.sock`）を検出します。イメージ名の前にある[最後の有効な `--privileged` 指定](../scanning.md#runtime-and-container-option-boundaries)が特権モードを有効にすると、このオプションに対して一度だけ警告します。Git 認証情報のファイル、その親ディレクトリ、対応する XDG Git 認証情報パスは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 |
+| `DOCKER_PRIVILEGED` | HIGH または WARN | Docker / Podman の特権モード、ホスト PID、広範な Capability、機密性の高いホスト bind mount、Podman API ソケット（例 `/run/podman/podman.sock`）を検出します。イメージ名の前にある[最後の有効な `--privileged` 指定](../scanning.md#runtime-and-container-option-boundaries)が特権モードを有効にすると、このオプションに対して一度だけ警告します。Git 認証情報のファイル、その親ディレクトリ、対応する XDG Git 認証情報パスは読み取り専用の mount も対象です。特権を外し、必要なディレクトリだけをマウントします。 ホスト側のマウント元がホーム全体の可能性がある場合、読み取り専用でも WARN です。 |
 | `DOCKER_HOST_NET` | WARN | ホストのネットワーク名前空間を共有する設定を検出します。用途に合う場合は分離されたネットワークを使います。 |
 | `DOCKER_SECURITY_PROFILE` | HIGH | `seccomp=unconfined`、`apparmor=unconfined`、`label=disable` を検出します。隔離を維持し、例外が必要な場合は範囲を限定したプロファイルを確認してください。ホストでの実際の適用状態は確認しません。 |
 | `DOCKER_DEVICE` | WARN | `--device` によるホストデバイスの接続を検出します。不要なら削除し、必要なら対象とアクセスモードを限定してください。デバイスや実効アクセス権は調査しません。 |

@@ -2644,6 +2644,69 @@ test('universal filesystem roots, profile aliases and credential directories on 
     )
   }
 })
+test('possible home roots use WARN across platforms and keep confirmed scopes HIGH', () => {
+  const home = '/home/DEMO_OWNER_PRIVATE'
+  const possible = '/home/DEMO_OTHER_PRIVATE'
+  const check = (args, env = {}, command = 'local') =>
+    inspect({ servers: { demo: { command, args, env } } }, 'Test', {}, home).findings
+      .filter(f => f.rule === 'FILESYSTEM_SCOPE').map(f => f.severity)
+  for (const path of [possible, '/Users/Other User/', 'C:\\Users\\other', 'd:/uSeRs/other/docs/..'])
+    assert.deepEqual(check([path]), ['WARN'], path)
+  for (const path of [home, home + '/docs/..', '~', '$HOME', possible + '/.ssh', 'C:\\Users\\other\\.git-credentials'])
+    assert.deepEqual(check([path]), ['HIGH'], path)
+  for (const path of [possible + '/code', '/Users/demo/work', 'D:\\Users\\demo\\files', 'D:Users\\demo',
+    '/opt/home/user', './home/user', '//home/share', '\\\\Users\\share', '/home/$USER', '/Users/%USERNAME%'])
+    assert.deepEqual(check([path]), [], path)
+  assert.deepEqual(check(['--root=' + possible], { HOME: possible }), ['HIGH'])
+  assert.deepEqual(check([], { ALLOWED_DIRECTORIES: 'D:\\repos;D:\\Users\\other', ROOT_PATH: possible }), ['WARN'])
+  assert.deepEqual(check([], { ALLOWED_PATHS: possible + ':/project:~/.aws' }), ['HIGH'])
+  assert.deepEqual(check(['ROOT_DIR=' + possible, 'local'], {}, 'env'), ['WARN'])
+})
+
+test('possible home warnings apply to Docker and Podman bind sources only', () => {
+  const dir = '/Users/DEMO_OWNER_PRIVATE'
+  for (const command of ['docker', 'podman']) {
+    const scan = (args, home = '/ci') => inspect({ servers: { demo: {
+      command, args: ['run', ...args], env: { HOME: dir },
+    } } }, 'Test', {}, home).findings.filter(f => f.rule === 'DOCKER_PRIVILEGED')
+    const [ro] = scan(['-v', dir + ':/work:ro', 'demo:1'])
+    assert.equal(ro.severity, 'WARN')
+    assert.match(ro.message, /may expose.*read-only/i)
+    assert.equal(scan(['--mount', 'type=bind,src=C:\\Users\\demo,dst=/work', 'demo:1'])[0].severity, 'WARN')
+    assert.equal(scan(['-v', dir + ':/work', 'demo:1'], dir)[0].severity, 'HIGH')
+    assert.equal(scan(['-v', dir + '/.ssh:/work:ro', 'demo:1'])[0].severity, 'HIGH')
+    assert.deepEqual(scan(['-v', 'cache:' + dir, '-v', dir + '/work:/work', 'demo:1', '-v', dir + ':/out']), [])
+  }
+})
+
+test('CI home warnings preserve baseline identity, report links and the location of stronger grants', t => {
+  const { dir, servers, args, emit, run } = comparisonFixture(t)
+  const other = '/home/DEMO_OWNER_PRIVATE'
+  const files = { command: 'mcp-server-filesystem', args: [other], autoApprove: ['read_file'] }
+  const container = { command: 'docker', args: ['run', '-v', other + ':/data', 'demo:latest'] }
+  servers({ files, container })
+  emit()
+  const report = run(['--inventory'])
+  assert.deepEqual(report.counts, { HIGH: 0, WARN: 4, INFO: 0 })
+  assert.deepEqual(report.inventory.map(e => e.findingCount), [2, 2])
+  assert.deepEqual(actions(report), [['NARROW_ROOTS', [1], [2]], ['PIN_IMAGE', [4], [3]]])
+  assert.match(report.findings[1].message, /whether.*home/)
+  const current = run([], 1, { HOME: other, USERPROFILE: other })
+  assert.equal(current.counts.HIGH, 2)
+  assert.deepEqual(current.comparison.changes, [])
+  const sarif = execute([...args, ...repoArgs], dir)
+  assert.equal(sarif.status, 0)
+  const result = JSON.parse(sarif.stdout).runs[0]
+  assert.deepEqual(result.properties.priorities, report.priorities)
+  assert.deepEqual(result.results.filter(r => r.ruleId.endsWith('_SCOPE/WARN') || r.ruleId === 'DOCKER_PRIVILEGED/WARN')
+    .map(r => [r.ruleId, r.level]), [['FILESYSTEM_SCOPE/WARN', 'warning'], ['DOCKER_PRIVILEGED/WARN', 'warning']])
+  servers({ demo: { command: 'local', env: { WORKSPACE: other, ROOT_PATH: '~/.ssh' } } })
+  const stronger = execute(['--path', '.mcp.json', ...repoArgs], dir)
+  assert.equal(stronger.status, 1)
+  const hits = JSON.parse(stronger.stdout).runs[0].results
+  assert.deepEqual(hits.map(r => [r.ruleId, point(r)[2]]), [['FILESYSTEM_SCOPE/HIGH', 7]])
+})
+
 test('scope checks for Git, memory and browser packages', () => {
   const from = ['--from', 'mcp-server-git==1.2.3', 'mcp-server-git']
   assert.deepEqual(rules('uvx', from), ['GIT_SCOPE'])

@@ -16,6 +16,7 @@ function hostPathForRules(input: string) {
 }
 
 const homeReference = /^(~|\$HOME|\$\{(?:env:)?(?:HOME|USERPROFILE|userHome)\}|%USERPROFILE%|\$env:USERPROFILE)$/i
+const profileRoot = /^(?:\/home|(?:[a-z]:)?\/users)\/[^/]+$/i
 
 function broadDirectory(value: string, home: string) {
   const trimmed = value.trim()
@@ -43,8 +44,7 @@ function sensitiveHostPath(value: string, home: string) {
   const git = /\/(?:\.git-credentials|\.config\/git(?:\/credentials)?)$/.exec(lower)
   if (git) {
     const root = lower.slice(0, git.index)
-    if (homeReference.test(root) || (home && root === hostPathForRules(home)) ||
-      /^(?:\/home|(?:[a-z]:)?\/users)\/[^/]+$/.test(root)) return true
+    if (homeReference.test(root) || (home && root === hostPathForRules(home)) || profileRoot.test(root)) return true
   }
   return (
     // A grant to an entire system tree is broader than a project below it.
@@ -56,6 +56,29 @@ function sensitiveHostPath(value: string, home: string) {
     /(?:^|\/)\.azure(?:\/|$)/.test(lower)
   )
 }
+
+type ScopeSeverity = 'HIGH' | 'WARN'
+
+// A CI runner's home can differ from the author's. A conventional profile path
+// alone cannot distinguish a user home from a shared folder. Never resolve it.
+function scopeSeverity(
+  value: string, home: string, syntax: PathSyntax,
+  { declaredHome, envField, mount }: { declaredHome?: string, envField?: boolean, mount?: boolean } = {},
+): ScopeSeverity | undefined {
+  if (xdgGitPath(value, syntax, envField) || broadDirectory(value, home) ||
+    ((!mount || /[\\/]/.test(value)) && sensitiveHostPath(value, home)) ||
+    (declaredHome && (broadDirectory(value, declaredHome) || sensitiveHostPath(value, declaredHome)))) return 'HIGH'
+
+  const raw = value.trim()
+  // Only absolute paths with a single leading separator or a drive prefix.
+  // Normalizing first would turn a UNC share into a local profile.
+  if (!/^(?:[a-z]:[\\/]|[\\/](?![\\/]))/i.test(raw)) return
+  const path = normalizePosixPath(raw)
+  if (!profileRoot.test(path) || /[$%{}*?]/.test(path)) return
+  if (path.startsWith('/home/') || path.startsWith('/Users/') || path[1] === ':') return 'WARN'
+}
+
+const possibleHome = 'This path may expose an entire home directory. Check the path and limit access to a project folder.'
 
 function isTempOrDownloadsPath(value: string, home: string) {
   const trimmed = value.trim()
@@ -196,14 +219,16 @@ function inspectShellAndContainer(
       if (engine) advice.add('Remove the engine socket mount to limit API access.')
       else if (host) advice.add(readOnly ? 'Narrow read-only host binds to limit disclosure.'
         : 'Use :ro or readonly on each writable host bind that needs no writes.')
-      if (broadDirectory(source, home) || xdgGitPath(source, syntax) ||
-        (/[\\/]/.test(source) && (engine || sensitiveHostPath(source, home)))) {
-        const message = engine
-          ? 'Remove the engine socket mount. A read-only bind can still allow API calls to the engine.'
-          : readOnly
-            ? 'This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory.'
-            : 'This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.'
-        const finding = add('HIGH', 'DOCKER_PRIVILEGED', value, message)
+      const severity = engine ? 'HIGH' : scopeSeverity(source, home, syntax, { mount: true })
+      if (severity) {
+        let message
+        if (severity === 'WARN')
+          message = possibleHome + (readOnly ? ' A read-only bind still allows reads.' : ' Use a read-only bind if writes are unnecessary.')
+        else if (engine) message = 'Remove the engine socket mount. A read-only bind can still allow API calls to the engine.'
+        else message = readOnly
+          ? 'This read-only bind can still disclose sensitive host data. Remove it or narrow the source directory.'
+          : 'This host bind can expose sensitive data to reads and changes. Narrow it first. Use a read-only bind to limit writes.'
+        const finding = add(severity, 'DOCKER_PRIVILEGED', value, message)
         if (host && !readOnly) imageAccess.push(finding)
       }
     }
@@ -294,9 +319,8 @@ export function checkServer(
     if (checked.invalid) invalidHeaders = true
   }
 
-  const unsafeScope = (value: string, envField = false) =>
-    xdgGitPath(value, syntax, envField) || broadDirectory(value, home) || sensitiveHostPath(value, home) ||
-    (env.HOME && (broadDirectory(value, env.HOME) || sensitiveHostPath(value, env.HOME)))
+  const serverScope = (value: string, envField = false) =>
+    scopeSeverity(value, home, syntax, { declaredHome: env.HOME, envField })
   const filesystem = name === '@modelcontextprotocol/server-filesystem' && !launchInfo.containerOptions
     ? filesystemAccess(args, offset, syntax) : undefined
   const roots = typeof filesystem === 'object' && launchInfo.shellCommand === undefined ? filesystem : undefined
@@ -308,34 +332,40 @@ export function checkServer(
     toolArgs.forEach((arg, i) => {
       const a = arg.replace(/^--?[\w.-]+=/, '')
       if (!a || a.startsWith('-') || /^[a-z][a-z0-9+.-]*:\/\//i.test(a)) return
-      if (unsafeScope(a)) {
+      const severity = serverScope(a)
+      if (severity) {
         const restricted = rootModes.get(offset + i)
-        let message = 'A root, home, system or credential path is in scope. Limit access to a dedicated project folder.'
+        let message = severity === 'WARN' ? possibleHome
+          : 'A root, home, system or credential path is in scope. Limit access to a dedicated project folder.'
         if (restricted !== undefined) {
           if (broadScope !== 'write') broadScope = restricted ? 'read' : 'write'
-          message = restricted
-            ? 'This broad or sensitive root is read-only. Narrow it to limit disclosure.'
-            : message + ' Use --read-only-dir to limit changes to this root.'
+          if (!restricted) message += ' Use --read-only-dir to limit changes to this root.'
+          else if (severity === 'WARN') message += ' Read-only access can still disclose files.'
+          else message = 'This broad or sensitive root is read-only. Narrow it to limit disclosure.'
           message += toolLimits
         }
-        const finding = add('HIGH', 'FILESYSTEM_SCOPE', '.args[' + (offset + i) + ']', message)
+        const finding = add(severity, 'FILESYSTEM_SCOPE', '.args[' + (offset + i) + ']', message)
         if (restricted !== undefined) sensitiveRoots.push(finding)
       }
     })
   }
+  // Keep one finding for the effective scope variables. An earlier possible
+  // home must not mask a later confirmed grant or steal its SARIF location.
+  let scopeVariable: { key: string, severity: ScopeSeverity } | undefined
   for (const [ek, ev] of Object.entries(env)) {
     if (!scopeEnvKey.test(ek) || !ev.trim()) continue
-    const parts = splitScopePaths(ev, syntax)
-    if (parts.some(value => unsafeScope(value, !positions.has(ek)))) {
-      add(
-        'HIGH',
-        'FILESYSTEM_SCOPE',
-        envLocation(ek),
-        'Directory scope includes a root, home, system or credential path. Restrict the variable to project paths.',
-        undefined, ek,
-      )
-      break
+    for (const value of splitScopePaths(ev, syntax)) {
+      const severity = serverScope(value, !positions.has(ek))
+      if (severity && (!scopeVariable || severity === 'HIGH')) scopeVariable = { key: ek, severity }
+      if (severity === 'HIGH') break
     }
+    if (scopeVariable?.severity === 'HIGH') break
+  }
+  if (scopeVariable) {
+    const { key, severity } = scopeVariable
+    const message = severity === 'WARN' ? possibleHome
+      : 'Directory scope includes a root, home, system or credential path. Restrict the variable to project paths.'
+    add(severity, 'FILESYSTEM_SCOPE', envLocation(key), message, undefined, key)
   }
 
   const unrestrictedGit = name === 'mcp-server-git' && !optionValue(toolArgs, '--repository') && !optionValue(toolArgs, '-r')
@@ -405,6 +435,7 @@ export function checkServer(
     writeAccess = 'a filesystem directory without a read-only restriction'
   const approval = checkApprovals(server, policy, add, roots?.directories.length ? {
     broad: broadScope, writable: roots.writable.size > 0, protected: roots.protectedRoots.size > 0,
+    possibleHome: sensitiveRoots.some(f => f.severity === 'WARN'),
   } : undefined, container?.approvalAdvice)
 
   checkProxy(launchInfo, network, context, args, options, envLocation, add)
