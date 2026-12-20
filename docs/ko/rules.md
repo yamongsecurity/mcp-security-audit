@@ -120,6 +120,8 @@ Docker와 Podman의 `run`과 `container run`을 지원합니다. 전역 연결 �
 | `RUNTIME_INSTALL` | WARN | `mcp-server-fetch`가 처음 HTML을 처리할 때 의존성을 설치할 수 있습니다. 기능상 문제가 없다면 `--no-readability-js`를 추가하세요. |
 | `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` 검사에서 선언 버전이 높은 위험도의 권고에 해당하면 HIGH, 중간 위험도이거나 잠금 파일에서만 발견되면 WARN입니다. 권고의 적용 조건과 두 버전을 확인하세요. |
 
+npm 잠금 파일의 패키지와 버전이 실행 요청과 정확히 일치하면 [의존 경로](../supply-chain.md#trace-an-npm-dependency)를 따라갑니다. 전이 의존성이 내장 권고에 해당하면 WARN을 표시합니다. `dependencyPath`의 숫자는 각 상위 패키지의 의존 목록에서 1부터 센 순서입니다. 상위 패키지의 버전 조건을 검토하고 잠금 파일을 갱신하세요. 직접 실행하는 패키지에 일치하는 권고가 없어도 `dependencyReview`에서 검사 범위를 확인하세요.
+
 내장 목록의 범위와 만료일은 [공급망 기술 문서](../supply-chain.md)를 참고하세요. 설정에 나온 버전과 실제 설치된 버전은 다를 수 있습니다.
 
 스캐너는 `npx`·`npm exec`·`npm x`의 `--workspace`와 `uvx`·`uv tool run`의 `--index` 등 [실행 옵션](../supply-chain.md#two-sources-of-evidence)의 값을 패키지명에서 제외합니다. PyPI 패키지명의 대소문자와 구분자(`-`, `_`, `.`)를 통일해 인벤토리와 규칙에 반영합니다. 예를 들어 `mcp-server-sqlite`의 `RETIRED` 경고는 PyPI 패키지에 적용하며, 이름이 같은 npm 패키지에는 적용하지 않습니다.

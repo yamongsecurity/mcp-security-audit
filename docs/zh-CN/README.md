@@ -113,7 +113,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain
 node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile package-lock.json --json
 ```
 
-此检查只覆盖内置清单中的部分 npm 和 PyPI 包及明确版本范围。目前包含 4 个包的 8 条 GitHub Reviewed 公告记录。它不会下载包、验证已安装内容或分析传递依赖。`NO_MATCH` 仅表示未匹配当前清单，并不证明安全。检查快照的来源、日期和到期状态。
+此检查只覆盖内置清单中的部分 npm 和 PyPI 包及明确版本范围。目前包含 4 个包的 8 条 GitHub Reviewed 公告记录。如果 npm 锁文件中的包名和版本与启动请求完全一致，扫描器会[追踪依赖路径](../supply-chain.md#trace-an-npm-dependency)，对命中内置公告的传递依赖报告 WARN。扫描器不会下载包或读取已安装的文件。`NO_MATCH` 仅表示未匹配当前清单，并不证明安全。检查快照的来源、日期和到期状态。
 
 [软件供应链检查详情](../supply-chain.md)
 

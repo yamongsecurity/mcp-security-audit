@@ -117,6 +117,8 @@ Docker 和 Podman 检查镜像之前的 `run`、`container run`、可识别的�
 | `BROWSER_SCOPE` | WARN | 配置 Playwright MCP 浏览器能力。使用专用 `--user-data-dir` 并检查配置文件和可调用工具。隔离会话仍可通过 `--storage-state` 加载 Cookie 和本地存储，因此提醒仍会显示。 |
 | `RUNTIME_INSTALL` | WARN | Fetch MCP 未设置 `--no-readability-js`，首次使用时可能安装依赖。确认此行为是否符合部署要求。 |
 
+当启动请求中的 npm 包名和确切版本与锁文件一致时，扫描器会[追踪依赖路径](../supply-chain.md#trace-an-npm-dependency)。若传递依赖命中内置公告，则报告 WARN。`dependencyPath` 中的数字表示各父包依赖项的位置，从 1 开始计数。请检查父包的版本要求，并通过 `dependencyReview` 确认检查范围。
+
 具体的命令解析边界、规则示例和近似对照案例见[英文完整规则指南](../rules.md)。规则 ID 和严重级别属于机器可读输出的一部分，应在报告与工单中保留原样。
 
 扫描器会区分包名与[启动选项](../supply-chain.md#two-sources-of-evidence)的值，例如 `npx`、`npm exec` 和 `npm x` 的 `--workspace`，以及 `uvx` 和 `uv tool run` 的 `--index`。在生成清单和应用规则时，扫描器会统一 PyPI 包名的大小写和分隔符（`-`、`_`、`.`）。例如，`mcp-server-sqlite` 的 `RETIRED` 警告适用于 PyPI 包，不适用于同名的 npm 包。

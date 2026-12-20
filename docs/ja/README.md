@@ -110,7 +110,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain
 node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile package-lock.json
 ```
 
-設定中の対応パッケージと、スキャナーに同梱された選択済みの npm / PyPI 脆弱性情報を照合します。`--lockfile` は明示した1つの設定ファイルと npm v2/v3 ロックファイルを比較します。レジストリーやインストール済みファイルを検査する機能ではなく、すべてのパッケージや推移的依存関係も対象ではありません。スナップショットの日付、有効期限、判定対象の範囲を確認してください。[サプライチェーン検査の詳細](../supply-chain.md)に対象と限界を記載しています。
+設定中の対応パッケージと、スキャナーに同梱された選択済みの npm / PyPI 脆弱性情報を照合します。`--lockfile` は明示した1つの設定ファイルと npm v2/v3 ロックファイルを比較します。指定したパッケージとバージョンが完全に一致すると、[依存経路](../supply-chain.md#trace-an-npm-dependency)を調べ、同梱勧告に該当する推移的依存先を WARN で報告します。レジストリーへの接続やインストール済みファイルの読み取りは行いません。スナップショットの日付、有効期限、判定対象の範囲を確認してください。[サプライチェーン検査の詳細](../supply-chain.md)に対象と限界を記載しています。
 
 ## CI と開発ワークフロー
 

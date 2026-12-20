@@ -55,6 +55,8 @@
 |---|---|---|
 | `PACKAGE_ADVISORY` | HIGH / WARN | `--supply-chain` で、選択された npm / PyPI 版が同梱勧告に一致する場合に報告します。宣言版で High / Critical は HIGH、Moderate または lockfile のみの一致は WARN です。修正版とスナップショットの有効期限を確認します。 |
 
+起動時に指定した npm パッケージとバージョンがロックファイルに一致すると、[依存経路](../supply-chain.md#trace-an-npm-dependency)を調べます。推移的依存先が同梱の勧告に該当すると WARN を表示します。`dependencyPath` の番号は各親パッケージの依存項目を 1 から数えた位置です。親のバージョン要件と `dependencyReview` の検査範囲を確認してください。
+
 ## 認証情報
 
 ローカルの Notion サーバーの [`OPENAPI_MCP_HEADERS`](../scanning.md#notion-headers-in-environment-values) に認証情報が直接書かれていると、`REMOTE_SECRET`（HIGH）が出ます。通常のヘッダーや完全な変数参照は対象外です。JSON やヘッダーの形式が不正な場合は、確認できた警告を残し、`PARTIAL` と終了コード 2 を返します。`env.NOTION_TOKEN` は引き続き INFO です。

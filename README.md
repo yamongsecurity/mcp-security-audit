@@ -87,7 +87,7 @@ A [baseline comparison](docs/policy.md) flags new servers, broader permissions a
 
 ### Offline supply chain checks
 
-The [offline supply chain check](docs/supply-chain.md) compares exact npm and PyPI versions with a dated selection of advisories. It can flag a mismatch with an npm lockfile. It does not inspect installed code or transitive dependencies.
+The [offline supply chain check](docs/supply-chain.md) compares exact npm and PyPI versions with a dated selection of advisories. Supply an npm lockfile to see version conflicts and [trace affected dependencies](docs/supply-chain.md#trace-an-npm-dependency) from a matching launch request. The scanner never inspects installed code.
 
 ### Interpreting results in CI
 

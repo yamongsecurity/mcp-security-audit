@@ -90,6 +90,7 @@ export interface Finding extends FindingDetails {
   location: string
   package?: string
   advisory?: string
+  dependencyPath?: string[]
   point?: Point
   message: string
 }

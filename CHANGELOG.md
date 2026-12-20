@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With `--supply-chain --lockfile`, an exact npm request can now lead to [advisories on its dependencies](docs/supply-chain.md#trace-an-npm-dependency). These `PACKAGE_ADVISORY` findings are WARN. They can affect CI policies that block warnings. Direct findings now explain which version to review first. JSON v1 and SARIF add optional dependency review details. The standalone scanner still runs offline without installing packages.
+
 - [Access guidance](docs/scanning.md#review-tool-and-host-access) now explains how tool filters, confirmation prompts, filesystem restrictions and container options affect the same server. Baseline findings identify controls to restore when several permissions expand together. Rule IDs, severity and exit codes stay the same.
 
 - [Tool definition comparisons](docs/scanning.md#review-tool-input-changes) now explain when an input looks like a credential, becomes required or maps to a new or different HTTP header. These details use the existing `TOOL_DEFINITION_CHANGE` warning without disclosing input or header names.

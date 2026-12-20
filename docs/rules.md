@@ -75,6 +75,8 @@ These four WARN rules run only when you explicitly select a saved tool list with
 | --- | --- | --- | --- |
 | `PACKAGE_ADVISORY` · HIGH or WARN | With `--supply-chain`, `npx mcp-remote@0.1.15` matches [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). A declared high or critical match gives HIGH. Moderate or lockfile-only matches give WARN. | Check the upstream fix, update the declaration and relevant lockfile, and repeat the scan. `0.1.16` falls outside this advisory's range. | Only [selected ranges](supply-chain.md#included-advisories) and exact numeric versions are compared. Review the snapshot date and both evidence sources. |
 
+With an npm lockfile, [trace dependencies](supply-chain.md#trace-an-npm-dependency) only from a matching exact request. An affected dependency produces WARN. Use `dependencyPath` to review the parent’s requirements. Check `dependencyReview` for gaps even when the direct package has no matches.
+
 ## Credentials
 
 For the local Notion server, [headers encoded in `OPENAPI_MCP_HEADERS`](scanning.md#notion-headers-in-environment-values) use the same `REMOTE_SECRET` rule as ordinary headers. Invalid header JSON or shape gives `PARTIAL` coverage and exit 2. A separate `env.NOTION_TOKEN` keeps its INFO summary.

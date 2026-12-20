@@ -109,12 +109,13 @@ export function render(report: Report) {
     output.push(['[ADVISORIES] ' + snapshot.status, snapshot.source, snapshot.asOf && 'as of ' + snapshot.asOf,
       snapshot.expires && 'expires ' + snapshot.expires, snapshot.sha256 && 'sha256=' + snapshot.sha256,
     ].filter(Boolean).join(' | '))
-    for (const { location, ecosystem, package: name, declared, locked, conflict } of entries) {
+    for (const { location, ecosystem, package: name, declared, locked, conflict, dependencyReview } of entries) {
       output.push([
         '[PACKAGE] ' + location, name && ecosystem + ' ' + name,
         'declared=' + (declared.version ?? '?') + ' ' + declared.status,
         'locked=' + (locked.version ?? '?') + ' ' + locked.status,
         locked.integrity && 'integrity metadata=' + locked.integrity, conflict && 'VERSION CONFLICT',
+        dependencyReview && dependencyReview.status + ' ' + dependencyReview.message,
       ].filter(Boolean).join(' | '))
     }
   }

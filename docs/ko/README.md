@@ -143,7 +143,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/supply-chain.json --sup
 
 예제에서는 `mcp-remote`의 두 버전 기록이 같은 보안 권고에 해당합니다. Playwright는 설정과 잠금 파일의 버전이 다르고 잠금 파일만 권고에 해당합니다. 어떤 버전이 실제로 쓰이는지 확인한 뒤 두 파일을 검토하세요.
 
-`--supply-chain`은 일부 npm·PyPI 패키지의 정확한 버전을 [내장 보안 권고 목록](../supply-chain.md#included-advisories)과 대조합니다. `--lockfile`은 `--path` 하나에 npm 잠금 파일 v2 또는 v3을 직접 지정할 때 사용합니다. 실제 설치 파일과 전이 의존성은 검사하지 않습니다.
+`--supply-chain`은 일부 npm·PyPI 패키지의 정확한 버전을 [내장 보안 권고 목록](../supply-chain.md#included-advisories)과 대조합니다. `--lockfile`은 `--path` 하나에 npm 잠금 파일 v2 또는 v3을 직접 지정할 때 사용합니다. 실행 요청과 패키지·버전이 정확히 일치하면 [의존 경로](../supply-chain.md#trace-an-npm-dependency)를 추적해 내장 권고에 해당하는 전이 의존성을 WARN으로 알립니다. 설치된 파일은 읽지 않습니다.
 
 `NO_MATCH`는 수록된 범위와 일치하지 않는 경우이고 `NO_DATA`는 해당 패키지의 권고가 없는 경우입니다. 내장 자료는 자동 갱신되지 않습니다. 검토 날짜와 만료 상태를 확인하세요.
 
