@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI now generates a CycloneDX SBOM and checksums alongside the tested package. Maintainers can sign a verified `main` build. [Check the build and SBOM attestations](docs/reporting.md#verify-build-attestations) before installing it.
+
 - [Upgrade the scanner](docs/reporting.md#install-and-upgrade) and [refresh a baseline](docs/policy.md#upgrade-a-baseline) from approved settings. Completed comparisons now include a reminder in the text report because older v1 exports may omit permissions. Existing baseline and policy files, machine-readable reports and exit codes remain compatible. The [Action examples](docs/reporting.md#github-actions) now pin a revision that accepts client profiles.
 
 - Add [benchmark v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3) with 100 synthetic cases and four partial scans to check finding locations, dependency evidence, tool changes and remediation priorities. Earlier scores remain separate.

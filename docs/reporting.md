@@ -410,3 +410,24 @@ npm run verify:package -- --candidate ../mcp-candidate SHA256_FROM_BUILD
 The verifier checks the manifest digest, revision and both file hashes before installing. It uses a temporary directory, a fresh npm cache, offline mode and disabled install scripts. It compares the installed `check-mcp-posture` command with `node check-mcp-posture.mjs` on synthetic inputs and removes the temporary install.
 
 The verifier runs code from the candidate. Only use a reviewed revision and a build you trust. A checksum obtained alongside an untrusted download cannot establish who built it.
+
+### Verify build attestations
+
+For a manually attested `main` build, find the successful **attest** job in the [CI run](https://github.com/yamongsecurity/mcp-security-audit/actions). Download `mcp-candidate-<attempt>` and `mcp-evidence-<attempt>` from that run. Extract both into one empty directory. The second archive contains `LICENSE`, `SHA256SUMS` and a CycloneDX 1.6 software bill of materials (`sbom.cdx.json`). It identifies libraries included in the bundle and the selected advisory data. Node.js, build tools and the separate research harness are outside its scope.
+
+Use a recent [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) with network access. Set `revision` to the full commit SHA you reviewed on GitHub. First authenticate the checksums against the expected workflow and revision, then verify the five listed files. Stop if any command fails. On macOS use `shasum -a 256 -c SHA256SUMS`.
+
+```sh
+repo=yamongsecurity/mcp-security-audit
+revision=REVIEWED_40_CHARACTER_COMMIT_SHA
+gh attestation verify SHA256SUMS --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/ci.yml" \
+  --source-ref refs/heads/main --source-digest "$revision"
+sha256sum -c SHA256SUMS
+gh attestation verify check-mcp-posture.mjs --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/ci.yml" \
+  --source-ref refs/heads/main --source-digest "$revision" \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+The last command verifies the signed SBOM for the script. Repeat it with the tarball filename for an npm installation. Regular push and pull request builds skip signing. A build attestation makes no claim about release status. For the published `v1.0.0-rc.1` assets use [release verification](#package-verification).

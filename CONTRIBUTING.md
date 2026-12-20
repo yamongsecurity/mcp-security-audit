@@ -29,6 +29,10 @@ Windows tests use directory junctions for linked profiles and file symlinks for 
 
 The build type-checks the TypeScript sources and bundles one ES module. The standalone script includes [smol-toml 1.9.1](https://www.npmjs.com/package/smol-toml/v/1.9.1) with its BSD-3-Clause notice and the parsers from [yaml 2.9.1](https://www.npmjs.com/package/yaml/v/2.9.1) and [semver 7.8.6](https://www.npmjs.com/package/semver/v/7.8.6) with their ISC notices. Use Node.js 24 to build. CI checks that the committed bundle matches the build. You can run `node --test` and `node audit/verify.mjs` offline from a checkout with Node.js alone.
 
+To reproduce the CI package step after `npm ci`, run `npm run build -- --distribution ../mcp-dist` from a clean checkout with a new output directory. The build writes the three files used by the offline verifier to `candidate/` and the license, CycloneDX SBOM and checksums to `evidence/`. The SBOM uses the bundler's input list and locked package metadata. CI also records the workflow URL.
+
+Maintainers can select **attest** in a manual CI run on protected `main`. Leave **verify-upload** off. After the package and all 12 installation jobs pass, a separate job checks the downloaded files and signs provenance for all six files and the SBOM for both installable artifacts. This creates public GitHub and Sigstore records. It creates no tag or release and leaves npm private. [Verify the signed build](docs/reporting.md#verify-build-attestations) and retain the exact files from that run before the artifacts expire in seven days.
+
 ## Make a client profile easy to use
 
 New profiles inspect documented MCP configuration files or an explicitly selected export. Do not discover or query application databases, support them as scan inputs, or access browser storage, credential stores, account sessions or service APIs. If a client requires sign-in, the user performs it in the client and selects a file containing only the intended MCP configuration.
