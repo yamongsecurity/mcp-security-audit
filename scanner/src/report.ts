@@ -112,6 +112,9 @@ export function render(report: Report) {
     const c = report.comparison
     output.push('[COMPARISON] ' + c.status + ' | added=' + c.added + ' removed=' + c.removed +
       ' expanded=' + c.expanded + ' ambiguous=' + c.ambiguous)
+    // v1 files have no producer version. Avoid guessing which grants an older scanner omitted.
+    if (c.status === 'COMPARED')
+      output.push('  Older baselines can omit permissions. After upgrading, re-export from trusted pre-change settings and review exceptions.')
     for (const { location, rule, permissions, changeId, exception } of c.changes) {
       output.push(['[CHANGE] ' + rule, location, permissions.join(', '), changeId && 'changeId=' + changeId,
         exception && 'exception #' + exception].filter(Boolean).join(' | '))

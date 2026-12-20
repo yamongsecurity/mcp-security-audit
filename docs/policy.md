@@ -6,7 +6,7 @@ Baselines help teams review changes to MCP server declarations and selected perm
 
 ## Create and compare a baseline
 
-Create a baseline from exactly one explicit file or workspace. The JSON is emitted on standard output so the caller can decide where to store it.
+Create a baseline from exactly one explicit file or workspace. The JSON is emitted on standard output so the caller can decide where to store it. **Already have a baseline?** [Stage an upgrade separately](#upgrade-a-baseline) to preserve the previous file and its policy.
 
 ```sh
 umask 077
@@ -31,6 +31,39 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 The [baseline v1 schema](../schemas/baseline-v1.json) defines the format. Each export creates a fresh random salt. The baseline contains the salt, SHA-256 hashes of selected targets and grants, and a few flags. It omits aliases and raw configuration strings. Anyone with the file can test guesses for predictable values offline. Keep baselines and reports with change IDs private.
 
 Use `--path` for one file, including a copy with a different filename. Use `--workspace` for one project tree. Comparing across these two modes is an error. Complete scans and recognized empty lists (`NO_SERVERS`) can be compared. Missing inputs, unsupported lists, invalid entries and incomplete discovery stop the comparison with exit 2. An empty directory cannot prove that every server was removed.
+
+## Upgrade a baseline
+
+**Keep the old scanner, baseline and policy together until you have checked their replacements.** A v1 baseline records selected permissions as hashes. It carries no scanner revision. A successful `COMPARED` result covers the evidence in the file, which can differ across scanner releases.
+
+For example, v1.0.0-rc.1 recorded directory access without the filesystem server's read-only restrictions. Removing `--read-only` can therefore yield zero changes against that baseline. A fresh export of the **original read-only configuration** lets the scanner report `PERMISSION_EXPANSION` with `DIRECTORY` when write access appears.
+
+1. Recover a trusted copy of the last approved settings. Review the settings and scan them with the new scanner. If the original is unavailable, review and approve a new starting point explicitly. The hashes cannot reconstruct omitted permissions. Never approve a proposed change by exporting it as its own reference.
+2. Keep the same input mode, client profile and workspace layout on both sides. If you start using `--client opencode`, include it for both the fresh export and the comparison. For a workspace, use `--workspace` on both trees and preserve relative paths.
+3. Stage a fresh baseline in a private directory. This POSIX shell example uses `../approved/.mcp.json` as the trusted source and `.mcp.json` as the proposed configuration. Run it from a trusted scanner checkout. Keep the report private.
+
+```sh
+(
+  umask 077
+  staged=$(mktemp -d) || exit 2
+  printf 'Staging directory %s\n' "$staged" >&2
+  node scanner/check-mcp-posture.mjs --path ../approved/.mcp.json --emit-baseline > "$staged/baseline.json" &&
+    node scanner/check-mcp-posture.mjs --path .mcp.json --baseline "$staged/baseline.json" --json
+)
+```
+
+4. If export exits 1 or 2, stop and review the input. Exit 1 can leave a baseline containing HIGH findings. An input error can leave an empty file. After a successful export, check the server count, coverage, comparison status and all changes. Verify the expected result with a known change before switching CI.
+5. Each fresh export uses a new salt. Review the new change IDs before recreating any [policy exceptions](#policy-format). An old exception can become `UNUSED` even for the same grant. Rerun the comparison with the reviewed policy. Switch the scanner, baseline and policy together through [trusted CI inputs](#use-in-ci-safely). To roll back, restore the previous set together.
+
+### Differences on the first comparison
+
+| Older evidence | What to review |
+| --- | --- |
+| No record of disabled security profiles, host IPC, devices, environment forwarding or Qwen Code trust | An unchanged declaration may appear to expand access. Check the original and current grants. |
+| Missing filesystem restrictions, Gemini CLI trust, Codex prompt modes or Roo Code exclusions | The comparison can miss a newly writable path or a newly effective approval. Check the original constraints. |
+| Approval fields from unrelated clients or an older interpretation of a package or endpoint | Confirm tool permissions and the launch target. A single declaration can appear as a removal and an addition. |
+
+Comparison exceptions never suppress direct findings about the current settings.
 
 ## How changes are matched
 
@@ -62,8 +95,6 @@ For a local [filesystem server](https://github.com/modelcontextprotocol/servers/
 Container grants are stored as salted digests. For Unix devices, the scanner compares the host path and each requested right (`r`, `w`, `m`). Omitting the access mode implies [`rwm`](https://github.com/docker/docs/blob/093ee5b6fdaa0b986c53d67fcd24ba254d6459cb/data/cli/engine/docker_container_run.yaml#L1878-L1886). Changing only the container path or removing write access does not expand the grant. Other device identifiers and environment file references are compared as declared. Podman's `--env-host` and `--env '*'` represent the same grant. The scanner does not follow file or device references.
 
 For example, changing `docs --read-only-dir docs/reference` to `docs` allows writes under `docs/reference`. The comparison reports `PERMISSION_EXPANSION` with `DIRECTORY` (WARN by default). Removing the entire grant or keeping the subdirectory protected does not trigger that warning.
-
-**Upgrading an existing baseline.** The scanner still reads v1 files. Comparing an unchanged configuration with a baseline that predates the checks for disabled security profiles, host IPC, devices and environment forwarding can report `PERMISSION_EXPANSION` for those settings. A baseline can only track the permissions recorded when it was created. Older v1 files lack filesystem read-only restrictions, so they cannot reveal when those restrictions were removed. The first comparison against a baseline that predates Qwen Code trust checks may flag existing approvals. Earlier versions also omitted Gemini CLI trust and Codex approval modes. Older baselines may lack Roo Code exclusions or count approval fields from unrelated clients. They can miss a later expansion when a restriction is removed or an approval takes effect. Review the configuration and capture a fresh baseline from a known safe state before relying on those comparisons. A comparison exception never hides a configuration finding.
 
 The listener grant records whether an [explicit wildcard bind](scanning.md#listeners-bridges-and-tls-settings) is present. A port change alone does not expand the grant. Older baselines omit this grant, WebSocket targets and selected upstream URLs passed to `mcp-proxy` or Supergateway. Earlier versions also missed the upstream in remote `mcpo`, MCP Proxy for AWS and some `mcp-remote` launches, including local Node scripts and options for headers before the URL. The first comparison can therefore report a new target or permission expansion for unchanged declarations. Review the server and destination before creating a replacement baseline.
 

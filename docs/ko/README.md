@@ -16,9 +16,9 @@ MCP Security Audit은 내 컴퓨터와 프로젝트에 있는 MCP(Model Context 
 
 ## 빠른 시작
 
-**[사전 릴리스 v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**을 시험하려면 `check-mcp-posture.mjs`와 `LICENSE`를 받고 [파일을 검증](../reporting.md#verify-a-github-release)한 뒤 `node check-mcp-posture.mjs --help`를 실행하세요. 아래 예제 파일은 소스 저장소에 있습니다.
+Linux, macOS, Windows에서 사용할 수 있습니다. 최소 요구 버전은 Node.js 18이며, 새 설치에는 현재 지원되는 LTS 버전을 권장합니다. 단일 실행 파일에는 별도 패키지 설치, 계정 또는 API 키가 필요하지 않습니다. npm 레지스트리에는 게시하지 않습니다.
 
-Linux, macOS, Windows에서 Node.js 18 이상으로 실행할 수 있습니다. 별도 패키지 설치, 계정 또는 API 키가 필요하지 않습니다.
+**[v1.0.0-rc.1 사전 릴리스](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**는 시험용입니다. 클라이언트 프로필 11개와 규칙 28개가 들어 있으며, 현재 체크아웃의 `--list-clients`, `--client`, `--tools-list` 기능은 포함하지 않습니다. `check-mcp-posture.mjs`와 `LICENSE`를 받고 [무결성을 검증](../reporting.md#verify-a-github-release)한 뒤 `node check-mcp-posture.mjs --help`를 실행하세요. 아래 예제는 최신 저장소에서 실행하세요. 단일 파일과 로컬 npm 패키지의 설치·업그레이드 방법은 [설치 안내](../reporting.md#install-and-upgrade)를 참고하세요.
 
 저장소를 내려받은 뒤 루트 디렉터리에서 예제 파일을 검사합니다. 이미 저장소가 있다면 마지막 명령만 실행하세요. `--path`를 지정했으므로 개인 설정은 읽지 않습니다.
 
@@ -134,6 +134,8 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --baseline .mcp-baseline.jso
 3. 신규 서버(`NEW_SERVER`), 권한 확대(`PERMISSION_EXPANSION`), 대응 관계가 불분명한 서버(`AMBIGUOUS_SERVER`)를 검토합니다. 기본 심각도는 WARN입니다. `--policy .mcp-policy.json`을 추가하면 규칙별로 HIGH를 적용할 수 있습니다.
 
 [정책 예외](../policy.md#policy-format)는 신규 서버나 권한 확대 중 특정 변경 한 건에만 사유와 만료일을 지정합니다. 기존 보안 경고는 유지됩니다. 기준선을 새로 만들면 변경 ID도 달라집니다. 기준선의 해시로 흔한 경로 등을 추측할 수 있으므로 기준선과 변경 ID가 담긴 보고서는 비공개로 관리하세요.
+
+업그레이드 전에는 기존 스캐너, 기준선, 정책을 함께 보관하세요. 신뢰할 수 있는 변경 전 설정에서 같은 검사 방식과 클라이언트 프로필로 새 기준선을 만드세요. 차이를 검토한 뒤 필요한 예외만 다시 승인하세요. 이전 설정을 복구할 수 없다면 현재 설정을 곧바로 새 기준선으로 승인하지 마세요. 자세한 순서는 [기준선 업그레이드 안내](../policy.md#upgrade-a-baseline)에 있습니다.
 
 ## 패키지 버전과 보안 권고 대조
 

@@ -16,6 +16,7 @@ Detailed client profiles, scan behavior, reporting, baseline policies and supply
 
 | Question | Where to look |
 | --- | --- |
+| Which build should I use? | [Install or upgrade the scanner](reporting.md#install-and-upgrade) and [refresh a trusted baseline](policy.md#upgrade-a-baseline) |
 | Which clients and configuration formats can I inspect? | [Client IDs, file paths and sources](clients.md) |
 | What does a client profile need? | Run `node scanner/check-mcp-posture.mjs --client-info ID` for its input type, discovery paths or file shape, example command and known limits. |
 | Which files did the scanner read? | [Client paths](scanning.md#auto-discovered-client-locations), [inventory fields](scanning.md#server-inventory) and [troubleshooting](scanning.md#troubleshooting) |

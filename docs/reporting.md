@@ -166,6 +166,8 @@ Add `--baseline FILE` and optionally `--policy FILE` to a later scan. The JSON `
 
 SARIF keeps the status and counts in `runs[0].properties.comparison`. The action summary displays the same aggregates. Active findings retain their usual locations. Both outputs omit the two detail arrays, including change IDs and exception details.
 
+The CLI prints an [upgrade reminder](policy.md#upgrade-a-baseline) after a completed text comparison. A v1 baseline cannot identify the scanner revision that created it. This is general guidance and does not affect the findings, JSON, SARIF or exit code.
+
 ## SARIF 2.1.0
 
 ```sh
@@ -201,11 +203,11 @@ The example reports `tests/fixtures/annotations.jsonc` at line 8. `--repository-
 
 ## GitHub Actions
 
-The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob/main/action.yml) runs on Ubuntu with Bash, jq and Node.js 18+. Supply exactly one repository-relative `path` or `workspace`. The action does not search user settings. It fails if the scan exits nonzero or coverage is anything except `COMPLETE`. Review WARN and INFO in the job summary.
+The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob/main/action.yml) runs on Ubuntu with Bash, jq and Node.js 18+. Supply exactly one repository-relative `path` or `workspace`. The action does not search user settings. It requires a zero scanner exit code and `COMPLETE` coverage. A project with no MCP servers also fails the action gate. Review WARN and INFO in the job summary.
 
 To compare changes, add repository-relative `baseline` and optional `policy` inputs. `policy` requires `baseline`. The action requires comparison status `COMPARED`. Its existing coverage gate also rejects an empty server inventory (`NO_SERVERS`). Ensure trusted workflow logic supplies baseline and policy contents that an untrusted pull request cannot modify. See [safe CI use](policy.md#use-in-ci-safely).
 
-With a checked-in `.mcp.json`, add the workflow below to `.github/workflows/mcp.yml`. The example pins a specific scanner revision. Review the code at that commit and update the pin deliberately.
+With a checked-in `.mcp.json`, add the workflow below to `.github/workflows/mcp.yml`. This example pins the reviewed scanner commit `f948c3c0e119e51074ef1fc7ef996121b3651e83`. Review each new revision before updating the pin. Keep the scanner revision stable across pull request and default branch runs so they use the same rules.
 
 ```yaml
 name: MCP configuration
@@ -224,7 +226,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
+      - uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
         id: audit
         with:
           path: .mcp.json
@@ -232,7 +234,16 @@ jobs:
 
 Keep the workflow read-only and never give untrusted code secrets or write access. For trusted checkouts you can also vendor `action.yml`, `LICENSE` and `scanner/check-mcp-posture.mjs` from a reviewed revision under `.github/actions/mcp-audit/`, keeping the `scanner/` directory. Use `uses: ./.github/actions/mcp-audit` only when the checked-out code is trusted.
 
-To inspect a client-specific configuration, add `client: opencode` alongside `path: opencode.jsonc`. Use an ID from the [catalog](clients.md) and pin an action revision containing this input. The v1.0.0-rc.1 action predates it. When comparing against a baseline, select the same profile at creation and comparison time. Profile selection contributes to server identity.
+For a client-specific file, pass its repository-relative path and profile ID. This step selects the OpenCode layout. The pinned revision supports `client`. The action at `v1.0.0-rc.1` predates this input.
+
+```yaml
+- uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
+  with:
+    path: opencode.jsonc
+    client: opencode
+```
+
+Use an ID from the [catalog](clients.md). The `client` input requires `path` and cannot be combined with `workspace`. Keep the same profile when [creating or replacing the baseline](policy.md#upgrade-a-baseline) and comparing it. Switching profiles can make the same server appear as a removal and an addition.
 
 To discover project settings, replace `path: .mcp.json` with `workspace: .`. Workspace discovery is bounded. A skipped subtree can make coverage partial. Choose smaller roots if necessary.
 
@@ -261,7 +272,7 @@ The summary includes counts, up to five [shared actions](#shared-action-prioriti
 Add `annotations: 'true'` to the scan step above. Use a pinned action for pull requests so a contributor cannot change the scanner that reviews the patch.
 
 ```yaml
-- uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
+- uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
   with:
     path: .mcp.json
     annotations: 'true'
@@ -291,7 +302,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: yamongsecurity/mcp-security-audit@07978239f111460580e5ab57257dd03b5afda530
+      - uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
         id: audit
         with:
           path: .mcp.json
@@ -316,18 +327,50 @@ Maintainers can run the CI workflow manually on a disposable branch with `verify
 
 ## Package verification
 
-The scanner runs as a single file with Node.js 18 or newer. Release candidates are distributed on [GitHub Releases](https://github.com/yamongsecurity/mcp-security-audit/releases). The package stays private in `package.json` and is not published to npm. For short-lived CI builds, use the commit and digest to identify the build.
+### Install and upgrade
+
+Use a [supported Node.js LTS](https://nodejs.org/en/about/previous-releases) such as 24. The scanner runs on Node.js 18 or newer. The project distributes pre-releases through [GitHub Releases](https://github.com/yamongsecurity/mcp-security-audit/releases). It does not publish a package to the npm registry.
+
+| Choose a method | First run |
+| --- | --- |
+| Standalone script | [Verify the script and license](#verify-a-github-release) in a new directory. Run `node check-mcp-posture.mjs --help`. Keep the license alongside the file. |
+| Repository checkout | Follow the [quickstart](../README.md#quickstart) for the features on `main`. The built script is included. You can run `node scanner/check-mcp-posture.mjs --list-clients` without installing dependencies. |
+| Local npm command | Use a verified release tarball to install the launcher, schemas and guides. See the commands below. |
+| GitHub Actions | [Pin the scanner by full commit SHA](#github-actions) in your workflow. Review any baseline with that same revision. |
+
+**Local npm installation.** Start in a new directory named `mcp-audit-cli` containing only the [verified](#verify-a-github-release) tarball. Use the exact file you downloaded. This example installs rc.1, which predates client selection and tool-list scans.
+
+```sh
+npm init -y
+npm install --offline --ignore-scripts --no-audit --no-fund ./yamongsecurity-mcp-security-audit-1.0.0-rc.1.tgz
+./node_modules/.bin/check-mcp-posture --help
+```
+
+On Windows, run `.\node_modules\.bin\check-mcp-posture.cmd --help` for the last step. Run the installed launcher from the project you want to scan or pass an explicit `--path`. Keep the tarball with the installation for [offline reinstalls](https://docs.npmjs.com/cli/v11/commands/npm-ci/) using `npm ci --offline --ignore-scripts --no-audit --no-fund` in this dedicated directory.
+
+**Upgrading from rc.1.** Keep the previous installation until the following checks pass.
+
+1. Verify the replacement in its own directory. Identify a release by its tag and verified assets, or a [CI build](#check-a-build) by commit and digest. A development build can share rc.1's version and filename. Replacing a tarball under the old lockfile can cause `EINTEGRITY`. For npm, [install the new local file](https://docs.npmjs.com/cli/v11/commands/npm-install/) with its actual filename and keep the resulting lockfile with that installation.
+2. Scan a trusted example with both versions using the same inputs. Check coverage, server counts, findings and exit codes. For example, a literal Notion authorization header in `OPENAPI_MCP_HEADERS` can now trigger HIGH and exit 1. Malformed header JSON can yield `PARTIAL` and exit 2. An empty scan can still exit 0.
+3. If you compare permissions, [refresh the baseline and review exceptions](policy.md#upgrade-a-baseline) before switching. Update the script path, launcher or Action pin only after review. To roll back, switch back to the previous installation and its matching baseline and policy.
 
 ### Verify a GitHub release
 
-The first candidate is `v1.0.0-rc.1`. Try it on a test project and [report issues with a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). For the standalone CLI, download `check-mcp-posture.mjs` and `LICENSE` from the release assets into a new directory. Keep the license with any copies.
+The first candidate is `v1.0.0-rc.1`. Try it on a test project and [report issues with a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). Start in a new directory and download the script and license from the release assets.
 
 Before running the file, use a recent GitHub CLI with [release verification](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity). Run each step only if the previous one succeeds. GitHub verification requires a connection. The scanner itself works offline.
 
 ```sh
 gh release verify v1.0.0-rc.1 --repo yamongsecurity/mcp-security-audit
 gh release verify-asset v1.0.0-rc.1 check-mcp-posture.mjs --repo yamongsecurity/mcp-security-audit
-node check-mcp-posture.mjs --help
+gh release verify-asset v1.0.0-rc.1 LICENSE --repo yamongsecurity/mcp-security-audit
+```
+
+For the [local npm installation](#install-and-upgrade), download the release tarball and verify the release and this asset before installing it.
+
+```sh
+gh release verify v1.0.0-rc.1 --repo yamongsecurity/mcp-security-audit
+gh release verify-asset v1.0.0-rc.1 yamongsecurity-mcp-security-audit-1.0.0-rc.1.tgz --repo yamongsecurity/mcp-security-audit
 ```
 
 GitHub's release attestation binds the tag, commit and uploaded assets. Use `verify-asset` for each download you plan to use. To transfer the full set offline, verify `SHA256SUMS` before transferring it through a trusted channel. Run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS in the directory with all listed files. The automatically generated source archives are separate from the uploaded files.
