@@ -59,7 +59,7 @@ node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-li
 | `FILESYSTEM_SCOPE` | HIGH | 루트, 홈 전체, `~/.ssh`, Git 자격증명이 저장될 수 있는 `~/.git-credentials` 또는 `~/.config/git` 경로가 포함됩니다. [지원되는 클라이언트 형식의 XDG 참조](../scanning.md#xdg-git-credential-paths)가 `/git` 또는 `/git/credentials`로 끝나는 경우도 검사합니다. 필요한 작업 폴더만 허용하세요. |
 | `GIT_SCOPE` | HIGH | `mcp-server-git`에 저장소 범위가 없습니다. `--repository ./checkout`처럼 대상 저장소를 명시하세요. |
 | `MEMORY_PATH` | HIGH | 메모리 서버의 `MEMORY_FILE_PATH`가 비어 있거나 없습니다. 직접 관리하는 전용 절대 경로를 지정하고 실제 파일 권한도 점검하세요. 상대 경로는 서버 설치 폴더를 기준으로 해석됩니다. 검사기는 경로의 실제 존재 여부나 공개 권한을 확인하지 않습니다. |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove`·`alwaysAllow`, Gemini CLI·Qwen Code의 `trust: true`, Codex의 `approve`를 검사합니다. 전체 승인이나 `writeFile` 같은 위험 도구는 HIGH, 일반 도구만 승인하면 WARN입니다. Gemini CLI·Qwen Code의 제외 목록과 Kiro의 비활성 도구를 반영합니다. [도구별 재정의와 제외 목록](../scanning.md#tool-approval-settings)을 확인하고 불필요한 자동 승인을 해제하세요. |
+| `AUTO_APPROVE` | HIGH / WARN | 클라이언트별 `autoApprove`·`alwaysAllow`, Gemini CLI·Qwen Code의 `trust: true`, Codex의 `approve`를 확인합니다. 전체 승인이나 `writeFile` 같은 위험 도구는 HIGH이고 일반 도구만 승인하면 WARN입니다. 허용 목록과 차단 목록을 반영하며 Roo Code는 `disabledTools`로 비활성화한 도구를 제외합니다. 폴더 신뢰와 Roo의 전역 자동 승인 설정은 실제로 확인하지 않습니다. [도구별 허용·차단·승인 판정](../scanning.md#tool-approval-settings)을 확인하세요. |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno 전체 권한이나 `--no-sandbox` 등은 HIGH, 광범위한 쓰기 권한 등은 WARN입니다. 격리를 유지하고 필요한 권한만 남기세요. |
 
 ## 실행 명령

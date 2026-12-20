@@ -87,6 +87,11 @@ export function render(report: Report) {
       '[SERVER] ' + location, client, 'scope=' + scope, transport, runner, target,
       'enabled=' + (enabled ?? 'unknown'), 'findings=' + findingCount,
     ].filter(Boolean).join(' | '))
+    if (entry.toolPolicy) {
+      const { named, otherTools } = entry.toolPolicy
+      output.push('  Named tools | blocked=' + named.blocked + ' autoApprove=' + named.autoApprove +
+        ' prompt=' + named.prompt + ' clientPolicy=' + named.clientPolicy + ' | otherTools=' + otherTools)
+    }
   }
   if (report.comparison) {
     const c = report.comparison

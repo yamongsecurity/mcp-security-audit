@@ -8,7 +8,7 @@ import { serverName, type Context, type Launch } from './launch'
 import { isMap, type Origin, type Server } from './model'
 import type { NetworkLaunch } from './network'
 import type { Locate, Point } from './source-lines'
-import { approvalLists, type ToolPolicy } from './approvals'
+import { genericApprovalLists, type ToolPolicy } from './approvals'
 
 interface Observation {
   server: Server
@@ -242,11 +242,11 @@ export class Capture {
       const point = locate?.(field, member)
       approvals.push(grant('AUTO_APPROVE', except.size ? allExcept : '*', point))
       for (const name of except) approvals.push(grant('AUTO_APPROVE', toolName(name), point))
-    } else if (policy?.approved.size) {
+    } else if (policy) {
       for (const [name, source] of policy.approved)
         approvals.push(grant('AUTO_APPROVE', toolName(name), locate?.(source.field, source.member)))
     } else {
-      for (const field of approvalLists(policy))
+      for (const field of genericApprovalLists)
         names(server[field]).forEach((name, i) => approvals.push(grant('AUTO_APPROVE', name, locate?.('.' + field, i))))
     }
     const codex = origin.client === 'Codex'

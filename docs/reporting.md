@@ -28,6 +28,30 @@ The [JSON Schema](../schemas/report-v1.json) describes a scan report, including 
 
 A usage error also exits 2. It prints usage on standard error and leaves standard output empty. A missing or invalid report must fail the job.
 
+### Tool permission summary
+
+For [recognized tool policies](scanning.md#tool-approval-settings), `--inventory` can show a `toolPolicy` summary for each server. It is present when the scanner recognizes explicit, usable policy fields for Codex, Gemini CLI, Qwen Code, Kiro or Roo Code. A missing summary leaves those permissions unknown.
+
+The scanner counts each distinct tool name in the declaration once, after applying visibility filters and then approval settings. It omits the names. The counts also cover declarations for disabled servers. Check `enabled` separately and verify the actual server, workspace trust and global settings before relying on a prompt.
+
+| `named` count | `otherTools` value | Meaning |
+| --- | --- | --- |
+| `blocked` | `BLOCKED` | A deny rule or an allowlist excludes the tool. Approval settings cannot restore access. |
+| `autoApprove` | `AUTO_APPROVE` | The declaration can skip confirmation if the client permits it. |
+| `prompt` | `PROMPT` | The Codex configuration explicitly requests confirmation. |
+| `clientPolicy` | `CLIENT_POLICY` | Other client policy or tool metadata determines confirmation. This includes Codex `auto` and `writes`. |
+
+For example, a Roo Code server with `"alwaysAllow": ["read", "write"]` and `"disabledTools": ["write"]` has one blocked name and one potential automatic approval. Unnamed tools follow the client policy. A wildcard in an approval list sets the default for unnamed tools without contributing a name to the counts.
+
+```json
+{
+  "toolPolicy": {
+    "otherTools": "CLIENT_POLICY",
+    "named": { "blocked": 1, "autoApprove": 1, "prompt": 0, "clientPolicy": 0 }
+  }
+}
+```
+
 ### Coverage
 
 Compare the report from this hardened example with the [quickstart](../README.md#quickstart).

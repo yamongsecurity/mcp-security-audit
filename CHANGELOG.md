@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Apply [tool visibility before automatic approval](docs/scanning.md#tool-approval-settings) in Roo Code and honor each supported client's approval settings even when they grant nothing. The optional [inventory summary](docs/reporting.md#tool-permission-summary) separates blocked tools, automatic approvals, explicit prompts and client-dependent decisions. Review older v1 baselines before comparing these permissions.
+
 - Expand [tool-list instruction checks](docs/scanning.md#tool-list-snapshots) to selected Japanese, Simplified Chinese and Spanish patterns, distinguish supported negated and explanatory quoted mentions, and inspect nested schema-valued draft-07 `dependencies`. The existing review warning remains a pattern-based signal.
 
 - Detect recognized client-specific XDG references to Git credential paths as `FILESYSTEM_SCOPE` (HIGH) or Docker/Podman host mounts as `DOCKER_PRIVILEGED` (HIGH). Clarify browser storage and memory path guidance. Older OpenCode baselines may report a `DIRECTORY` comparison on first use. See [filesystem and sensitive asset checks](docs/scanning.md#xdg-git-credential-paths).

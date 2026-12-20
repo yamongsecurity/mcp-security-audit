@@ -64,7 +64,7 @@
 | `FILESYSTEM_SCOPE` | HIGH | ルート全体、ホーム全体、SSH キー、Git 認証情報を保存し得る `~/.git-credentials` や `~/.config/git` へのアクセスを示すパスを検出します。[対応クライアント形式の XDG 参照](../scanning.md#xdg-git-credential-paths)が `/git` または `/git/credentials` で終わる場合も対象です。必要な専用ディレクトリだけを指定します。リンクや OS のアクセス制御は調べません。 |
 | `GIT_SCOPE` | HIGH | `mcp-server-git` に対象リポジトリの制限がありません。意図したリポジトリを `--repository ./checkout` で明示します。 |
 | `MEMORY_PATH` | HIGH | `@modelcontextprotocol/server-memory` に空でない保存先 `MEMORY_FILE_PATH` が見当たりません。自分で管理する専用の絶対パスを設定し、ファイル権限を別途確認します。相対パスはサーバーのインストール先を基準に解決されます。実際のファイルやアクセス権は確認しません。 |
-| `AUTO_APPROVE` | HIGH / WARN | `autoApprove`、`alwaysAllow`、Gemini CLI・Qwen Code の `trust: true`、Codex の `approve` を検査します。全体の承認や `writeFile` などの危険な操作は HIGH、一般的なツールだけの承認は WARN です。Gemini CLI・Qwen Code の除外設定と Kiro の無効化ツールを反映します。[除外リストと個別設定](../scanning.md#tool-approval-settings)を確認し、不要な自動承認を解除してください。 |
+| `AUTO_APPROVE` | HIGH / WARN | クライアント別の `autoApprove` と `alwaysAllow`、Gemini CLI・Qwen Code の `trust: true`、Codex の `approve` を検査します。全体の承認や `writeFile` などの危険な操作は HIGH、一般的なツールだけの承認は WARN です。許可・拒否リストを適用し、Roo Code では `disabledTools` のツールを除外します。ワークスペースの信頼状態と Roo のグローバル承認設定は実際に確認しません。[ツールの許可・拒否・承認判定](../scanning.md#tool-approval-settings)を確認してください。 |
 | `UNSAFE_CAPABILITY` | HIGH / WARN | Deno の全権限 `-A`、`--allow-all`、`--no-sandbox`、危険な権限回避は HIGH。広範な書き込み許可などは WARN です。隔離を有効にし、必要な権限だけを付与します。 |
 
 ## コマンド実行

@@ -1335,7 +1335,8 @@ test('Codex TOML inventory includes disabled and finding-free servers without re
       transport: 'stdio', runner: 'npx', package: '@modelcontextprotocol/server-filesystem',
       declaredVersion: '2.4.3', findingCount: 0 },
     { location: 'Custom #1 mcp_servers[2]', client: 'Codex', scope: 'unknown', enabled: false,
-      transport: 'http', runner: null, package: null, declaredVersion: null, findingCount: 0 },
+      transport: 'http', runner: null, package: null, declaredVersion: null, findingCount: 0,
+      toolPolicy: { otherTools: 'BLOCKED', named: { blocked: 0, autoApprove: 0, prompt: 0, clientPolicy: 1 } } },
   ])
   const text = execute(args).stdout
   assert.match(text, /\[SERVER\] Custom #1 mcp_servers\[2\].*http.*enabled=false.*findings=0/)
@@ -3185,6 +3186,86 @@ test('Gemini CLI and Qwen Code trust require a boolean in the matching MCP setti
   }
 })
 
+test('a recognized client never falls back to approvals from a different client', t => {
+  for (const [client, controls, foreign] of [
+    ['gemini-cli', { trust: true, includeTools: ['write_file(path)'], excludeTools: ['write_file'] }, { autoApprove: ['write_file'] }],
+    ['qwen-code', { trust: false, includeTools: ['write_file'] }, { alwaysAllow: ['write_file'] }],
+    ['kiro', { autoApprove: ['write_file'], disabledTools: ['write_file'] }, { alwaysAllow: ['*'] }],
+    ['roo-code', { alwaysAllow: ['write_file'], disabledTools: ['write_file'] }, { autoApprove: ['*'] }],
+  ]) {
+    const { write, emit, run } = comparisonFixture(t, ['--client', client, '--path', 'copy.json'])
+    const save = fields => write('copy.json', { mcpServers: { a: {
+      command: 'npx', args: ['@modelcontextprotocol/server-filesystem@2.4.3', '/'], ...fields,
+    } } })
+    save(controls)
+    emit(1)
+    save({ ...controls, ...foreign })
+    const report = run(['--inventory'], 1)
+    assert.deepEqual(report.findings.map(f => f.rule), ['FILESYSTEM_SCOPE'], client)
+    assert.deepEqual(report.comparison.changes, [], client)
+    assert.deepEqual(emit(1).servers[0].approvals, [], client)
+    save(foreign)
+    assert.deepEqual(emit(1).servers[0].approvals, [], client)
+  }
+})
+
+test('Roo Code excludes disabled tools before applying alwaysAllow and keeps source positions', t => {
+  const dir = temp(t)
+  const home = temp(t)
+  const file = 'Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json'
+  const write = 'write_DEMO_TOOL_PRIVATE'
+  const entry = alwaysAllow => ({ command: 'demo', alwaysAllow, disabledTools: [write] })
+  const content = JSON.stringify({ mcpServers: {
+    a: entry([write]), b: entry([write, 'read', 'read']), c: entry(['*', write]),
+  } }, null, 2)
+  const config = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, 'config')
+  const env = { HOME: home, USERPROFILE: home, APPDATA: config, XDG_CONFIG_HOME: config }
+  const full = path.join(config, file)
+  fs.mkdirSync(path.dirname(full), { recursive: true })
+  fs.writeFileSync(full, content)
+  fs.mkdirSync(path.join(dir, '.roo'))
+  fs.writeFileSync(path.join(dir, '.roo/mcp.json'), content)
+  for (const args of [[], ['--path', full], ['--path', '.roo/mcp.json'], ['--client', 'roo-code', '--path', '.roo/mcp.json']]) {
+    const p = execute([...args, '--json', '--inventory'], dir, env)
+    assert.equal(p.status, 1)
+    const report = JSON.parse(p.stdout)
+    assert.deepEqual(report.findings.map(f => f.severity), ['WARN', 'HIGH'])
+    assert.deepEqual(report.inventory.map(e => e.toolPolicy), [
+      { otherTools: 'CLIENT_POLICY', named: { blocked: 1, autoApprove: 0, prompt: 0, clientPolicy: 0 } },
+      { otherTools: 'CLIENT_POLICY', named: { blocked: 1, autoApprove: 1, prompt: 0, clientPolicy: 0 } },
+      { otherTools: 'AUTO_APPROVE', named: { blocked: 1, autoApprove: 0, prompt: 0, clientPolicy: 0 } },
+    ])
+  }
+  const sarif = execute([...repoArgs, '--path', '.roo/mcp.json'], dir)
+  assert.deepEqual(JSON.parse(sarif.stdout).runs[0].results.map(r => content.split('\n')[point(r)[2] - 1].trim()), ['"read",', '"*",'])
+  const generic = execute(['--client', 'cursor', '--path', '.roo/mcp.json', '--json'], dir)
+  assert.deepEqual(JSON.parse(generic.stdout).findings.map(f => f.severity), ['HIGH', 'HIGH', 'HIGH'])
+})
+
+test('Codex inventory separates unavailable tools, explicit prompts, client decisions and approvals', t => {
+  const { dir, write } = comparisonFixture(t, ['--path', 'config.toml'])
+  write('config.toml', [
+    '[mcp_servers.demo]', 'command = "demo"',
+    'enabled_tools = ["write_DEMO_TOOL_PRIVATE", "read", "edit", "ask", "other", "other"]',
+    'disabled_tools = ["write_DEMO_TOOL_PRIVATE"]',
+    'default_tools_approval_mode = "approve"',
+    'tools.write_DEMO_TOOL_PRIVATE.approval_mode = "approve"',
+    'tools.unknown.approval_mode = "approve"',
+    'tools.ask.approval_mode = "prompt"',
+    'tools.edit.approval_mode = "writes"',
+    'tools.other.approval_mode = "auto"',
+  ].join('\n'))
+  const args = ['--path', 'config.toml', '--inventory']
+  const report = JSON.parse(execute([...args, '--json'], dir).stdout)
+  assert.deepEqual(report.findings.map(f => f.severity), ['WARN'])
+  assert.deepEqual(report.inventory[0].toolPolicy, {
+    otherTools: 'BLOCKED', named: { blocked: 2, autoApprove: 1, prompt: 1, clientPolicy: 2 },
+  })
+  const text = execute(args, dir)
+  assert.match(text.stdout, /blocked=2 autoApprove=1 prompt=1 clientPolicy=2 .*otherTools=BLOCKED/)
+  assert.doesNotMatch(text.stdout, /DEMO_TOOL_PRIVATE/)
+})
+
 test('Kiro ignores disabled tools before summarizing automatic approvals', t => {
   const dir = temp(t)
   const file = '.kiro/settings/mcp.json'
@@ -3913,13 +3994,14 @@ test('Codex tool comparisons respect deny precedence, allow list removal and for
 })
 
 test('tool availability and automatic approval widen independently in private MCP baselines', t => {
-  for (const client of ['gemini-cli', 'qwen-code', 'kiro']) {
+  for (const client of ['gemini-cli', 'qwen-code', 'kiro', 'roo-code']) {
     const { write, emit, run, args, dir } = comparisonFixture(t, ['--client', client, '--path', 'copy.json'])
     const save = fields => write('copy.json', { mcpServers: { demo: { command: 'demo', ...fields } } })
     const tool = 'write_DEMO_TOOL_PRIVATE'
-    const field = client === 'kiro' ? 'disabledTools' : 'excludeTools'
+    const list = client === 'kiro' ? 'autoApprove' : client === 'roo-code' ? 'alwaysAllow' : undefined
+    const field = list ? 'disabledTools' : 'excludeTools'
     const denied = { [field]: [tool] }
-    const approved = client === 'kiro' ? { autoApprove: ['*'] } : { trust: true }
+    const approved = list ? { [list]: ['*'] } : { trust: true }
     save(denied)
     const baseline = emit()
     assert.equal(baseline.baselineVersion, 1)
@@ -3935,10 +4017,10 @@ test('tool availability and automatic approval widen independently in private MC
     assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['AUTO_APPROVE', 'MCP_TOOLS']])
     save(denied)
     assert.deepEqual(run().comparison.changes, [])
-    if (client === 'kiro') {
-      save({ ...denied, autoApprove: [tool] })
+    if (list) {
+      save({ ...denied, [list]: [tool] })
       assert.deepEqual(emit().servers[0].approvals, [])
-      save({ autoApprove: [tool] })
+      save({ [list]: [tool] })
       assert.deepEqual(run([], 1).comparison.changes.map(c => c.permissions), [['AUTO_APPROVE', 'MCP_TOOLS']])
     } else {
       save({ includeTools: ['read', tool], ...denied })
@@ -3955,9 +4037,10 @@ test('tool availability and automatic approval widen independently in private MC
       assert.deepEqual(run().comparison.changes, [])
     }
     save({ ...approved, [field]: [42] })
-    const invalid = run([], 2)
+    const invalid = run(['--inventory'], 2)
     assert.equal(invalid.comparison.status, 'INCOMPLETE')
     assert.equal(invalid.errors[0].code, 'INVALID_ENTRY')
+    assert.ok(!('toolPolicy' in invalid.inventory[0]))
     assert.ok(invalid.findings.some(f => f.rule === 'AUTO_APPROVE'))
   }
 })

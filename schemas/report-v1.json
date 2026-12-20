@@ -202,7 +202,25 @@
         "package": { "type": ["string", "null"] },
         "declaredVersion": { "type": ["string", "null"] },
         "enabled": { "type": ["boolean", "null"] },
-        "findingCount": { "$ref": "#/definitions/count" }
+        "findingCount": { "$ref": "#/definitions/count" },
+        "toolPolicy": {
+          "description": "Declared tool policy after applying client precedence. Counts distinct names in this declaration. Other tools follow the default. Runtime and server enablement are separate.",
+          "type": "object",
+          "required": ["otherTools", "named"],
+          "properties": {
+            "otherTools": { "enum": ["BLOCKED", "AUTO_APPROVE", "PROMPT", "CLIENT_POLICY"] },
+            "named": {
+              "type": "object",
+              "required": ["blocked", "autoApprove", "prompt", "clientPolicy"],
+              "properties": {
+                "blocked": { "$ref": "#/definitions/count" },
+                "autoApprove": { "$ref": "#/definitions/count" },
+                "prompt": { "$ref": "#/definitions/count" },
+                "clientPolicy": { "$ref": "#/definitions/count" }
+              }
+            }
+          }
+        }
       }
     }
   }

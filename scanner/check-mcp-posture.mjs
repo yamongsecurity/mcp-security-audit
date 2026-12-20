@@ -8062,7 +8062,8 @@ function explicitInput(source, file) {
   const profile = vscodeProfile.test(parent) && path3.basename(path3.dirname(directory)) === "profiles";
   const user = profile ? path3.dirname(path3.dirname(directory)) : directory;
   const editor = parent === ".vscode" || path3.basename(user) === "User" && ["Code", "Code - Insiders"].includes(path3.basename(path3.dirname(user)));
-  const clientHint = name === "mcp.json" && parent === ".cursor" ? "Cursor" : (name === "mcp.json" || name === "settings.json") && editor ? "VS Code" : name === ".claude.json" || name === "managed-mcp.json" ? "Claude Code" : name === "mcp-config.json" && parent === ".copilot" ? "GitHub Copilot CLI" : name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "settings.json" && parent === ".qwen" ? "Qwen Code" : name === "mcp.json" && parent === "settings" && path3.basename(path3.dirname(directory)) === ".kiro" ? "Kiro" : name === "librechat.yaml" ? "LibreChat" : void 0;
+  const owner = path3.basename(path3.dirname(directory));
+  const clientHint = name === "mcp.json" && parent === ".cursor" ? "Cursor" : (name === "mcp.json" || name === "settings.json") && editor ? "VS Code" : name === ".claude.json" || name === "managed-mcp.json" ? "Claude Code" : name === "mcp-config.json" && parent === ".copilot" ? "GitHub Copilot CLI" : name === "settings.json" && parent === ".gemini" ? "Gemini CLI" : name === "settings.json" && parent === ".qwen" ? "Qwen Code" : name === "mcp.json" && parent === "settings" && owner === ".kiro" ? "Kiro" : name === "mcp.json" && parent === ".roo" ? "Roo Code" : name === "mcp_settings.json" && parent === "settings" && owner === "rooveterinaryinc.roo-cline" ? "Roo Code" : name === "librechat.yaml" ? "LibreChat" : void 0;
   const layout = project ? "shared-mcp" : name === "opencode.json" || name === "opencode.jsonc" ? "opencode" : void 0;
   return { source, file, origin: { client: client2, scope: "unknown", clientHint }, layout };
 }
@@ -9191,7 +9192,7 @@ function declaredEnabled({ enabled, disabled }) {
   if (typeof disabled !== "boolean" || enabled !== void 0 && enabled !== !disabled) return null;
   return !disabled;
 }
-function inventoryEntry(server, launch2, location, origin, findingCount) {
+function inventoryEntry(server, launch2, location, origin, findingCount, toolPolicy2) {
   const name = known.has(launch2.name) ? launch2.name : null;
   const version = name && launch2.version && /^v?\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(launch2.version) ? launch2.version : null;
   return {
@@ -9203,15 +9204,20 @@ function inventoryEntry(server, launch2, location, origin, findingCount) {
     package: name,
     declaredVersion: version,
     enabled: declaredEnabled(server),
-    findingCount
+    findingCount,
+    ...toolPolicy2 && { toolPolicy: toolPolicy2 }
   };
 }
 
 // scanner/src/approvals.ts
 var modes = /* @__PURE__ */ new Set(["approve", "prompt", "auto", "writes"]);
 var invalidMode = (value) => value !== void 0 && (typeof value !== "string" || !modes.has(value));
+function confirmation(mode, source) {
+  if (mode === "approve") return source;
+  return mode === "prompt" ? "PROMPT" : "CLIENT_POLICY";
+}
 function toolPolicy(raw, client2) {
-  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "Qwen Code" && client2 !== "Kiro") return;
+  if (!isMap2(raw) || client2 !== "Codex" && client2 !== "Gemini CLI" && client2 !== "Qwen Code" && client2 !== "Kiro" && client2 !== "Roo Code") return;
   let invalid2 = false;
   function names2(values, signatures = false) {
     const result = /* @__PURE__ */ new Map();
@@ -9231,55 +9237,77 @@ function toolPolicy(raw, client2) {
     return result;
   }
   const codex = client2 === "Codex";
+  const list = client2 === "Kiro" ? "autoApprove" : client2 === "Roo Code" ? "alwaysAllow" : void 0;
   const allowField = codex ? "enabled_tools" : "includeTools";
-  const denyField = codex ? "disabled_tools" : client2 === "Kiro" ? "disabledTools" : "excludeTools";
-  const enabled = client2 === "Kiro" ? void 0 : raw[allowField];
+  const denyField = codex ? "disabled_tools" : list ? "disabledTools" : "excludeTools";
+  const allowed = list || raw[allowField] === void 0 ? void 0 : names2(raw[allowField], !codex);
   const denied = names2(raw[denyField]);
-  const allowed = enabled === void 0 ? void 0 : names2(enabled, !codex);
-  if (allowed) for (const name of denied.keys()) allowed.delete(name);
-  const auto = client2 === "Kiro" ? names2(raw.autoApprove) : void 0;
+  const named = new Set(allowed?.keys());
+  for (const name of denied.keys()) {
+    named.add(name);
+    allowed?.delete(name);
+  }
+  const overrides = /* @__PURE__ */ new Map();
+  let fallback = "CLIENT_POLICY";
+  let declared = allowed !== void 0 || raw[denyField] !== void 0;
+  if (list) {
+    declared ||= raw[list] !== void 0;
+    for (const [name, member] of names2(raw[list])) {
+      const source = { field: "." + list, member };
+      if (name === "*") fallback = source;
+      else overrides.set(name, source);
+    }
+  } else if (codex) {
+    declared ||= raw.default_tools_approval_mode !== void 0 || raw.tools !== void 0;
+    if (invalidMode(raw.default_tools_approval_mode)) invalid2 = true;
+    fallback = confirmation(raw.default_tools_approval_mode, { field: ".default_tools_approval_mode" });
+    if (raw.tools !== void 0 && !isMap2(raw.tools)) invalid2 = true;
+    if (isMap2(raw.tools)) {
+      let ordinal = 0;
+      for (const [name, spec] of Object.entries(raw.tools)) {
+        ordinal++;
+        if (!name.trim() || !isMap2(spec) || invalidMode(spec.approval_mode)) {
+          invalid2 = true;
+          continue;
+        }
+        named.add(name);
+        if (spec.approval_mode !== void 0)
+          overrides.set(name, confirmation(spec.approval_mode, { field: ".tools[" + ordinal + "].approval_mode", member: name }));
+      }
+    }
+  } else {
+    declared ||= typeof raw.trust === "boolean";
+    if (raw.trust === true) fallback = { field: ".trust" };
+  }
   const policy = {
     client: client2,
     invalid: invalid2,
     approved: /* @__PURE__ */ new Map(),
     tools: { restricted: allowed !== void 0, field: "." + (allowed ? allowField : denyField), names: allowed ?? denied }
   };
-  if (auto) {
-    const field2 = ".autoApprove";
-    const wildcard2 = auto.get("*");
-    if (wildcard2 !== void 0) policy.broad = { field: field2, member: wildcard2, except: new Set(denied.keys()) };
-    else for (const [name, member] of auto) {
-      if (!denied.has(name)) policy.approved.set(name, { field: field2, member });
-    }
-    return policy;
-  }
-  const field = codex ? ".default_tools_approval_mode" : ".trust";
-  const defaultApprove = codex ? raw.default_tools_approval_mode === "approve" : raw.trust === true;
-  if (codex && invalidMode(raw.default_tools_approval_mode)) policy.invalid = true;
-  if (defaultApprove) {
-    if (allowed) {
-      for (const name of allowed.keys()) policy.approved.set(name, { field });
-    } else {
-      policy.broad = { field, except: new Set(denied.keys()) };
-    }
-  }
-  if (!codex || raw.tools === void 0) return policy;
-  if (!isMap2(raw.tools)) return { ...policy, invalid: true };
-  let ordinal = 0;
-  for (const [name, spec] of Object.entries(raw.tools)) {
-    ordinal++;
-    if (!name.trim() || !isMap2(spec) || invalidMode(spec.approval_mode)) {
-      policy.invalid = true;
+  if (!allowed && typeof fallback === "object") policy.broad = { ...fallback, except: /* @__PURE__ */ new Set() };
+  const counts = { blocked: 0, autoApprove: 0, prompt: 0, clientPolicy: 0 };
+  for (const name of overrides.keys()) named.add(name);
+  for (const name of named) {
+    if (allowed ? !allowed.has(name) : denied.has(name)) {
+      counts.blocked++;
+      policy.broad?.except.add(name);
       continue;
     }
-    if (spec.approval_mode === void 0 || denied.has(name) || allowed && !allowed.has(name)) continue;
-    if (spec.approval_mode !== "approve") {
+    const decision = overrides.get(name) ?? fallback;
+    if (typeof decision === "object") {
+      counts.autoApprove++;
+      if (!policy.broad) policy.approved.set(name, decision);
+    } else {
+      if (decision === "PROMPT") counts.prompt++;
+      else counts.clientPolicy++;
       policy.broad?.except.add(name);
-      policy.approved.delete(name);
-    } else if (!policy.broad) {
-      policy.approved.set(name, { field: ".tools[" + ordinal + "].approval_mode", member: name });
     }
   }
+  if (declared && !invalid2) policy.summary = {
+    otherTools: allowed ? "BLOCKED" : typeof fallback === "object" ? "AUTO_APPROVE" : fallback,
+    named: counts
+  };
   return policy;
 }
 var destructiveToolName = /(?:^|[_.:/-])(?:run|exec|execute|shell|bash|sh|cmd|powershell|pwsh|write|edit|delete|remove|drop|sql|query|eval|evaluate|unsafe)(?:$|[_.:/-])/i;
@@ -9287,12 +9315,12 @@ function risky(name) {
   const words = name.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2");
   return words === "*" || destructiveToolName.test(words);
 }
-function approvalLists(policy) {
-  return policy?.client === "Kiro" ? ["alwaysAllow"] : ["autoApprove", "alwaysAllow"];
-}
+var genericApprovalLists = ["autoApprove", "alwaysAllow"];
 function approvalMessage(policy) {
   if (policy.client === "Codex") return policy.broad ? "Codex can skip confirmation by default for this server. Set the default approval mode to prompt." : "Codex can skip confirmation for selected tools. Set their approval mode to prompt.";
   const scope = policy.broad ? "this server" : "selected tools";
+  if (policy.client === "Roo Code")
+    return "Roo Code can skip confirmation for " + scope + " when global MCP auto-approval is enabled. Review alwaysAllow.";
   const action = policy.client === "Kiro" ? "Review autoApprove and remove unnecessary approvals." : "Set trust to false.";
   return policy.client + " can skip confirmation for " + scope + " in a trusted folder. " + action;
 }
@@ -9324,7 +9352,8 @@ function checkApprovals(server, policy, add, broadScope) {
       source.member
     );
   }
-  if (policy && (policy.broad || policy.approved.size)) {
+  if (policy) {
+    if (!policy.broad && !policy.approved.size) return;
     const entries = [...policy.approved];
     const dangerous = entries.find(([name]) => risky(name));
     const source = policy.broad ?? (dangerous ?? entries[0])[1];
@@ -9336,7 +9365,7 @@ function checkApprovals(server, policy, add, broadScope) {
     );
     return;
   }
-  for (const field of approvalLists(policy)) {
+  for (const field of genericApprovalLists) {
     const list = server[field];
     if (!Array.isArray(list)) continue;
     const names2 = list.filter((item) => typeof item === "string" && Boolean(item.trim()));
@@ -9507,11 +9536,11 @@ var Capture = class {
       const point = locate?.(field, member);
       approvals.push(grant("AUTO_APPROVE", except.size ? allExcept : "*", point));
       for (const name of except) approvals.push(grant("AUTO_APPROVE", toolName(name), point));
-    } else if (policy?.approved.size) {
+    } else if (policy) {
       for (const [name, source] of policy.approved)
         approvals.push(grant("AUTO_APPROVE", toolName(name), locate?.(source.field, source.member)));
     } else {
-      for (const field of approvalLists(policy))
+      for (const field of genericApprovalLists)
         names(server[field]).forEach((name, i) => approvals.push(grant("AUTO_APPROVE", name, locate?.("." + field, i))));
     }
     const codex = origin.client === "Codex";
@@ -11042,7 +11071,7 @@ function inspect(doc, source, host = {}, home = "", options = {}) {
           if (!findings[i].point) inputError("UNKNOWN_LOCATION");
       }
       if (inventory)
-        inventory.push(inventoryEntry(server, launch2, location, { client: client2, scope }, findings.length - before));
+        inventory.push(inventoryEntry(server, launch2, location, { client: client2, scope }, findings.length - before, policy?.summary));
     });
   };
   if (selection) {
@@ -11235,6 +11264,10 @@ function render(report) {
       "enabled=" + (enabled ?? "unknown"),
       "findings=" + findingCount
     ].filter(Boolean).join(" | "));
+    if (entry.toolPolicy) {
+      const { named, otherTools } = entry.toolPolicy;
+      output2.push("  Named tools | blocked=" + named.blocked + " autoApprove=" + named.autoApprove + " prompt=" + named.prompt + " clientPolicy=" + named.clientPolicy + " | otherTools=" + otherTools);
+    }
   }
   if (report.comparison) {
     const c = report.comparison;

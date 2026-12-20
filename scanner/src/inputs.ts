@@ -101,13 +101,16 @@ export function explicitInput(source: string, file: string): Input {
   const user = profile ? path.dirname(path.dirname(directory)) : directory
   const editor = parent === '.vscode' || (path.basename(user) === 'User' &&
     ['Code', 'Code - Insiders'].includes(path.basename(path.dirname(user))))
+  const owner = path.basename(path.dirname(directory))
   const clientHint = name === 'mcp.json' && parent === '.cursor' ? 'Cursor' :
     (name === 'mcp.json' || name === 'settings.json') && editor ? 'VS Code' :
     name === '.claude.json' || name === 'managed-mcp.json' ? 'Claude Code' :
     name === 'mcp-config.json' && parent === '.copilot' ? 'GitHub Copilot CLI' :
     name === 'settings.json' && parent === '.gemini' ? 'Gemini CLI' :
     name === 'settings.json' && parent === '.qwen' ? 'Qwen Code' :
-    name === 'mcp.json' && parent === 'settings' && path.basename(path.dirname(directory)) === '.kiro' ? 'Kiro' :
+    name === 'mcp.json' && parent === 'settings' && owner === '.kiro' ? 'Kiro' :
+    name === 'mcp.json' && parent === '.roo' ? 'Roo Code' :
+    name === 'mcp_settings.json' && parent === 'settings' && owner === 'rooveterinaryinc.roo-cline' ? 'Roo Code' :
     name === 'librechat.yaml' ? 'LibreChat' : undefined
   const layout = project ? 'shared-mcp' : name === 'opencode.json' || name === 'opencode.jsonc' ? 'opencode' : undefined
   return { source, file, origin: { client, scope: 'unknown', clientHint }, layout }
