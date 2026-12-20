@@ -7,16 +7,18 @@ import { scan } from './scan.mjs'
 import { masking, score } from './score.mjs'
 import { corpusV2 } from './v2/corpus.mjs'
 import { checkControl, evaluate } from './v2/score.mjs'
+import { corpusV3 } from './v3/corpus.mjs'
+import { evaluateV3 } from './v3/score.mjs'
 
 function benchmark(version, supplement) {
   const probes = []
   const results = {}
   let snapshot
-  const v2 = version === 2 ? corpusV2(supplement) : null
-  const sets = v2 ? { evaluation: { cases: v2.cases } }
+  const dataset = version === 3 ? corpusV3() : version === 2 ? corpusV2(supplement) : null
+  const sets = dataset ? { evaluation: { cases: dataset.cases } }
     : { regression: corpus('regression'), evaluation: corpus('evaluation'), coverage: corpus('coverage') }
-  if (v2?.controls.length) sets.coverage = { cases: v2.controls }
-  if (v2) results.digests = v2.digests
+  if (dataset?.controls.length) sets.coverage = { cases: dataset.controls }
+  if (dataset) results.digests = dataset.digests
   for (const [split, { cases, digest }] of Object.entries(sets)) {
     const rows = []
     const coverage = {}
@@ -34,7 +36,10 @@ function benchmark(version, supplement) {
         snapshot = row.snapshot
       }
       coverage[item.status] = (coverage[item.status] ?? 0) + 1
-      if (v2 && split === 'coverage') checkControl(item, row)
+      if (dataset && split === 'coverage') {
+        if (version === 2) checkControl(item, row)
+        else if (!Object.values(row.review).every(Boolean)) throw new Error('Unexpected evidence in control ' + item.id)
+      }
       rows.push({ ...row, expectedContexts: item.contexts, expectedPackage: item.package })
     }
     if (split === 'coverage') {
@@ -42,8 +47,8 @@ function benchmark(version, supplement) {
       continue
     }
     const servers = cases.reduce((sum, item) => sum + item.servers, 0)
-    if (v2) {
-      Object.assign(results, evaluate(rows))
+    if (dataset) {
+      Object.assign(results, version === 3 ? evaluateV3(rows) : evaluate(rows))
       results.evaluation.servers = servers
       results.evaluation.tools = cases.reduce((sum, item) => sum + (item.tools ?? 0), 0)
     } else results[split] = { digest, servers, ...score(rows) }
@@ -80,6 +85,12 @@ function print({ results, snapshot, resources, dataset }) {
     if (packages.cases) console.log('Inventory package matches ' + packages.matched + '/' + packages.cases)
     for (const id of packages.differences) console.log('  ' + id)
   }
+  if (results.review) {
+    const { exact, cases, axes, differences } = results.review
+    console.log('Full agreement | ' + exact + '/' + cases + ' cases')
+    console.table(axes)
+    for (const { id, failed } of differences) console.log('  ' + id + ' | ' + failed.join(', '))
+  }
   const { masking, coverage } = results
   if (coverage) console.log('Coverage controls passed ' + coverage.cases + ' | advisory snapshot ' + snapshot.status)
   console.log('Masking failures ' + masking.failures.length + '/' + masking.checked + ' (' + percent(masking.failureRate) + ')')
@@ -95,17 +106,20 @@ function print({ results, snapshot, resources, dataset }) {
 
 function main(flags) {
   const supplement = flags.includes('--supplement')
-  const v2 = flags.includes('--v2')
-  if ((v2 && supplement) || flags.some(flag => !['--json', '--performance', '--check', '--v2', '--supplement'].includes(flag)))
-    throw new Error('Usage: node benchmark/run.mjs [--v2 | --supplement] [--json] [--performance] [--check]')
-  const report = benchmark(v2 || supplement ? 2 : 1, supplement)
+  const datasets = ['--v2', '--supplement', '--v3']
+  if (datasets.filter(d => flags.includes(d)).length > 1 ||
+    flags.some(flag => !['--json', '--performance', '--check', ...datasets].includes(flag)))
+    throw new Error('Usage: node benchmark/run.mjs [--v2 | --supplement | --v3] [--json] [--performance] [--check]')
+  const version = flags.includes('--v3') ? 3 : flags.includes('--v2') || supplement ? 2 : 1
+  const report = benchmark(version, supplement)
   if (flags.includes('--performance')) report.resources = measureResources()
   if (flags.includes('--json')) console.log(JSON.stringify(report, null, 2))
   else print(report)
 
   if (report.results.masking.failures.length) throw new Error('Private marker exposed')
   if (flags.includes('--check')) {
-    const reference = supplement ? './supplement/reference.json' : v2 ? './v2/reference.json' : './reference.json'
+    const directory = supplement ? 'supplement' : version === 1 ? '.' : 'v' + version
+    const reference = './' + directory + '/reference.json'
     const saved = parse(fs.readFileSync(new URL(reference, import.meta.url)))
     if (report.benchmarkVersion !== saved.benchmarkVersion || report.dataset !== saved.dataset)
       throw new Error('Benchmark version or dataset changed')

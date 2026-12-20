@@ -105,7 +105,9 @@ The [GitHub Action](docs/reporting.md#github-actions) requires a zero exit code 
 
 ## Public benchmark
 
-[Benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) covers 38 rules and four combined risk explanations. The scanner matched 158 of 164 synthetic cases. The [six remaining differences](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2#what-the-seven-differences-mean) reflect five labeling errors and one proxy scope mismatch. A separate [targeted supplement](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) matched 62 of 63 cases. The remaining label expects a Git server to run during a `uvx` version query. Neither score estimates production detection rates.
+[Benchmark v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3) checks which setting to change first and what risk remains. All 100 synthetic cases matched their published expectations, including 35 with shared actions and 65 where no grouping was justified. Seven cases check the order of multiple actions. Run `npm run benchmark -- --v3 --check` from a source checkout.
+
+[Benchmark v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) covers 38 rules and four combined risk explanations. The scanner matched 158 of 164 synthetic cases. The [six remaining differences](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2#what-the-seven-differences-mean) reflect five labeling errors and one proxy scope mismatch. A separate [targeted supplement](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) matched 62 of 63 cases. The remaining label expects a Git server to run during a `uvx` version query. These results measure agreement with fixed examples. Production detection rates remain unknown.
 
 Run `npm run benchmark -- --v2 --check` and `npm run benchmark -- --supplement --check` separately from a source checkout. The [original 68-case evaluation](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark) remains available with `npm run benchmark`.
 

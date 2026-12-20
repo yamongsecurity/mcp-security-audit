@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { areas, corpusV2, inputKey, parents, prepareV2 } from '../benchmark/v2/corpus.mjs'
 import { checkControl, evaluate } from '../benchmark/v2/score.mjs'
+import { corpusV3, prepareV3 } from '../benchmark/v3/corpus.mjs'
+import { assess, evaluateV3 } from '../benchmark/v3/score.mjs'
+import { checkViews } from '../benchmark/v3/views.mjs'
 import { corpus, prepare } from '../benchmark/corpus.mjs'
 import { checkSarif, observations, probe, scan } from '../benchmark/scan.mjs'
 import { masking, score } from '../benchmark/score.mjs'
@@ -170,6 +173,108 @@ test('v2 SARIF parity includes severity, location, parent and risk context witho
   one.properties.riskContext = riskContext
   const two = result('two')
   checkSarif(report, { results: [two, one] })
+  assert.throws(() => checkSarif(report, { results: [two, one] }, true), /SARIF/)
+  assert.throws(() => checkSarif(report, { results: [one, { ...two, message: { text: 'wrong' } }] }, true), /SARIF/)
   for (const patch of [{ level: 'error' }, { properties: { rule } }, { locations: two.locations }])
     assert.throws(() => checkSarif(report, { results: [two, { ...one, ...patch }] }), /SARIF/)
+})
+
+test('v3 keeps distinct inputs and rejects bad labels and unsupported links before measurement', () => {
+  const older = [corpus('evaluation'), corpusV2(), corpusV2(true)]
+  const inputs = new Set(older.flatMap(set => [...set.cases, ...(set.controls ?? [])]).map(inputKey))
+  const { cases, controls } = corpusV3()
+  for (const item of [...cases, ...controls]) assert.ok(!inputs.has(inputKey(item)), item.id)
+
+  const url = { label: 'INSECURE_REMOTE_URL:HIGH', at: 'mcpServers[1].url' }
+  const secret = { label: 'REMOTE_SECRET:HIGH', at: 'mcpServers[1].headers' }
+  const action = { action: 'SECURE_URL', addresses: [1], related: [2] }
+  const row = { id: 'transfer', why: 'Cleartext destination.', config: { mcpServers: {} },
+    findings: [url, secret], actions: [action] }
+  for (const patch of [
+    { findings: [{ ...url, context: 'BROAD_FILE_APPROVAL' }, secret] },
+    { findings: [{ ...url, mentions: [''] }, secret] },
+    { findings: [url, { ...secret, at: 'mcpServers[3]' }] },
+    { findings: [url, { ...secret, at: 'mcpServers[2]' }], servers: 2 },
+    { expected: [] }, { actions: undefined }, { actions: [{ ...action, action: 'typo' }] },
+    ...[[], [0], [1], [2, 2], [3], [1.5]].map(related => ({ actions: [{ ...action, related }] })),
+  ]) assert.throws(() => prepareV3({ network: [{ ...row, ...patch }] }), /Invalid/)
+  assert.throws(() => prepareV3({ network: [row], ranking: [{ ...row, id: 'another' }] }), /Duplicate input/)
+})
+
+test('v3 resolves each report independently and separates ordering, wrong links and residual risks', () => {
+  const locations = ['one', 'two']
+  const action = (a, b) => ({ action: 'SECURE_URL', addresses: [a], related: [b] })
+  const findings = locations.flatMap(location => [
+    { location, rule: 'INSECURE_REMOTE_URL', severity: 'HIGH', message: 'Use TLS' },
+    { location, rule: 'REMOTE_SECRET', severity: 'HIGH', message: location + ' remaining' },
+  ])
+  const expected = {
+    findings: locations.flatMap(location => [
+      { location, label: 'INSECURE_REMOTE_URL:HIGH' },
+      { location, label: 'REMOTE_SECRET:HIGH', mentions: [location + ' remaining'], avoids: ['resolved'] },
+    ]),
+    actions: [action(1, 2), action(3, 4)],
+  }
+  const reordered = [...findings].reverse()
+  const priorities = [action(4, 3), action(2, 1)]
+  const check = (groups, values = reordered) => assess(expected, { findings: values, priorities: groups })
+  assert.ok(Object.values(check(priorities)).every(Boolean))
+  const reverse = check([...priorities].reverse())
+  assert.ok(reverse.actions && !reverse.order)
+  for (const groups of [
+    [action(4, 1), action(2, 3)], [action(3, 4), action(2, 1)], [action(4, 3), action(4, 3)],
+  ]) assert.equal(check(groups).actions, false)
+  assert.equal(assess({ ...expected, actions: [] }, { findings, priorities }).noAction, false)
+  assert.equal(check(priorities, [{ ...reordered[0], message: 'one remaining' }, ...reordered.slice(1)]).findingGuidance, false)
+  assert.equal(check(priorities, [{ ...reordered[0], message: 'two remaining resolved' }, ...reordered.slice(1)]).findingGuidance, false)
+  const misplaced = check(priorities, [{ ...reordered[0], location: 'one' }, ...reordered.slice(1)])
+  assert.equal(misplaced.attribution, false)
+  const labels = expected.findings.map(f => f.label)
+  const result = evaluateV3([{ id: 'rank', review: reverse, expected: labels, actual: labels }])
+  assert.equal(result.evaluation.exact, 1)
+  assert.equal(result.review.exact, 0)
+  assert.deepEqual(result.review.differences, [{ id: 'rank', failed: ['order'] }])
+})
+
+test('v3 matches advisory IDs, ordered paths, review status and edit counts independently of label totals', () => {
+  const dependencyPath = ['parent@1.0.0', 'dependencies[2]', 'dependencies[1]', 'child@1.2.3']
+  const evidence = { location: 'one', advisory: 'GHSA-test-case-abcd', dependencyPath }
+  const expected = { findings: [{ ...evidence, label: 'PACKAGE_ADVISORY:WARN' }], actions: [], reviews: ['TRACED'] }
+  const check = (patch, status = 'TRACED') => assess(expected, {
+    findings: [{ rule: 'PACKAGE_ADVISORY', severity: 'WARN', ...evidence, ...patch }],
+    supplyChain: { entries: [{ dependencyReview: { status } }] },
+  })
+  assert.ok(check({}).dependencies)
+  for (const patch of [{ advisory: 'other' }, { dependencyPath: [...dependencyPath].reverse() }, { dependencyPath: undefined }])
+    assert.equal(check(patch).dependencies, false)
+  assert.equal(check({}, 'INCOMPLETE').dependencies, false)
+  assert.equal(check({ riskContext: 'UNPINNED_WRITE' }).context, false)
+  const delta = assess({ findings: [], actions: [], delta: [0, 1, 0] }, {
+    findings: [], toolLists: { comparison: { added: 1, changed: 0, removed: 0 } },
+  })
+  assert.equal(delta.toolChanges, false)
+})
+
+test('v3 requires full machine-readable priorities and the leading five in text', () => {
+  const findings = Array.from({ length: 12 }, (_, i) => ({
+    rule: 'FILESYSTEM_SCOPE', location: 'root' + i, severity: 'HIGH', message: 'Narrow this root.',
+  }))
+  const priorities = Array.from({ length: 6 }, (_, i) => ({
+    location: 'root' + i * 2, action: 'NARROW_ROOTS', addresses: [i * 2 + 1, i * 2 + 2], related: [], message: 'Restrict roots.',
+  }))
+  const run = { properties: { priorities } }
+  const text = [
+    ...priorities.slice(0, 5).map((p, i) =>
+      '[PRIORITY ' + (i + 1) + '] ' + p.location + ' | Restrict roots.\n  Addresses 2 (FILESYSTEM_SCOPE)'),
+    'See --json for all shared actions.',
+    ...findings.map(f => '[HIGH] FILESYSTEM_SCOPE | ' + f.location + '\n  Narrow this root.'),
+  ].join('\n')
+  const report = { findings, priorities }
+  checkViews(report, run, text)
+  assert.throws(() => checkViews(report, { properties: { priorities: priorities.slice(0, 5) } }, text), /SARIF/)
+  for (const bad of [text.replace('PRIORITY 5', 'PRIORITY 6'), text.replace('Addresses 2', 'Addresses 1'),
+    text.replace('Narrow this root.', 'Other.'), text.replace('See --json', 'Missing')])
+    assert.throws(() => checkViews(report, run, bad), /text/)
+  priorities[5].addresses[1] = 13
+  assert.throws(() => checkViews(report, run, text), /reference/)
 })

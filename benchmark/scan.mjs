@@ -3,6 +3,8 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { invoke, isolated, parse } from './cli.mjs'
 import { label } from './corpus.mjs'
+import { assess } from './v3/score.mjs'
+import { checkViews } from './v3/views.mjs'
 
 const marker = /(?:BENCH|DEMO)_[A-Z0-9_]+_PRIVATE/i
 
@@ -35,11 +37,11 @@ export function observations(item, report, exit) {
   return actual
 }
 
-export function checkSarif(report, run) {
-  // Ordering is irrelevant. Compare the public label, declaration and context
-  // together, so identical counts cannot hide an alert on the wrong server.
-  const key = fields => JSON.stringify(fields)
-  const json = report.findings.map(f => key([f.rule, f.severity, f.location, f.riskContext, f.advisory]))
+export function checkSarif(report, run, ordered = false) {
+  // v3 references results by ordinal. Earlier datasets compare unordered labels.
+  const key = (fields, path, message) => JSON.stringify(ordered ? [...fields, path, message] : fields)
+  const json = report.findings.map(f => key([f.rule, f.severity, f.location, f.riskContext, f.advisory],
+    f.dependencyPath, f.message))
   const sarif = run.results.map(result => {
     const [location] = result.locations
     const { rule, riskContext, advisory } = result.properties
@@ -48,9 +50,14 @@ export function checkSarif(report, run) {
     if (!Number.isSafeInteger(line) || line < 1 ||
       result.ruleId !== [rule, advisory, severity].filter(Boolean).join('/'))
       throw new Error('Invalid SARIF rule or location')
-    return key([rule, severity, location.logicalLocations[0].fullyQualifiedName, riskContext, advisory])
+    return key([rule, severity, location.logicalLocations[0].fullyQualifiedName, riskContext, advisory],
+      result.properties.dependencyPath, result.message?.text)
   })
-  if (!isDeepStrictEqual(json.sort(), sarif.sort())) throw new Error('SARIF disagrees with JSON')
+  if (!ordered) {
+    json.sort()
+    sarif.sort()
+  }
+  if (!isDeepStrictEqual(json, sarif)) throw new Error('SARIF disagrees with JSON')
 }
 
 function inputs(dir, item, probes) {
@@ -101,8 +108,9 @@ export function scan(item, probes) {
     const report = parse(child.stdout)
     const actual = observations(item, report, child.exit)
     const marked = marker.test(input)
-    if (marked) {
-      const text = invoke(dir, flags)
+    let text
+    if (marked || item.review) {
+      text = invoke(dir, flags)
       probe(probes, id, 'text', input, text)
       if (!text.stdout.includes('Coverage: ' + item.status) || text.exit !== child.exit)
         throw new Error('Inconsistent text report')
@@ -115,10 +123,12 @@ export function scan(item, probes) {
       const [run] = parse(sarif.stdout).runs
       if (sarif.exit !== child.exit || run.properties.coverage.status !== item.status ||
         run.results.length !== actual.length) throw new Error('Inconsistent SARIF report')
-      if (item.contexts) checkSarif(report, run)
+      if (item.contexts) checkSarif(report, run, Boolean(item.review))
+      if (item.review) checkViews(report, run, text.stdout)
     }
     return {
       id, expected: item.expected, actual, snapshot: report.supplyChain?.snapshot,
+      review: item.review && assess(item.review, report),
       // Never include an observed package name or a scanner message in diagnostics.
       packageMatches: item.package === undefined ? undefined : item.package === report.inventory[0].package,
       contexts: report.findings.flatMap(f => f.riskContext === undefined ? [] : [{ rule: f.rule, code: f.riskContext }]),

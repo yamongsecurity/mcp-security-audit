@@ -127,6 +127,8 @@ Los formatos JSON y las líneas base tienen esquemas versionados. Mantenga compa
 
 ## Contribuir y aprender
 
+El [benchmark público v3](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v3) comprueba a qué configuración corresponde cada alerta, qué conviene cambiar primero y qué riesgos persisten. Los 100 casos sintéticos coincidieron con lo previsto. Siete evalúan el orden de varias medidas. Para reproducir los resultados, ejecuta `npm run benchmark -- --v3 --check` desde la raíz del repositorio.
+
 El [catálogo de reglas](rules.md) explica cada alerta. El [benchmark público v2](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/v2) evalúa 38 reglas y cuatro explicaciones de riesgos combinados. Coincidieron 158 de los 164 casos sintéticos. Las seis diferencias corresponden a cinco errores de etiquetado y una diferencia de alcance en la comprobación del proxy. En la [evaluación adicional](https://github.com/yamongsecurity/mcp-security-audit/tree/main/benchmark/supplement) coincidieron los 63 casos. Los resultados no permiten estimar la detección en producción. Ejecute `npm run benchmark -- --v2 --check` y `npm run benchmark -- --supplement --check` por separado desde el repositorio.
 
 El [estudio de red](https://github.com/yamongsecurity/mcp-security-audit/tree/main/audit) observa el comportamiento de versiones concretas dentro de contenedores. La reproducción del estudio ejecuta paquetes de terceros y puede conectarse a servicios públicos. Es opcional.
