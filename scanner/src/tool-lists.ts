@@ -3,12 +3,12 @@ import { inputError, inputFailure, readLocalJson, reportError, resolveLocalPath 
 import { isMap } from './model'
 import type { Scan } from './report'
 import type { Point, SourceLines } from './source-lines'
-import { toolSignals } from './tool-signals'
+import { inputImpact, toolSignals } from './tool-signals'
 
 export const maxLists = 16
 const maxTools = 10_000
 type Definition = Record<string, unknown> & { name: string }
-type Entry = { definition: Definition, location: string }
+type Entry = { definition: Definition, location: string, hadCredentialHeader?: boolean }
 type Delta = { status: 'COMPARED', added: number, changed: number, removed: number }
 export interface ToolLists {
   tools: number
@@ -60,19 +60,22 @@ function compare(scan: Scan, current: Map<string, Entry>, previous: Map<string, 
     const old = previous.get(name)
     if (!old) {
       delta.added++
-      warn(scan, rule, location, lines?.get(definition, 'name'), 'Tool added. ')
+      warn(scan, rule, location, lines?.get(definition, 'name'), 'Tool added. ' + inputImpact(undefined, definition.inputSchema))
     } else if (!isDeepStrictEqual(old.definition, definition)) {
       delta.changed++
       const fields = ['description', 'title', 'inputSchema', 'outputSchema', 'annotations', 'execution']
         .filter(key => !isDeepStrictEqual(old.definition[key], definition[key]))
       const point = lines?.get(definition, fields.find(key => key in definition) ?? 'name')
-      warn(scan, rule, location, point, fields.length ? 'Changed ' + fields.join(', ') + '. ' : 'Tool metadata changed. ')
+      const detail = fields.length ? 'Changed ' + fields.join(', ') + '. ' : 'Tool metadata changed. '
+      const impact = fields.includes('inputSchema') ? inputImpact(old.definition.inputSchema, definition.inputSchema) : ''
+      warn(scan, rule, location, point, detail + impact)
     }
   }
-  for (const [name, { definition, location }] of previous) {
+  for (const [name, { definition, location, hadCredentialHeader }] of previous) {
     if (current.has(name)) continue
     delta.removed++
-    warn(scan, rule, location, lines?.get(definition, 'name'), 'Tool removed. ')
+    const impact = hadCredentialHeader ? 'The previous definition mapped a credential-like input to an HTTP header. ' : ''
+    warn(scan, rule, location, lines?.get(definition, 'name'), 'Tool removed. ' + impact)
   }
   return delta
 }
@@ -108,7 +111,7 @@ export function inspectToolLists(scan: Scan, summary: ToolLists, files: string[]
         inspected++
         if (trusted) {
           if (prior.has(tool.name)) duplicate = true
-          prior.set(tool.name, { definition: tool, location })
+          prior.set(tool.name, { definition: tool, location, hadCredentialHeader: Boolean(signals.header) })
           continue
         }
 

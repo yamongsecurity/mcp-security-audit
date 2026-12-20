@@ -105,6 +105,8 @@ For [saved tool lists](scanning.md#tool-list-snapshots), `files` counts usable c
 
 The four tool rules use WARN. Input errors exit 2 and preserve warnings from usable current entries. When comparing, `toolLists.comparison.status` is `COMPARED` with `added`, `changed` and `removed` counts, or `INCOMPLETE` with no counts. Duplicate names within either list prevent comparison. The scanner checks definitions as parsed JSON, without fetching references or validating the entire JSON Schema dialect. Duplicate JSON object keys, non-finite numbers and integers outside the JavaScript safe range are input errors.
 
+Each added, changed or removed tool produces one `TOOL_DEFINITION_CHANGE` finding. Its message summarizes each [input change](scanning.md#review-tool-input-changes) category once, even if several fields changed. The message omits tool, property and header names. Use the rule ID and comparison counts for automation. The wording can change.
+
 Locations use one-based file and tool positions, for example `List #2 tools[1].inputSchema`. One representative match per instruction or header rule is reported for each tool. Removed tools point into the previous list. Repository SARIF includes relative filenames and lines for both current and previous inputs. Keep private snapshots outside published repositories and reports.
 
 ## Baseline comparison

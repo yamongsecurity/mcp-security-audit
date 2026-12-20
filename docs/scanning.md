@@ -89,6 +89,29 @@ Change findings describe differences in the supplied definitions. They do not pr
 
 Each current input file is limited to 8 MiB, 64 levels of JSON nesting and 300,000 fields or items. Up to 16 distinct current inputs contribute at most 10,000 tools in total. The previous list is a separate input with its own 8 MiB, 64-level, 300,000-item and 10,000-tool limits. The input is local and explicit. It does not change the existing settings scan or configuration baseline.
 
+### Review tool input changes
+
+Compare two complete snapshots from the same server and authorization scope. Check the source of each file yourself. The scanner matches exact tool names. A rename appears as a removal and an addition.
+
+```sh
+node scanner/check-mcp-posture.mjs --tools-list current.json --previous-tools-list previous.json
+```
+
+Suppose the reviewed schema declares `"apiKey": {"type":"string"}` under `inputSchema.properties`. The current copy adds `"x-mcp-header":"Service-Key"` to that property. The `TOOL_DEFINITION_CHANGE` message now includes this guidance.
+
+> An existing credential-like input now maps to an HTTP header. Check what intermediaries could log before enabling this mapping.
+
+| Change | What to review |
+| --- | --- |
+| An input name suggests a credential, or the field joins its parent’s `required` list | Check why the tool needs the input. A name alone cannot establish that the user supplied a secret. |
+| A field gains an HTTP header mapping, or its header name changes | Review which values could reach proxies and logs. A header name change does not identify a new server. |
+| A mapping disappears or a credential-like property is removed, disabled or dropped from `required` | Verify the restriction in the original schema. Other mappings and ways of sending a value can remain. |
+| Only wording or other metadata changes | Review the edited fields. An existing exposure can still produce `TOOL_HEADER_EXPOSURE` even when the mapping is unchanged. |
+
+The comparison follows exact, case-sensitive paths through `inputSchema.properties` and nested `properties`. A property named `a/b` is distinct from `b` under `a`. The [MCP header rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#custom-headers-from-tool-parameters) use these paths. [HTTP field names ignore case](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.1), so a case-only edit changes the definition without changing the header destination.
+
+The scanner uses the same credential-name checks as `TOOL_HEADER_EXPOSURE`. It checks explicit property declarations and local `required` lists, treats a `false` property schema as disabled, and does not infer effective requirements from references, conditional schemas, array items or composed alternatives. Output schemas, defaults and examples do not declare new inputs. See the [tool list report contract](reporting.md#tool-list-reports).
+
 ## Client input details
 
 Use `--client-info ID` to print the selected profile’s input instructions without scanning files. It prints static English guidance and does not read configuration files or environment variable values, or create JSON. Run it by itself. Combining it with another option is a usage error with exit code 2. Use `--list-clients` to compare IDs and discovery modes. Its three-column output remains unchanged. The scanner never requests an account, password, session cookie or API token. It does not discover or query application databases, support them as scan inputs, or inspect browser storage and credential stores. If a client requires login, export or copy its MCP settings in that application and select only that file.

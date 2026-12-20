@@ -47,6 +47,8 @@ Estas cuatro reglas WARN solo se ejecutan cuando selecciona explícitamente una 
 | `TOOL_HEADER_EXPOSURE` · WARN | Un campo sensible de autenticación en la entrada declara `x-mcp-header`, que puede enviar su valor en una cabecera HTTP. Revise si es necesario. No se determina si había un valor ni si el cliente lo transmitió. |
 | `TOOL_DEFINITION_CHANGE` · WARN | Se ha añadido o eliminado una herramienta, o ha cambiado la definición de una herramienta del mismo nombre. Compare listas completas del mismo servidor y alcance de autorización. Revise el cambio antes de aceptar la lista. El cambio no prueba intención maliciosa ni permisos efectivos. |
 
+Al [revisar cambios en las entradas](../scanning.md#review-tool-input-changes), compruebe primero los posibles campos de credenciales, los cambios en la lista `required` y las cabeceras HTTP añadidas, modificadas o eliminadas. Editar la descripción o cambiar solo las mayúsculas de una cabecera no crea una nueva asignación. Eliminarla no descarta otros envíos. El informe omite los nombres de herramientas, entradas y cabeceras.
+
 ## Cadena de suministro
 
 Para los [alias de npm y las URL de Git](../supply-chain.md#npm-aliases-and-git-sources), el escáner contrasta los avisos con el paquete al que apunta el alias. Un identificador de commit de 40 dígitos hexadecimales fija la revisión en las URL admitidas. La URL por sí sola no permite comprobar avisos del registro. `uvx --version` muestra la versión del lanzador. Para indicar la versión de la herramienta, use `uvx tool@1.2.3`.

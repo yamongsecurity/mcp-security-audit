@@ -43,6 +43,8 @@
 | `TOOL_HEADER_EXPOSURE` · WARN | 密码、令牌等敏感认证输入声明了可将值写入 HTTP 请求头的 `x-mcp-header`。请检查是否确有必要。扫描器不会确认是否提供了该值，也不会确认客户端是否发送。 |
 | `TOOL_DEFINITION_CHANGE` · WARN | 与可信旧列表相比，工具被添加或删除，或同名工具的定义发生了变化。请确保两个完整列表来自同一服务器和授权范围，并复核变化后再接受。变化本身不能证明恶意行为或实际权限。 |
 
+[检查输入变更](../scanning.md#review-tool-input-changes)时，请优先确认是否新增疑似凭据的输入、是否调整必填项（`required`），以及 HTTP 请求头映射是否新增、更改或删除。仅修改描述或请求头名称的大小写不会被视为新增映射。即使删除了映射，值仍可能通过其他途径发送。报告不会显示工具名、输入字段名或请求头名称。
+
 ## 认证信息和权限
 
 如果本地 Notion 服务器的 [`OPENAPI_MCP_HEADERS`](../scanning.md#notion-headers-in-environment-values) 中存在明文凭据，扫描器会报告 `REMOTE_SECRET`（HIGH）。普通请求头和完整的变量引用不会触发该警告。JSON 或请求头格式有误时，扫描器会保留已发现的警告，报告 `PARTIAL` 并返回退出码 2。`env.NOTION_TOKEN` 仍按 INFO 级别报告。
