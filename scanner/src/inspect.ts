@@ -205,7 +205,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
           if (!findings[i].point) inputError('UNKNOWN_LOCATION')
       }
       if (inventory)
-        inventory.push(inventoryEntry(server, launch, location, { client, scope }, findings.length - before))
+        inventory.push(inventoryEntry(server, launch, location, { client, scope }, findings.length - before, policy?.summary))
     })
   }
 

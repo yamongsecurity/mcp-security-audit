@@ -1,3 +1,4 @@
+import type { ToolPolicySummary } from './approvals'
 import { publicRunner, type Launch } from './launch'
 import type { Origin, Server } from './model'
 import { known } from './packages'
@@ -10,6 +11,7 @@ export interface InventoryEntry extends Origin {
   declaredVersion: string | null
   enabled: boolean | null
   findingCount: number
+  toolPolicy?: ToolPolicySummary
 }
 
 function transportOf(server: Server, client: string | null): InventoryEntry['transport'] {
@@ -28,7 +30,7 @@ export function declaredEnabled({ enabled, disabled }: Server) {
 }
 
 export function inventoryEntry(
-  server: Server, launch: Launch, location: string, origin: Origin, findingCount: number,
+  server: Server, launch: Launch, location: string, origin: Origin, findingCount: number, toolPolicy?: ToolPolicySummary,
 ): InventoryEntry {
   const name = known.has(launch.name) ? launch.name : null
   // Free-form version tags, including prerelease/build labels, can contain private data.
@@ -44,5 +46,6 @@ export function inventoryEntry(
     declaredVersion: version,
     enabled: declaredEnabled(server),
     findingCount,
+    ...(toolPolicy && { toolPolicy }),
   }
 }

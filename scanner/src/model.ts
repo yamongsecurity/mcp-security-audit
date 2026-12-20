@@ -21,7 +21,7 @@ export type Scope = 'user' | 'project' | 'managed' | 'unknown'
 export type Origin = {
   client: string | null
   scope: Scope
-  clientHint?: 'Gemini CLI' | 'LibreChat' | 'Qwen Code' | 'Kiro' | 'Cursor' | 'VS Code' | 'Claude Code' | 'GitHub Copilot CLI'
+  clientHint?: 'Gemini CLI' | 'LibreChat' | 'Qwen Code' | 'Kiro' | 'Roo Code' | 'Cursor' | 'VS Code' | 'Claude Code' | 'GitHub Copilot CLI'
 }
 export interface Options {
   requireProxy?: boolean
