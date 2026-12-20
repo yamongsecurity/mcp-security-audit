@@ -66,10 +66,11 @@ function normalizeCodex(raw: unknown) {
 // Read only fields owned by this client. Never trust normalized field names
 // supplied by the configuration or infer the client from a shared container.
 function remoteAuth(raw: unknown, client: string | undefined, prefix: string): RemoteAuth | undefined {
-  if (!isMap(raw) || (client !== 'Codex' && client !== 'Gemini CLI' && client !== 'LibreChat' && client !== 'OpenCode')) return
+  const cliOAuth = client === 'Gemini CLI' || client === 'Qwen Code'
+  if (!isMap(raw) || (!cliOAuth && client !== 'Codex' && client !== 'LibreChat' && client !== 'OpenCode')) return
   if (client === 'OpenCode' && (raw.type !== 'remote' || raw.oauth === false)) return
   if (client !== 'Codex' && !(typeof raw.url === 'string' && raw.url.trim()) &&
-    !(client === 'Gemini CLI' && typeof raw.httpUrl === 'string' && raw.httpUrl.trim())) return
+    !(cliOAuth && typeof raw.httpUrl === 'string' && raw.httpUrl.trim())) return
   const auth: RemoteAuth = { client }
   if (client === 'Codex') {
     if (typeof raw.bearer_token_env_var === 'string') auth.bearerTokenEnvVar = raw.bearer_token_env_var
@@ -78,13 +79,13 @@ function remoteAuth(raw: unknown, client: string | undefined, prefix: string): R
     else if (raw.env_http_headers !== undefined) auth.invalid = true
   }
   if (isMap(raw.oauth)) {
-    const camelCase = client === 'Gemini CLI' || (client === 'OpenCode' && prefix === 'mcp')
+    const camelCase = cliOAuth || (client === 'OpenCode' && prefix === 'mcp')
     const secretKey = camelCase ? 'clientSecret' : 'client_secret'
     const secret = raw.oauth[secretKey]
     if (typeof secret === 'string') auth.clientSecret = { key: secretKey, value: secret }
     else if (secret !== undefined) auth.invalid = true
-    if (client === 'Gemini CLI' || client === 'LibreChat') {
-      const keys = client === 'Gemini CLI' ? ['authorizationUrl', 'tokenUrl'] as const : ['authorization_url', 'token_url'] as const
+    if (cliOAuth || client === 'LibreChat') {
+      const keys = cliOAuth ? ['authorizationUrl', 'tokenUrl'] as const : ['authorization_url', 'token_url'] as const
       auth.endpoints = []
       for (const key of keys) {
         const value = raw.oauth[key]

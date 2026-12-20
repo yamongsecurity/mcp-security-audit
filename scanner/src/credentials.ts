@@ -46,7 +46,7 @@ function masked(value: string, layout?: Layout) {
 export function hasMaskedCredentials(server: Server, network: NetworkLaunch, layout?: Layout) {
   if (layout !== 'langflow') return false
   const args = server.args ?? []
-  const headers = network.headerValues
+  const headers = network.authArgs
   // Langflow masks --headers even when the command itself is unrecognized.
   return [server.env, server.headers].some(values => Object.values(values ?? {}).some(value => masked(value, layout))) ||
     args.some((value, i) => masked(value, layout) && (args[i - 2] === '--headers' || headers?.has(i)))
@@ -62,25 +62,40 @@ function literalHeader(key: string, value: string, layout?: Layout) {
   return v && !isCredentialReference(v, layout) && credentialHeader(key, v)
 }
 
-// A serialized header map occupies one source value. Keep checking its shape
-// after a match, and keep a visible credential even if a sibling is invalid.
-export function checkNotionHeaders(raw: string, add: Add, layout?: Layout, index?: number) {
-  // Notion falls back to NOTION_TOKEN for an empty string, but parses whitespace.
-  if (!raw || masked(raw, layout) || valueReference(credentialValue(raw.trim(), layout), layout))
+// A JSON argument occupies one source value. Keep checking its shape after
+// a match, and keep a visible credential even if a sibling is invalid.
+function serializedCredentials(raw: string, layout?: Layout, kind: 'headers' | 'clientInfo' = 'headers') {
+  // mcp-remote reads @file itself. Never open a file mentioned inside argv.
+  if (kind === 'clientInfo' && raw.startsWith('@')) return { invalid: false, literal: false }
+  if (masked(raw, layout) || valueReference(credentialValue(raw.trim(), layout), layout))
     return { invalid: false, literal: false }
-  const headers = decodeJsonField(raw)
-  if (!isMap(headers)) return { invalid: true, literal: false }
+  const data = decodeJsonField(raw)
+  if (!isMap(data)) return { invalid: true, literal: false }
+  if (kind === 'clientInfo') {
+    const value = data.client_secret
+    return {
+      invalid: value !== undefined && typeof value !== 'string',
+      literal: typeof value === 'string' && Boolean(value.trim()) &&
+        !valueReference(credentialValue(value.trim(), layout), layout),
+    }
+  }
   let invalid = false
   let literal = false
-  for (const [key, value] of Object.entries(headers)) {
+  for (const [key, value] of Object.entries(data)) {
     if (typeof value !== 'string' || !key.trim()) invalid = true
     if (typeof value === 'string' && literalHeader(key, value, layout)) literal = true
   }
-  if (literal)
+  return { invalid, literal }
+}
+
+export function checkNotionHeaders(raw: string, add: Add, layout?: Layout, index?: number) {
+  // Notion falls back to NOTION_TOKEN for an empty string, but parses whitespace.
+  const checked = raw ? serializedCredentials(raw, layout) : { invalid: false, literal: false }
+  if (checked.literal)
     add('HIGH', 'REMOTE_SECRET', index === undefined ? '.env' : '.args[' + index + ']',
       'Literal credential in Notion headers. Use a client-supported secret reference and keep tokens out of arguments.',
       { value: MASK }, index === undefined ? notionHeaders : undefined)
-  return { invalid, literal }
+  return checked
 }
 
 // Inspect the stored value once per variable, even when many headers refer
@@ -151,14 +166,14 @@ function parseUrl(rawUrl: string) {
 }
 
 function inspectRemoteUrl(rawUrl: string, field: string, add: Add, layout?: Layout,
-  kind: 'mcp' | 'oauth' = 'mcp', credentialBinding = false) {
+  kind: 'mcp' | 'oauth' | 'header' = 'mcp', credentialBinding = false) {
   const parsed = parseUrl(rawUrl)
   if (!parsed) return false
   const proto = parsed.protocol.toLowerCase()
   const hostnameReference = kind === 'oauth' && reference.test(parsed.hostname)
   const embedded = literalUserInfo(parsed.password || parsed.username, layout) || hasSecretQuery(parsed.searchParams, layout)
   const credential = embedded || credentialBinding
-  if ((proto === 'http:' || (kind === 'mcp' && proto === 'ws:')) &&
+  if (kind !== 'header' && (proto === 'http:' || (kind === 'mcp' && proto === 'ws:')) &&
     !isLoopbackHost(parsed.hostname) && !hostnameReference) {
     const message = kind === 'oauth'
       ? 'OAuth authorization or token endpoint uses HTTP outside loopback. Use HTTPS for authorization and token exchange.'
@@ -287,14 +302,22 @@ export function checkArguments(
   headerArgs?: ReadonlyMap<number, string>,
 ) {
   let invalid = false
-  const headers = network.headerValues
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
   const expansion = 'A credential reference may expand into process arguments. Use a credential provider outside argv.'
   let lastSecretIndex: number | undefined
+  const reportSecret = (index: number, reference = false) => {
+    // A raw token may also be the value of the preceding flag.
+    if (index === lastSecretIndex) return
+    lastSecretIndex = index
+    add('HIGH', 'ARG_SECRET', index === -1 ? '.command' : '.args[' + index + ']',
+      reference ? expansion : 'A secret argument can appear in process listings. Move it out of argv.',
+      { value: MASK })
+  }
   for (let i = -1; i < args.length; i++) {
     const arg = argument(i === -1 ? command : args[i])
-    if (!arg) continue
+    const auth = network.authArgs?.get(i)
+    if (!arg && !auth) continue
     const raw = headerArgs?.get(i)
     if (raw !== undefined) {
       const checked = checkNotionHeaders(raw, add, layout, i)
@@ -302,11 +325,33 @@ export function checkArguments(
       if (checked.literal) continue
     }
     const at = i === -1 ? '.command' : '.args[' + i + ']'
-    const headerValue = headers?.has(i) && literalHeader(args[i - 1], arg, layout)
-    const token = network.tokenUrl?.index === i
-    const endpoint = token ? network.tokenUrl : network.upstream?.index === i ? network.upstream : undefined
+    if (auth?.kind === 'secret') {
+      if (auth.value.trim()) reportSecret(i, isCredentialReference(credentialValue(auth.value.trim(), layout), layout))
+      continue
+    }
+    if (auth?.kind === 'header') {
+      // An AWS header such as X-Token=$TOKEN is not a variable assignment.
+      const value = credentialValue(auth.value.trim(), layout)
+      if (isCredentialReference(value, layout)) continue
+      if (literalHeader(auth.key, auth.value, layout)) {
+        reportSecret(i)
+        continue
+      }
+      // A link in a header can contain a secret without being an MCP destination.
+      if (/^(?:https?|wss?):\/\//i.test(value)) {
+        inspectRemoteUrl(value, at, add, layout, 'header')
+        continue
+      }
+    } else if (auth) {
+      const checked = serializedCredentials(auth.value, layout, auth.kind)
+      if (checked.invalid) invalid = true
+      if (checked.literal) reportSecret(i)
+      if (!checked.invalid || checked.literal) continue
+    }
+    const token = network.oauthUrl?.index === i
+    const endpoint = token ? network.oauthUrl : network.upstream?.index === i ? network.upstream : undefined
     const url = endpoint ? argument(endpoint.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
-    if (!headerValue && /^(?:https?|wss?):\/\//i.test(url)) {
+    if (/^(?:https?|wss?):\/\//i.test(url)) {
       inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp')
       continue
     }
@@ -322,15 +367,8 @@ export function checkArguments(
     const candidate = separate ? argument(args[i + 1] ?? '') : flag?.[1]
     const flagValue = separate && /^--?[\w-]+(?:=|$)/.test(candidate ?? '') ? undefined : candidate
     const value = flagValue || assignment.exec(arg)?.[1] || inlineFlag.exec(arg)?.[1]
-    if (!value && !headerValue && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
-    const index = separate && flagValue ? i + 1 : i
-    // A raw token may also be the value of the preceding flag.
-    if (index === lastSecretIndex) continue
-    lastSecretIndex = index
-    add('HIGH', 'ARG_SECRET', index === i ? at : '.args[' + index + ']',
-      value && isCredentialReference(value.trim()) ? expansion :
-        'A secret argument can appear in process listings. Move it out of argv.',
-      { value: MASK })
+    if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
+    reportSecret(separate && flagValue ? i + 1 : i, Boolean(value && isCredentialReference(value.trim())))
   }
   return invalid
 }

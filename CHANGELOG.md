@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Check [Qwen Code OAuth settings](docs/scanning.md#oauth-endpoints) and [bridge credentials](docs/scanning.md#bridge-credentials). Plaintext credentials and insecure remote URLs can now produce HIGH findings. Malformed inline authentication JSON can make a scan incomplete. Compare additional bridge destinations in [baselines](docs/policy.md#how-changes-are-matched) and honor explicit Node proxy overrides.
+
 - Apply [tool visibility before automatic approval](docs/scanning.md#tool-approval-settings) in Roo Code and honor each supported client's approval settings even when they grant nothing. The optional [inventory summary](docs/reporting.md#tool-permission-summary) separates blocked tools, automatic approvals, explicit prompts and client-dependent decisions. Review older v1 baselines before comparing these permissions.
 
 - Expand [tool-list instruction checks](docs/scanning.md#tool-list-snapshots) to selected Japanese, Simplified Chinese and Spanish patterns, distinguish supported negated and explanatory quoted mentions, and inspect nested schema-valued draft-07 `dependencies`. The existing review warning remains a pattern-based signal.

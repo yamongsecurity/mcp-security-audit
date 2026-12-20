@@ -45,8 +45,8 @@
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `DB_PASSWORD` | HIGH | 启动参数或环境变量中的数据库或消息服务 URI 含有明文密码。无论环境变量名称如何，都会检查连接字符串。请移除密码并使用服务支持的凭据提供程序。同一环境变量不会重复计入 `ENV_CREDENTIALS`。 |
-| `ARG_SECRET` | HIGH | 命令参数中的令牌、密钥或授权头可能出现在进程列表中。扫描器识别为 `mcp-proxy` 的命令若使用独立参数 `--headers NAME VALUE` 或 `-H NAME VALUE` 传递凭据，也会触发此规则。不要通过命令参数传递秘密。 |
-| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、OpenCode 远程配置中的 `oauth.clientSecret` 或 `oauth.client_secret`，或 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。OpenCode 请求头和 OAuth 秘密字段中的完整 `{env:NAME}` 或 `{file:PATH}` 会按引用处理。LibreChat 普通请求头中的 `customUserVars` 变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)也会被识别。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
+| `ARG_SECRET` | HIGH | 命令参数中的令牌、密钥或授权头可能出现在进程列表中。还检查 Supergateway 的 `--oauth2Bearer`、`--oauthClientSecret`，mcpo 的 `-k` 和远程连接的 `--header` JSON，mcp-remote 的 `--header NAME:VALUE` 和 `--static-oauth-client-info` JSON 中的 `client_secret`，以及 mcp-proxy-for-aws、mcp-proxy-for-aws-cli 的 `--header NAME=VALUE`。扫描器识别为 `mcp-proxy` 的命令若使用独立参数 `--headers NAME VALUE` 或 `-H NAME VALUE` 传递凭据，也会触发此规则。完整的请求头或内嵌 JSON 变量引用不按明文凭据处理。 | 不要通过命令参数传递秘密。直接接收密钥的选项即使使用变量引用也会触发 HIGH，因为客户端启动时可能将其展开到参数中。请求头和 JSON 中的引用仅在客户端支持时才可用。 |
+| `REMOTE_SECRET` | HIGH | 远程 URL、HTTP 头、Continue 的 `apiKey`、[RAGFlow 的 `authorization_token` 或请求头引用变量](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI 和 Qwen Code 的 `oauth.clientSecret`、OpenCode 远程配置中的 `oauth.clientSecret` 或 `oauth.client_secret`，以及 LibreChat 的 `oauth.client_secret`、`oauth_headers`、管理员来源 `apiKey.key` 中含有明文凭据。移除明文并使用客户端支持的凭据引用。OpenCode 请求头和 OAuth 秘密字段中的完整 `{env:NAME}` 或 `{file:PATH}` 会按引用处理。LibreChat 普通请求头中的 `customUserVars` 变量（如 `{{TOKEN}}`）以及 [OpenID 和 Microsoft Graph 令牌引用](../scanning.md#librechat-token-references)也会被识别。请确认接收令牌的服务器可信。未知引用仍会触发警告。扫描器不会解析引用值。 |
 | `ENV_CREDENTIALS` | INFO | 环境变量名称像是凭据，值可能为字面量。确认来源，并使用客户端支持的凭据引用。报告会显示变量名，因此分享前应复核。 |
 | `AUTO_APPROVE` | HIGH / WARN | 检查各客户端对应的 `autoApprove`、`alwaysAllow`，Gemini CLI 和 Qwen Code 的 `trust: true`，以及 Codex 的 `approve`。全局批准或批准 `writeFile` 等高风险操作时为 HIGH，仅批准普通工具时为 WARN。先应用允许和拒绝列表，Roo Code 的 `disabledTools` 项不计入批准风险。实际工作区信任状态和 Roo 的全局批准开关无法从配置文件确认。请查看[客户端工具可用性和批准优先级](../scanning.md#tool-approval-settings)。 |
 | `FILESYSTEM_SCOPE` | HIGH | 路径包含根目录、整个用户目录、SSH 密钥，以及可能保存 Git 凭据的 `~/.git-credentials` 或 `~/.config/git`。也检查[支持的客户端语法](../scanning.md#xdg-git-credential-paths)中以 `/git` 或 `/git/credentials` 结尾的 XDG 引用。只授予必要的项目子目录。 |
@@ -71,9 +71,9 @@ Deno 的 `-W` 是 `--allow-write` 的别名。不受限的写入权限为 WARN�
 | 规则 | 级别 | 触发条件与建议 |
 | --- | --- | --- |
 | `UNPINNED` | WARN | 包版本或容器目标未固定。使用精确版本，优先核验镜像摘要。固定版本仍需定期更新。 |
-| `INSECURE_REMOTE_URL` | HIGH | MCP 使用非回环 HTTP 或 WS，或 Gemini CLI、LibreChat 的 [OAuth 授权或令牌地址](../scanning.md#oauth-endpoints)使用非回环 HTTP。OAuth 使用 HTTPS，MCP 使用 HTTPS 或 WSS。URL 中的明文凭据也会触发 `REMOTE_SECRET`。登录回调不属于 OAuth 端点。 |
+| `INSECURE_REMOTE_URL` | HIGH | MCP 使用非回环 HTTP 或 WS，或 Gemini CLI、Qwen Code、LibreChat 的 [OAuth 授权或令牌地址](../scanning.md#oauth-endpoints)使用非回环 HTTP。OAuth 使用 HTTPS，MCP 使用 HTTPS 或 WSS。URL 中的明文凭据也会触发 `REMOTE_SECRET`。登录回调不属于 OAuth 端点。 |
 | `TLS_DISABLED` | HIGH | 检查 Node、Python、Git，mcp-proxy 的 `--no-verify-ssl` / `--verify-ssl false`，Playwright MCP 的 `--ignore-https-errors`，以及 Docker 或 Podman 明确传入的 TLS 环境变量。移除设置并配置可信证书。扫描器不执行 TLS 握手。 |
-| `PROXY_REVIEW` | WARN | [`--require-proxy` 的代理变量缺失检查](../scanning.md#proxy-checks)适用于指定的 Node 工具和自定义 Node 启动。直接运行 Python 脚本时仍会对 `NO_PROXY=*` 发出警告。 Node 中独立的 `*` 条目会绕过所有目标，小写 `no_proxy` 优先。`--enable-proxy` 仅对 mcp-remote 生效。配置不能证明实际通信路径。 |
+| `PROXY_REVIEW` | WARN | [`--require-proxy` 的代理变量缺失检查](../scanning.md#proxy-checks)适用于指定的 Node 工具和自定义 Node 启动。直接运行 Python 脚本时仍会对 `NO_PROXY=*` 发出警告。在 Node 中，命令行选项优先于 `NODE_OPTIONS`，而 `NODE_OPTIONS` 优先于 `NODE_USE_ENV_PROXY`；因此 `--no-use-env-proxy` 会禁用环境代理。独立的 `*` 条目会绕过所有目标，小写 `no_proxy` 优先。`--enable-proxy` 仅对 mcp-remote 生效。配置不能证明实际通信路径。 |
 | `WILDCARD_BIND` | WARN | 支持的监听模式显式绑定到 `0.0.0.0` 或 `::`。仅本机访问时使用 `127.0.0.1` 或 `::1`。旧基线可能没有监听范围，首次比较时会报告权限扩大。该规则不能判断端口是否可从其他机器访问，也不验证认证状态。 |
 
 监听地址规则只检查受支持模式中明确声明的通配地址。不会推断默认监听地址，也不会读取其他配置文件或检查防火墙、代理及认证。

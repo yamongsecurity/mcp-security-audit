@@ -29,7 +29,7 @@ export interface Launch {
   denoAllIndex?: number
   denoWriteIndex?: number
   denoWrites?: boolean
-  useEnvProxy?: boolean
+  proxyFlag?: { enabled: boolean, index: number }
   scriptIndex?: number
   inlineIndex?: number
   shellCommand?: string
@@ -149,6 +149,33 @@ const nodeValueFlags = new Set([
   '-r', '--require', '--import', '--loader', '--experimental-loader', '--env-file',
   '--env-file-if-exists', '--conditions', '-C', '--inspect-port', '--title',
 ])
+
+function proxyFlag(flag: string) {
+  const normalized = flag.replaceAll('_', '-')
+  if (normalized === '--use-env-proxy') return true
+  if (normalized === '--no-use-env-proxy') return false
+}
+
+// NODE_OPTIONS uses spaces and double quotes, with escapes inside quotes.
+// A proxy flag inside a title or other option value is data.
+export function nodeOptionsProxy(options: string) {
+  if (!options.includes('proxy')) return
+  let enabled: boolean | undefined
+  let quoted = false, skip = false, word = ''
+  for (let i = 0; i <= options.length; i++) {
+    const c = options[i]
+    if (quoted && c === '\\') word += options[++i] ?? ''
+    else if (c === '"') quoted = !quoted
+    else if (i === options.length || (c === ' ' && !quoted)) {
+      if (!word) continue
+      if (!skip) enabled = proxyFlag(word) ?? enabled
+      skip = !skip && nodeValueFlags.has(word)
+      word = ''
+    } else word += c
+  }
+  return quoted ? undefined : enabled
+}
+
 const bunValueFlags = new Set([
   '--cwd', '--env-file', '--config', '-c', '--preload', '--require', '--import', '-r', '--title',
 ])
@@ -211,7 +238,10 @@ function scriptLaunch(runner: string, args: string[], start: number): Launch {
         if (flag === key) i++
       } else if (!bunSwitches.has(key)) return base
     }
-    if (node && flag === '--use-env-proxy') base.useEnvProxy = true
+    if (node) {
+      const enabled = proxyFlag(flag)
+      if (enabled !== undefined) base.proxyFlag = { enabled, index: i }
+    }
     if (node && nodeValueFlags.has(flag)) i++
     if (python && (flag === '-W' || flag === '-X')) i++
     if (uv && uvValueFlags.has(flag)) i++

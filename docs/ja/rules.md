@@ -53,8 +53,8 @@
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
 | `DB_PASSWORD` | HIGH | 起動引数または環境変数に含まれるデータベースやメッセージブローカーの接続 URI に平文パスワードがあります。環境変数名に関係なく検査します。パスワードを取り除き、対応する資格情報プロバイダーを使用します。同じ環境変数を `ENV_CREDENTIALS` として重複集計しません。 |
-| `ARG_SECRET` | HIGH | `--token`、認証ヘッダー、トークン代入、またはスキャナーが `mcp-proxy` と認識したコマンドの `--headers NAME VALUE`・`-H NAME VALUE` に分けて指定した認証情報は、プロセス一覧に表示される恐れがあります。プロセス一覧に露出しない認証方法を使用します。秘密フラグに環境変数参照を渡す場合も展開後の引数に残る可能性があります。 |
-| `REMOTE_SECRET` | HIGH | URL やヘッダーの資格情報、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダー参照変数](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI `oauth.clientSecret`、OpenCode のリモート設定にある `oauth.clientSecret`・`oauth.client_secret`、LibreChat の `oauth.client_secret`・`oauth_headers`・管理者指定 `apiKey.key` の平文を検出します。実値を削除してください。OpenCode の `{env:NAME}` と `{file:PATH}` の完全な参照はヘッダーと OAuth 秘密フィールドで参照として扱います。LibreChat の通常のヘッダーでは、`customUserVars` で宣言した `{{TOKEN}}` などの変数と、[OpenID および Microsoft Graph のトークン参照](../scanning.md#librechat-token-references)を認識します。トークンの送信先が信頼できるか確認してください。不明な参照を安全とはみなしません。値の解決は行いません。 |
+| `ARG_SECRET` | HIGH | `--token`、認証ヘッダー、トークン代入に加え、Supergateway の `--oauth2Bearer`・`--oauthClientSecret`、mcpo の `-k` とリモート接続用 `--header` JSON、mcp-remote の `--header NAME:VALUE` と `--static-oauth-client-info` 内の `client_secret`、mcp-proxy-for-aws・mcp-proxy-for-aws-cli の `--header NAME=VALUE` は、資格情報がプロセス一覧に表示される恐れがあります。認識した `mcp-proxy` の `--headers NAME VALUE`・`-H NAME VALUE` も検査します。ヘッダーや埋め込み JSON 内の完全な参照は平文値として扱いません。 | 認証情報を引数から移してください。秘密値を直接受け取るオプションは参照値でも HIGH になります。起動時に実値へ展開され、引数に残る可能性があるためです。ヘッダーや埋め込み JSON の参照は、クライアントが対応する場合に限り使用してください。 |
+| `REMOTE_SECRET` | HIGH | URL やヘッダーの資格情報、Continue の `apiKey`、[RAGFlow の `authorization_token` やヘッダー参照変数](../scanning.md#ragflow-and-weknora)、Codex `oauth.client_secret`、Gemini CLI・Qwen Code の `oauth.clientSecret`、OpenCode のリモート設定にある `oauth.clientSecret`・`oauth.client_secret`、LibreChat の `oauth.client_secret`・`oauth_headers`・管理者指定 `apiKey.key` の平文を検出します。実値を削除してください。OpenCode の `{env:NAME}` と `{file:PATH}` の完全な参照はヘッダーと OAuth 秘密フィールドで参照として扱います。LibreChat の通常のヘッダーでは、`customUserVars` で宣言した `{{TOKEN}}` などの変数と、[OpenID および Microsoft Graph のトークン参照](../scanning.md#librechat-token-references)を認識します。トークンの送信先が信頼できるか確認してください。不明な参照を安全とはみなしません。値の解決は行いません。 |
 | `ENV_CREDENTIALS` | INFO | `API_KEY=demo` など、認証情報らしい環境変数名と値を検出します。値は評価しません。クライアントが対応する秘密参照を使い、レポートに残るキー名を確認します。 |
 
 ## アクセス範囲と承認
@@ -84,9 +84,9 @@ Deno の `-W` は `--allow-write` の別名です。制限のない書き込み�
 
 | ルール | 深刻度 | 検出と対応 |
 |---|---|---|
-| `INSECURE_REMOTE_URL` | HIGH | MCP がループバック以外の宛先で HTTP / WS を使う場合、または Gemini CLI・LibreChat の [OAuth 承認・トークン URL](../scanning.md#oauth-endpoints)が非ループバック HTTP の場合に警告します。MCP には HTTPS / WSS、OAuth には HTTPS を使います。URL に平文の認証情報があれば `REMOTE_SECRET` も発生します。ログインコールバックは対象外です。 |
+| `INSECURE_REMOTE_URL` | HIGH | MCP がループバック以外の宛先で HTTP / WS を使う場合、または Gemini CLI・Qwen Code・LibreChat の [OAuth 承認・トークン URL](../scanning.md#oauth-endpoints)が非ループバック HTTP の場合に警告します。MCP には HTTPS / WSS、OAuth には HTTPS を使います。URL に平文の認証情報があれば `REMOTE_SECRET` も発生します。ログインコールバックは対象外です。 |
 | `TLS_DISABLED` | HIGH | Node、Python、Git の設定、mcp-proxy の `--no-verify-ssl` / `--verify-ssl false`、Playwright MCP の `--ignore-https-errors`、コンテナへ明示的に渡した関連環境変数を検出します。設定を外し、信頼する証明書を設定します。 |
-| `PROXY_REVIEW` | WARN | [`--require-proxy` の環境変数の不足チェック](../scanning.md#proxy-checks)は対象の Node ツールと独自の Node 起動に適用します。Python スクリプトの直接実行でも `NO_PROXY=*` は警告します。 Node では独立した `*` が全宛先を迂回し、小文字の `no_proxy` が優先されます。`--enable-proxy` は mcp-remote に限り認識します。実際の経路は設定から断定できません。 |
+| `PROXY_REVIEW` | WARN | [`--require-proxy` の環境変数の不足チェック](../scanning.md#proxy-checks)は対象の Node ツールと独自の Node 起動に適用します。Python スクリプトの直接実行でも `NO_PROXY=*` は警告します。Node では、Node のコマンドラインオプション、`NODE_OPTIONS`、`NODE_USE_ENV_PROXY` の順に優先されます。`--no-use-env-proxy` は環境プロキシを無効にします。独立した `*` は全宛先を迂回し、小文字の `no_proxy` が優先されます。`--enable-proxy` は mcp-remote に限り認識します。実際の経路は設定から断定できません。 |
 | `WILDCARD_BIND` | WARN | 対応するリスナーが `0.0.0.0` または `::` へ明示的に bind します。ローカルのみなら `127.0.0.1` または `::1` を指定してください。旧 baseline に受信範囲がない場合、初回比較で権限拡大が報告されます。外部到達性や認証状態は確認しません。 |
 
 ## コンテナ

@@ -45,7 +45,9 @@ For a first run, use `--path` to keep the scope small. Without explicit inputs, 
 | A script or unrecognized package launched through `node`, `npm`, `npx`, `pnpm`, `pnpx`, `yarn`, `bun`, `bunx`, `tsx` or `ts-node` | WARN | When proxy variables are present and opt-in is missing |
 | Other recognized packages, direct Python scripts and other launchers | No missing-variable check | None |
 
-The scanner looks for Node opt-in through `NODE_USE_ENV_PROXY=1`, `--use-env-proxy` in `NODE_OPTIONS` or a recognized Node flag. It also accepts `--enable-proxy` on `mcp-remote` only. Opt-in cannot supply a missing proxy address. For example, with an empty environment, `node server.js` gains a WARN under `--require-proxy` and `python3 server.py` stays quiet.
+For Node, the last `--use-env-proxy` or `--no-use-env-proxy` before the script takes priority over [flags in `NODE_OPTIONS`](https://nodejs.org/docs/latest-v24.x/api/cli.html#node_optionsoptions), then `NODE_USE_ENV_PROXY=1`. The scanner recognizes [underscore spellings and negation](https://github.com/nodejs/node/blob/v24.21.0/src/node_options-inl.h#L369-L380). A flag inside a quoted title or after the script does not change Node's setting. Check that the installed runtime supports these flags.
+
+Only `mcp-remote` has a separate [`--enable-proxy` switch](https://github.com/punkpeye/mcp-remote/blob/a59993b3012a0972a9c9a3d2ae9588e26834ebcb/src/lib/utils.ts#L3210-L3217) in this check. A header option's value cannot turn it on. Opt-in cannot supply a missing proxy address. For example, with an empty environment, `node server.js` gains a WARN under `--require-proxy` and `python3 server.py` stays quiet.
 
 A wildcard bypass is a separate reason for a warning, even on Python. For the named targets and Node launchers above, any standalone `*` entry in a comma-separated list counts and nonempty `no_proxy` takes precedence over `NO_PROXY`. For other launchers and explicit container environment values, the whole value must be `*`. Only one proxy warning is reported per declaration. A bypass takes priority over a missing address, then a missing opt-in.
 
@@ -222,16 +224,19 @@ The scanner checks database and message broker URIs in the server's configured e
 
 A literal password in the URI's user information or a `password` or `passwd` query parameter triggers `DB_PASSWORD` (HIGH) regardless of the variable name. A password-free URI or a complete password reference does not. The scanner reports one such finding per server environment. Repository SARIF points to the first affected variable. Other variables with credential-like names remain in the `ENV_CREDENTIALS` (INFO) summary.
 
-### Gemini CLI and LibreChat credentials
+<a id="gemini-cli-and-librechat-credentials"></a>
 
-Default discovery checks Gemini CLI's `~/.gemini/settings.json` and `./.gemini/settings.json`, and a project `./librechat.yaml`. Use `--workspace .` to include supported nested project settings. Passing these conventional paths with `--path` also applies the credential checks to remote entries under `mcpServers`. The inventory client label stays `null` unless you select a profile. For a renamed or copied file, specify the profile explicitly.
+### Gemini CLI, Qwen Code and LibreChat credentials
+
+Default discovery checks Gemini CLI's `~/.gemini/settings.json` and `./.gemini/settings.json`, Qwen Code's `~/.qwen/settings.json` and `./.qwen/settings.json`, and a project `./librechat.yaml`. Use `--workspace .` to include supported nested project settings. Passing these conventional paths with `--path` also applies the credential checks to remote entries under `mcpServers`. The inventory client label stays `null` unless you select a profile. For a renamed or copied file, specify the profile explicitly.
 
 ```sh
 node scanner/check-mcp-posture.mjs --client gemini-cli --path ./settings.json --inventory
+node scanner/check-mcp-posture.mjs --client qwen-code --path ./settings.json --inventory
 node scanner/check-mcp-posture.mjs --client librechat --path ./librechat.yaml --inventory
 ```
 
-The scanner reports literal Gemini CLI `oauth.clientSecret` values and LibreChat `oauth.client_secret`, credential-bearing `oauth_headers` and `apiKey.key` when `apiKey.source` is `admin`. A malformed credential field produces `INVALID_ENTRY` and exit code 2. The report keeps findings from readable fields.
+The scanner reports literal `oauth.clientSecret` values in Gemini CLI and Qwen Code. In LibreChat, it checks `oauth.client_secret`, credential-bearing `oauth_headers` and `apiKey.key` when `apiKey.source` is `admin`. A malformed credential field produces `INVALID_ENTRY` and exit code 2. The report keeps findings from readable fields.
 
 In ordinary LibreChat headers, `X-Auth-Token: '{{NAME}}'` and `Authorization: 'Bearer {{NAME}}'` count as references when the same server declares `NAME` in `customUserVars` with a title and description. An undeclared name or extra literal text still triggers the warning. OAuth fields accept documented `{{LIBRECHAT_USER_*}}` placeholders. The scanner never looks up credential values, accesses an account or contacts a server.
 
@@ -255,13 +260,14 @@ The entire credential must match the reference exactly. A misspelled name or an 
 
 ### OAuth endpoints
 
-A remote server can use HTTPS for MCP and still declare an insecure OAuth endpoint. The scanner checks Gemini CLI `oauth.authorizationUrl` and `oauth.tokenUrl`, and LibreChat `oauth.authorization_url` and `oauth.token_url`, separately from the server URL. A non-loopback HTTP authorization or token endpoint triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers). A literal credential in one of those URLs also triggers `REMOTE_SECRET` (HIGH). A complete scan with a HIGH finding exits 1. Use HTTPS and a supported credential reference. OAuth authorization and token endpoints require TLS. [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-3.1) describes authorization endpoint security and [section 3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2) requires TLS for token requests.
+A remote server can use HTTPS for MCP and still declare an insecure OAuth endpoint. The scanner checks `oauth.authorizationUrl` and `oauth.tokenUrl` in Gemini CLI and Qwen Code, and `oauth.authorization_url` and `oauth.token_url` in LibreChat, separately from the server URL. A non-loopback HTTP authorization or token endpoint triggers [`INSECURE_REMOTE_URL` (HIGH)](rules.md#connections-and-containers). A literal credential in one of those URLs also triggers `REMOTE_SECRET` (HIGH). A complete scan with a HIGH finding exits 1. Use HTTPS and a supported credential reference. OAuth authorization and token endpoints require TLS. [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-3.1) describes authorization endpoint security and [section 3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2) requires TLS for token requests.
 
 The scanner checks declared authorization and token URLs even if automatic authentication is disabled. Browser callbacks such as `redirect_uri: http://localhost:3080/callback` are not authorization endpoints. It does not follow redirects, discover endpoints or resolve environment variables. It cannot confirm whether the client accepts the configuration or sends a token.
 
 An unparseable URL or a variable standing in for the entire URL or host, such as `${TOKEN_URL}` or `http://${HOST}/token`, yields no transport finding. A non-string authorization or token URL produces `INVALID_ENTRY` and exit code 2. Findings from readable fields remain visible.
 
 - Gemini CLI [checks both configured OAuth URLs](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-provider.ts#L466-L511) and [rejects non-loopback HTTP](https://github.com/google-gemini/gemini-cli/blob/81145bcc7a6daa5eb0d9eae4a618356f3030b290/packages/core/src/mcp/oauth-utils.ts#L187-L217) during authentication.
+- Qwen Code accepts [explicit OAuth fields](https://github.com/QwenLM/qwen-code/blob/f8785f77630c9137403f4131f2453bfd65bd2f07/docs/developers/tools/mcp-server.md#L192-L199) for remote `url` or `httpUrl` entries. Its [token exchange](https://github.com/QwenLM/qwen-code/blob/f8785f77630c9137403f4131f2453bfd65bd2f07/packages/core/src/mcp/oauth-provider.ts#L1028-L1058) can use a client secret.
 - LibreChat [resolves YAML environment references before checking the URL](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/data-provider/src/mcp.ts#L41-L53). Its [OAuth address checks](https://github.com/LibreChat-AI/LibreChat/blob/b3701195f68d16235f869d5ad83e0fd2b5adffb7/packages/api/src/mcp/oauth/handler.ts#L1601-L1630) can also reject blocked destinations.
 
 ### Listeners, bridges and TLS settings
@@ -307,6 +313,21 @@ node scanner/check-mcp-posture.mjs --client sim --path ./remote.json --inventory
 **Hugging Face Chat UI v0.10.0.** Supply the [administrator's `MCP_SERVERS` array](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/server/mcp/registry.ts) with a header map, or an array of [custom URL entries](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/components/mcp/AddServerForm.svelte#L76-L105) with `headers` as `{key, value}` pairs. Repeated header names in a pair list, ignoring case, yield `INVALID_ENTRY`. A server list alone cannot establish [which servers a browser selected](https://github.com/huggingface/chat-ui/blob/cac5329f4c7f95cffc2988546c34a12b1730969f/src/lib/stores/mcpServers.ts#L16-L65).
 
 **Sim.** Supply [Edit JSON](https://github.com/simstudioai/sim/blob/e3a18671fdd71a18a9221c195d1f5186d3955644/apps/docs/content/docs/agents/mcp.mdx#L27-L45) with a direct `url` and optional `headers`, or a named `mcpServers` map. The scanner reviews every declared URL. The editor imports only the first map entry. Command configurations are unsupported. A saved secret reference like `Bearer {{MCP_TOKEN}}` stays unresolved. The report does not cover workspace membership, organization policy or OAuth state.
+
+### Bridge credentials
+
+The scanner checks credentials written in arguments for the selected executable. A matching option on an unrelated program does not select a bridge parser. General argument and URL checks still apply. The scanner never runs a header command, reads a referenced file, looks up an AWS profile or tests a connection.
+
+| Bridge | What the scanner reads |
+| --- | --- |
+| [`mcpo`](https://github.com/open-webui/mcpo/blob/355e38bfa341099088af3a8e986dbc605a70e6ad/src/mcpo/__init__.py#L25-L89) | `-k` or `--api-key` protects the listener. With `--type` or `--server-type` set to `sse` or [a Streamable HTTP spelling](https://github.com/open-webui/mcpo/blob/355e38bfa341099088af3a8e986dbc605a70e6ad/src/mcpo/utils/main.py#L80-L84), `--header` or `-H` supplies a [JSON header map for the first URL after `--`](https://github.com/open-webui/mcpo/blob/355e38bfa341099088af3a8e986dbc605a70e6ad/src/mcpo/main.py#L911-L934). This header check excludes stdio and `--config` mode. |
+| [MCP Proxy for AWS](https://github.com/aws/mcp-proxy-for-aws/blob/618fe37835207c9a7bf67b6b7ccf449a051d6b3e/README.md#L52-L67) | `mcp-proxy-for-aws` and `mcp-proxy-for-aws-cli` accept a positional URL and repeated [`--header NAME=VALUE` arguments](https://github.com/aws/mcp-proxy-for-aws/blob/618fe37835207c9a7bf67b6b7ccf449a051d6b3e/mcp_proxy_for_aws/cli.py#L84-L130). `--metadata` supplies request metadata. A literal secret can be exposed in argv even when the bridge rejects a reserved header. |
+| Supergateway | [`--oauth2Bearer`](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/src/cliOptions.ts#L114-L130) supplies a bearer token. [`--oauthClientSecret`](https://github.com/supercorp-ai/supergateway/blob/751ef64fcfb1dedb5c325d84cb11b39a93ec5481/src/cliOptions.ts#L187-L196) supplies a secret directly. `--oauthClientSecretFile` names a file. |
+| `mcp-remote` | [`--static-oauth-client-info`](https://github.com/punkpeye/mcp-remote/blob/a59993b3012a0972a9c9a3d2ae9588e26834ebcb/src/lib/utils.ts#L3353-L3364) can contain inline JSON with `client_secret` or name an `@file`. The scanner checks [`--token-endpoint` and `--authorization-server`](https://github.com/punkpeye/mcp-remote/blob/a59993b3012a0972a9c9a3d2ae9588e26834ebcb/src/lib/utils.ts#L3401-L3448) as OAuth URLs. It accounts for [`--header NAME:VALUE` and other header options before the server URL](https://github.com/punkpeye/mcp-remote/blob/a59993b3012a0972a9c9a3d2ae9588e26834ebcb/src/lib/utils.ts#L3129-L3164). |
+
+Literal authorization headers and inline OAuth secrets trigger `ARG_SECRET` (HIGH). Complete references in these headers and JSON fields do not count as literal credentials. Flags taking a secret directly, such as `--oauth2Bearer`, still warn for references because expansion can expose the value in process listings. Malformed inline JSON, a non-object, a non-string header value or a non-string `client_secret` produces `INVALID_ENTRY` and exit code 2. Checks on readable fields continue. For `mcp-proxy` and MCP Proxy for AWS, a link in a header can expose a URL credential without selecting an MCP destination.
+
+[Baseline comparison](policy.md#how-changes-are-matched) tracks the remote MCP destination. OAuth URLs are outside the destination comparison. Verify the installed version's options before relying on a setting.
 
 ### `mcp-proxy` command-line headers
 
