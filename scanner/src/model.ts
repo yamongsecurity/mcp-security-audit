@@ -38,7 +38,7 @@ export interface RemoteAuth {
   invalid?: boolean
   clientSecret?: { key: 'clientSecret' | 'client_secret', value: string }
   endpoints?: { key: 'authorizationUrl' | 'authorization_url' | 'tokenUrl' | 'token_url', value: string }[]
-  adminKey?: string
+  adminKey?: { value: string, header: boolean }
   bearerTokenEnvVar?: string
   envHttpHeaders?: Record<string, string>
   oauthHeaders?: Record<string, string>
@@ -65,7 +65,8 @@ export interface Server {
 export type Severity = 'HIGH' | 'WARN' | 'INFO'
 
 export interface FindingDetails {
-  riskContext?: 'BROAD_FILE_APPROVAL' | 'UNPINNED_WRITE' | 'CLEARTEXT_CREDENTIAL' | 'NEW_TARGET_CREDENTIAL'
+  riskContext?: 'BROAD_FILE_APPROVAL' | 'BROAD_DIRECTORY_APPROVAL' | 'UNPINNED_WRITE' | 'UNPINNED_PRIVILEGED' |
+    'CLEARTEXT_CREDENTIAL' | 'TLS_DISABLED_CREDENTIAL' | 'NEW_TARGET_CREDENTIAL'
   value?: '<redacted>'
   count?: number
   keys?: string[]

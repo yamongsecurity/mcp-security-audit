@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expand [combined risk explanations](docs/rules.md#combined-risk-context) from four to seven. Review automatically approved directory access, privileged launches of unpinned images and credentials on HTTPS bridges with certificate verification disabled. Existing cleartext and new-target findings now account for recognized bridge credentials. Rule counts, severities, exit codes and baseline identities stay the same.
+
 - Check [Qwen Code OAuth settings](docs/scanning.md#oauth-endpoints) and [bridge credentials](docs/scanning.md#bridge-credentials). Plaintext credentials and insecure remote URLs can now produce HIGH findings. Malformed inline authentication JSON can make a scan incomplete. Compare additional bridge destinations in [baselines](docs/policy.md#how-changes-are-matched) and honor explicit Node proxy overrides.
 
 - Apply [tool visibility before automatic approval](docs/scanning.md#tool-approval-settings) in Roo Code and honor each supported client's approval settings even when they grant nothing. The optional [inventory summary](docs/reporting.md#tool-permission-summary) separates blocked tools, automatic approvals, explicit prompts and client-dependent decisions. Review older v1 baselines before comparing these permissions.

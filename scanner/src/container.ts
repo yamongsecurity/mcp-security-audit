@@ -133,6 +133,7 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
   }
   // Parse the host options once. Values and server arguments can look like flags.
   const containerOptions: ContainerOption[] = []
+  let privilegedIndex: number | undefined
   const containerEnv: Launch['containerEnv'] = new Map()
   let i = first
   for (; i < args.length; i++) {
@@ -163,6 +164,8 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
       }
     }
     const access = containerAccess(runner, key, value, syntax)
+    // Keep all option findings, but only the last switch can establish a combination.
+    if (key === '--privileged') privilegedIndex = access?.kind === 'privileged' ? index : undefined
     if (access) containerOptions.push({ ...access, index, valueIndex: i })
   }
   const image = args[i] || ''
@@ -181,6 +184,7 @@ export function parseContainerLaunch(runner: string, args: string[], start: numb
     floating,
     offset: i + 1,
     containerOptions,
+    privilegedIndex,
     containerEnv,
   }
 }

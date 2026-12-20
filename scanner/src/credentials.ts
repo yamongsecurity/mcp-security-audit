@@ -56,6 +56,10 @@ function credentialHeader(key: string, value: string) {
   return sensitive.test(key) || /^(?:Bearer|Basic|Token)\s+\S/i.test(value) || knownTokenLiteral.test(value)
 }
 
+function headerBinding(key: string, value: string, layout?: Layout) {
+  return Boolean(value.trim() && !masked(value, layout) && credentialHeader(key, credentialValue(value.trim(), layout)))
+}
+
 function literalHeader(key: string, value: string, layout?: Layout) {
   if (masked(value, layout)) return false
   const v = credentialValue(value.trim(), layout)
@@ -64,7 +68,8 @@ function literalHeader(key: string, value: string, layout?: Layout) {
 
 // A JSON argument occupies one source value. Keep checking its shape after
 // a match, and keep a visible credential even if a sibling is invalid.
-function serializedCredentials(raw: string, layout?: Layout, kind: 'headers' | 'clientInfo' = 'headers') {
+function serializedCredentials(raw: string, layout?: Layout, kind: 'headers' | 'clientInfo' = 'headers'):
+  { invalid: boolean, literal: boolean, binding?: boolean } {
   // mcp-remote reads @file itself. Never open a file mentioned inside argv.
   if (kind === 'clientInfo' && raw.startsWith('@')) return { invalid: false, literal: false }
   if (masked(raw, layout) || valueReference(credentialValue(raw.trim(), layout), layout))
@@ -81,11 +86,14 @@ function serializedCredentials(raw: string, layout?: Layout, kind: 'headers' | '
   }
   let invalid = false
   let literal = false
+  let binding = false
   for (const [key, value] of Object.entries(data)) {
     if (typeof value !== 'string' || !key.trim()) invalid = true
-    if (typeof value === 'string' && literalHeader(key, value, layout)) literal = true
+    if (typeof value !== 'string') continue
+    if (literalHeader(key, value, layout)) literal = true
+    if (headerBinding(key, value, layout)) binding = true
   }
-  return { invalid, literal }
+  return { invalid, literal, binding: !invalid && binding }
 }
 
 export function checkNotionHeaders(raw: string, add: Add, layout?: Layout, index?: number) {
@@ -100,30 +108,36 @@ export function checkNotionHeaders(raw: string, add: Add, layout?: Layout, index
 
 // Inspect the stored value once per variable, even when many headers refer
 // to it. Never construct expanded headers or follow a second reference.
-function checkRagflowBindings(variables: Readonly<Record<string, unknown>>, headers: Server['headers'], add: Add) {
+function ragflowCredentials(variables: Readonly<Record<string, unknown>>, headers: Server['headers']) {
   const token = variables.authorization_token
-  if (typeof token === 'string' && literalHeader('Authorization', token))
-    add('HIGH', 'REMOTE_SECRET', '.authorization_token',
-      'Literal RAGFlow authorization token. Remove the token and keep exports private.', { value: MASK })
-
+  const tokenSet = typeof token === 'string' && Boolean(token.trim())
+  // An explicit headers object, even an empty one, replaces the token fallback.
+  let bound = headers === undefined && tokenSet
+  const tokenLiteral = tokenSet && literalHeader('Authorization', token)
+  let variable: string | undefined
   const bindings = new Map<string, boolean>()
   for (const [key, value] of Object.entries(headers ?? {})) {
     const match = /^(?:(Bearer|Basic|Token)\s+)?\$(?:([a-z_]\w*)|\{([a-z_]\w*)\})$/i.exec(value.trim())
     if (!match) continue
     const name = match[2] ?? match[3]
-    // The importer excludes these fields. The dedicated token is checked above.
-    if (['type', 'url', 'tools', 'headers', 'authorization_token'].includes(name) || !Object.hasOwn(variables, name)) continue
+    if (name === 'authorization_token') {
+      if (tokenSet) bound = true
+      continue
+    }
+    if (['type', 'url', 'tools', 'headers'].includes(name) || !Object.hasOwn(variables, name)) continue
     bindings.set(name, Boolean(match[1]) || sensitive.test(key) || bindings.get(name) === true)
   }
-  for (const [name, credentialHeader] of bindings) {
+  for (const [name, credential] of bindings) {
     const value = variables[name]
-    if (typeof value === 'string' && literalHeader(credentialHeader ? 'Authorization' : name, value)) {
-      add('HIGH', 'REMOTE_SECRET', '.variables',
-        'A RAGFlow header references a credential stored in the same server entry. Remove the literal value.',
-        { value: MASK }, name)
+    if (typeof value !== 'string') continue
+    const key = credential ? 'Authorization' : name
+    if (headerBinding(key, value)) bound = true
+    if (literalHeader(key, value)) {
+      variable = name
       break
     }
   }
+  return { bound, tokenLiteral, variable }
 }
 
 // Avoid matching "auth" in "author" or "sig" in "design".
@@ -242,10 +256,13 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
   // literal. Do not assign headers to one of several possible recipients.
   const fields = (['url', 'serverUrl', 'httpUrl'] as const).filter(key => server[key]?.trim())
   const direct = !server.command && fields.length === 1
-  const binding = direct && Boolean(auth?.bearerTokenEnvVar?.trim() ||
+  const ragflow = layout === 'ragflow' && server.ragflowVariables
+    ? ragflowCredentials(server.ragflowVariables, server.headers) : undefined
+  const key = auth?.adminKey?.value.trim()
+  const binding = direct && Boolean(auth?.bearerTokenEnvVar?.trim() || ragflow?.bound ||
+    (auth?.adminKey?.header && key) ||
     Object.entries(auth?.envHttpHeaders ?? {}).some(([key, value]) => sensitive.test(key) && value.trim()) ||
-    Object.entries(server.headers ?? {}).some(([key, value]) =>
-      value.trim() && !masked(value, layout) && credentialHeader(key, credentialValue(value.trim(), layout))) ||
+    Object.entries(server.headers ?? {}).some(([key, value]) => headerBinding(key, value, layout)) ||
     (layout === 'continue' && server.url && server.apiKey?.trim()))
   let remoteCredential = false
   for (const field of fields) {
@@ -270,7 +287,6 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
     )
   }
 
-  const key = auth?.adminKey?.trim()
   if (key && !reference.test(key))
     add('HIGH', 'REMOTE_SECRET', '.apiKey.key', 'Literal admin API key. Use an environment variable reference.', { value: MASK })
   if (auth?.oauthHeaders) checkHeaders(auth.oauthHeaders, '.oauth_headers', add, layout, auth)
@@ -278,19 +294,57 @@ export function checkEndpoints(server: Server, options: Options, add: Add, auth?
   if (layout === 'continue' && server.url && server.apiKey && literalHeader('Authorization', server.apiKey, layout))
     add('HIGH', 'REMOTE_SECRET', '.apiKey', 'Literal API key for a remote MCP server. Use a secret reference.', { value: MASK })
 
-  if (layout === 'ragflow' && server.ragflowVariables)
-    checkRagflowBindings(server.ragflowVariables, server.headers, add)
+  if (ragflow?.tokenLiteral)
+    add('HIGH', 'REMOTE_SECRET', '.authorization_token',
+      'Literal RAGFlow authorization token. Remove the token and keep exports private.', { value: MASK })
+  if (ragflow?.variable)
+    add('HIGH', 'REMOTE_SECRET', '.variables',
+      'A RAGFlow header references a credential stored in the same server entry. Remove the literal value.',
+      { value: MASK }, ragflow.variable)
 
   checkHeaders(server.headers, codex ? '.http_headers' : '.headers', add, layout, auth)
   return remoteCredential
 }
 
-function argumentHeader(arg: string) {
-  const header = arg.replace(/^(?:--header=|-H=?)/, '')
+function parseHeaderLine(header: string) {
   const colon = header.indexOf(':')
-  if (colon < 1) return false
+  if (colon < 1) return
   const name = header.slice(0, colon).trim()
-  return /^[\w-]+$/.test(name) && literalHeader(name, header.slice(colon + 1))
+  if (/^[\w-]+$/.test(name)) return { name, value: header.slice(colon + 1) }
+}
+
+function argumentHeader(arg: string) {
+  const header = parseHeaderLine(arg.replace(/^(?:--header=|-H=?)/, ''))
+  return header && literalHeader(header.name, header.value)
+}
+
+// Headers can follow the URL. Resolve the destination evidence first, then
+// report every original argument in order, including overridden literals.
+function bridgeHeaders(network: NetworkLaunch, env: Record<string, string>, layout?: Layout) {
+  const parsed = new Map<number, ReturnType<typeof serializedCredentials>>()
+  const headers = new Map<string, string>()
+  const token = network.bridge === 'mcp-proxy' ? env.API_ACCESS_TOKEN : network.bearer
+  let bound = [token, network.basicPassword].some(value => value && headerBinding('Authorization', value, layout))
+  for (const line of network.headerLines ?? []) {
+    const header = parseHeaderLine(line)
+    if (header) headers.set(header.name.toLowerCase(), header.value)
+  }
+  for (const [index, auth] of network.authArgs ?? []) {
+    if (auth.kind === 'headers') {
+      const result = serializedCredentials(auth.value, layout)
+      parsed.set(index, result)
+      bound = Boolean(result.binding)
+    } else if (auth.kind === 'header') {
+      const name = auth.key.toLowerCase()
+      // The AWS signer owns these fields regardless of the supplied value.
+      if (network.bridge === 'aws' && /^(authorization|date|x-amz-date|x-amz-security-token)$/.test(name)) continue
+      headers.set(name, auth.value)
+    }
+  }
+  for (const [key, value] of headers) {
+    if (headerBinding(key, value, layout)) bound = true
+  }
+  return { parsed, bound }
 }
 
 const passwordQuery = /[?&](?:password|passwd)=([^&\s]+)/i
@@ -298,9 +352,13 @@ const assignment = /^(?:--)?[\w-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVAT
 const inlineFlag = /(?:^|\s)--(?:[\w-]+-)?(?:api[-_]?key|token|pat|secret|password)(?:=|\s+(?!-))(\S+)/i
 
 export function checkArguments(
-  command: string, args: string[], add: Add, network: NetworkLaunch, layout?: Layout,
+  server: Server, env: Record<string, string>, add: Add, network: NetworkLaunch, layout?: Layout,
   headerArgs?: ReadonlyMap<number, string>,
 ) {
+  const { command = '', args = [] } = server
+  const headers = network.upstream && bridgeHeaders(network, env, layout)
+  const unique = !server.url?.trim() && !server.serverUrl?.trim() && !server.httpUrl?.trim()
+  let bridgeCredential = false
   let invalid = false
   const argument = (value: string) => layout === 'flowise' ? credentialValue(value, layout) : value
   // A secret flag can still expose a reference after client-side expansion.
@@ -343,7 +401,7 @@ export function checkArguments(
         continue
       }
     } else if (auth) {
-      const checked = serializedCredentials(auth.value, layout, auth.kind)
+      const checked = headers?.parsed.get(i) ?? serializedCredentials(auth.value, layout, auth.kind)
       if (checked.invalid) invalid = true
       if (checked.literal) reportSecret(i)
       if (!checked.invalid || checked.literal) continue
@@ -352,7 +410,9 @@ export function checkArguments(
     const endpoint = token ? network.oauthUrl : network.upstream?.index === i ? network.upstream : undefined
     const url = endpoint ? argument(endpoint.value) : arg.replace(/^--(?:url|endpoint|server-url|mcp-url|sse-url)=/i, '')
     if (/^(?:https?|wss?):\/\//i.test(url)) {
-      inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp')
+      const upstream = unique && !token && network.upstream?.index === i && /^https?:\/\//i.test(url)
+      const credential = inspectRemoteUrl(url, at, add, layout, token ? 'oauth' : 'mcp', upstream && headers?.bound)
+      if (upstream) bridgeCredential = credential
       continue
     }
     const password = (dbPassword.exec(arg) ?? passwordQuery.exec(arg))?.[1]
@@ -370,7 +430,7 @@ export function checkArguments(
     if (!value && !argumentHeader(arg) && !knownTokenLiteral.test(arg)) continue
     reportSecret(separate && flagValue ? i + 1 : i, Boolean(value && isCredentialReference(value.trim())))
   }
-  return invalid
+  return { invalid, bridgeCredential }
 }
 
 function hasDatabasePassword(value: string, layout?: Layout) {

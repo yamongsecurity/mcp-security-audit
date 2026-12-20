@@ -9,6 +9,10 @@ type AuthArgument =
 
 export interface NetworkLaunch {
   upstream?: Argument
+  bridge?: 'mcp-proxy' | 'mcp-remote' | 'aws' | 'mcpo' | 'supergateway'
+  headerLines?: string[]
+  bearer?: string
+  basicPassword?: string
   oauthUrl?: Argument
   authArgs?: Map<number, AuthArgument>
   enableProxy?: boolean
@@ -45,6 +49,9 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
   let legacyHost: Argument | undefined
   let tlsDisabled: number | undefined
   let named = false
+  let username = ''
+  let password = ''
+  let basic = true
   for (let i = start; i < end; i++) {
     const arg = args[i]
     if (!arg.startsWith('-')) {
@@ -63,6 +70,7 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
       while (i + 1 < end && !args[i + 1].startsWith('-')) i++
       continue
     }
+    if (arg === '--digest') basic = false
     if (arg === '--no-verify-ssl') {
       tlsDisabled = i
       continue
@@ -74,11 +82,18 @@ function pythonProxy(args: string[], start: number, end: number): NetworkLaunch 
     if (key === '--host') host = { value, index: i }
     if (key === '--sse-host') legacyHost = { value, index: i }
     if (key === '--named-server-config') named = Boolean(value)
+    // OAuth takes precedence over username/password. Digest does not send
+    // a Basic credential, even though both modes take the same two flags.
+    if (key === '--client-id' || key === '--client-secret' || key === '--token-url') basic = false
+    if (key === '--username') username = value
+    if (key === '--password') password = value
     if (key === '--token-url') tokenUrl = { value, index: i }
   }
   if (!target && args[end + 1]) target = { value: args[end + 1], index: end + 1 }
-  if (target && /^https?:\/\//.test(target.value))
-    return { authArgs, upstream: target, oauthUrl: tokenUrl, tlsDisabled }
+  if (target && /^https?:\/\//.test(target.value)) {
+    const basicPassword = basic && username.trim() ? password : undefined
+    return { bridge: 'mcp-proxy', authArgs, upstream: target, oauthUrl: tokenUrl, tlsDisabled, basicPassword }
+  }
   return { authArgs, wildcard: target || named ? wildcard(host ?? legacyHost) : undefined }
 }
 
@@ -88,10 +103,12 @@ function mcpRemote(args: string[], start: number): NetworkLaunch {
   const authArgs = new Map<number, AuthArgument>()
   let upstream: Argument | undefined
   let oauthUrl: Argument | undefined
+  const headerLines: string[] = []
   let enableProxy = false
   for (let i = start; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--header' || arg === '--header-command' || arg === '--header-file') {
+      if (arg === '--header' && args[i + 1]) headerLines.push(args[i + 1])
       i++
       continue
     }
@@ -103,7 +120,7 @@ function mcpRemote(args: string[], start: number): NetworkLaunch {
     if (arg === '--token-endpoint' || arg === '--authorization-server')
       oauthUrl = { index: i + 1, value: args[i + 1] }
   }
-  return { upstream, oauthUrl, enableProxy, authArgs }
+  return { bridge: 'mcp-remote', upstream, oauthUrl, enableProxy, authArgs, headerLines }
 }
 
 const awsValues = new Set([
@@ -136,7 +153,7 @@ function awsProxy(args: string[], start: number, end: number): NetworkLaunch {
     } else if (awsValues.has(key)) i = index
   }
   if (!upstream && args[end + 1]) upstream = { index: end + 1, value: args[end + 1] }
-  return { upstream: upstream ?? profileUrl, authArgs }
+  return { bridge: 'aws', upstream: upstream ?? profileUrl, authArgs }
 }
 
 function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
@@ -163,7 +180,7 @@ function mcpoLaunch(args: string[], start: number, end: number): NetworkLaunch {
     upstream = { index: end + 1, value: target }
     for (const { index, value } of headers) authArgs.set(index, { kind: 'headers', value })
   }
-  return { upstream, authArgs, wildcard: config || target ? wildcard(host) : undefined }
+  return { bridge: 'mcpo', upstream, authArgs, wildcard: config || target ? wildcard(host) : undefined }
 }
 
 // Inspect only options owned by the recognized executable, before any child
@@ -188,6 +205,8 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
   const authArgs = new Map<number, AuthArgument>()
   let host: Argument | undefined
   let upstream: Argument | undefined
+  const headerLines: string[] = []
+  let bearer: string | undefined
   let output: string | undefined
   let inactive = false
   let stdio = false
@@ -202,6 +221,8 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     if (key === '--host') host = { value, index }
     if (browser && key === '--port') listen = /^\d{1,5}$/.test(value) && Number(value) <= 65535
     if (gateway) {
+      if (key === '--header') headerLines.push(value)
+      if (key === '--oauth2Bearer' || key === '--oauth2-bearer') bearer = value
       if (key === '--oauth2Bearer' || key === '--oauthClientSecret')
         authArgs.set(index, { kind: 'secret', value })
       if (/^--(?:printConfig|print-config|checkConfig|check-config)(?:=true)?$/.test(arg) &&
@@ -227,7 +248,10 @@ export function networkLaunch(launch: Launch, args: string[]): NetworkLaunch {
     }
     if (host?.value === '[::]') host.value = '::'
   }
-  return { upstream, authArgs, wildcard: listen ? wildcard(host) : undefined, tlsDisabled }
+  const listener = listen ? wildcard(host) : undefined
+  return gateway
+    ? { bridge: 'supergateway', upstream, authArgs, headerLines, bearer, wildcard: listener }
+    : { wildcard: listener, tlsDisabled }
 }
 
 type EnvLocation = (...keys: (string | undefined)[]) => string
@@ -239,7 +263,7 @@ function disablesTLS(key: string, value?: string) {
 
 export function checkTransport(
   args: string[], serverFlagStart: number, launch: Launch, network: NetworkLaunch, context: Context,
-  envLocation: EnvLocation, add: Add,
+  envLocation: EnvLocation, add: Add, bridgeCredential: boolean,
 ) {
   if (network.wildcard !== undefined)
     add('WARN', 'WILDCARD_BIND', '.args[' + network.wildcard + ']',
@@ -250,10 +274,18 @@ export function checkTransport(
   const containerKey = container && tlsVariables.find(k => disablesTLS(k, container.get(k)?.value))
   const index = (containerKey ? container?.get(containerKey)?.index : undefined) ?? network.tlsDisabled ??
     args.findIndex((a, i) => i >= serverFlagStart && (a === '--insecure' || a === '--no-check-certificate'))
-  if (key || index !== -1)
+  if (key || index !== -1) {
+    // Only explain an override that applies to this upstream and the reported field.
+    const node = network.bridge === 'mcp-remote' || network.bridge === 'supergateway'
+    const affectsBridge = key
+      ? node && key === 'NODE_TLS_REJECT_UNAUTHORIZED' && !['bun', 'bunx', 'deno'].includes(launch.runner)
+      : network.bridge === 'mcp-proxy' && network.tlsDisabled !== undefined
+    const combined = bridgeCredential && affectsBridge && /^https:\/\//i.test(network.upstream?.value ?? '')
+    const message = 'A setting disables TLS verification. Remove the override and configure trusted certificates.'
     add('HIGH', 'TLS_DISABLED', key ? envLocation(key) : '.args[' + index + ']',
-      'A setting disables TLS verification. Remove the override and configure trusted certificates.',
-      undefined, key)
+      combined ? message + ' Verify the HTTPS destination before forwarding configured credentials.' : message,
+      combined ? { riskContext: 'TLS_DISABLED_CREDENTIAL' } : undefined, key)
+  }
 }
 
 const nodeLaunchers = new Set(['node', 'npm', 'npx', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'tsx', 'ts-node'])
