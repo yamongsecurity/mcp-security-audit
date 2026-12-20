@@ -59,7 +59,9 @@ Para los [alias de npm y las URL de Git](../supply-chain.md#npm-aliases-and-git-
 |---|---|---|
 | `PACKAGE_ADVISORY` · HIGH o WARN | Con `--supply-chain`, una versión exacta coincide con un aviso incluido. Por ejemplo, `mcp-remote@0.1.15` coincide con [GHSA-6xpm-ggf7-wc3p](https://github.com/advisories/GHSA-6xpm-ggf7-wc3p). Coincidencias de gravedad alta o crítica en la declaración generan HIGH. Las moderadas o solo presentes en el lockfile generan WARN. | Revise el aviso original, actualice la declaración y el lockfile pertinente, y vuelva a ejecutar la comprobación. Solo se evalúan los rangos seleccionados y versiones numéricas exactas. |
 
-El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha de revisión y vencimiento. No se actualiza automáticamente. No cubre dependencias transitivas, contenido instalado ni todos los avisos. Consulte la [documentación de cadena de suministro](../supply-chain.md).
+Si el paquete npm y la versión exacta solicitada coinciden con el archivo de bloqueo, el escáner [sigue las dependencias](../supply-chain.md#trace-an-npm-dependency). Una dependencia transitiva afectada genera WARN. Los índices de `dependencyPath` empiezan en 1 en cada paquete padre. Revise los requisitos de versión del padre y consulte `dependencyReview` para conocer el alcance del análisis.
+
+El conjunto de avisos está incluido en el archivo ejecutable y tiene una fecha de revisión y vencimiento. No se actualiza automáticamente. No verifica el contenido instalado ni cubre todos los avisos. Consulte la [documentación de cadena de suministro](../supply-chain.md).
 
 ## Credenciales
 

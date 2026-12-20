@@ -68,7 +68,7 @@ function pythonSpec(text: string, index: number, uvShorthand: boolean): PackageS
 
 const npmRequest = /^((?:@[\w.-]+\/)?[\w.-]+)(?:@(.*))?$/
 
-function npmSpec(text: string, index: number, aliases: boolean): PackageSpec | null {
+export function npmSpec(text: string, index: number, aliases: boolean): PackageSpec | null {
   const request = npmRequest.exec(text)
   if (!request) return null
   const [, name, version = ''] = request

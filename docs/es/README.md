@@ -110,7 +110,7 @@ node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --json
 node scanner/check-mcp-posture.mjs --path .mcp.json --supply-chain --lockfile package-lock.json
 ```
 
-Compara versiones exactas reconocidas de paquetes npm y PyPI con un conjunto seleccionado de avisos incluido en el escáner. Un archivo `package-lock.json` de npm de formato v2 o v3 permite contrastar las entradas de primer nivel. No se descarga ni se verifica el contenido instalado. No cubre todos los paquetes, avisos, dependencias transitivas o rangos. La fecha y el estado del conjunto de avisos aparecen en el resultado. Revise la [guía de cadena de suministro](../supply-chain.md).
+Compara versiones exactas reconocidas de paquetes npm y PyPI con un conjunto seleccionado de avisos incluido en el escáner. Un archivo `package-lock.json` de npm de formato v2 o v3 permite contrastar las entradas de primer nivel y [rastrear dependencias](../supply-chain.md#trace-an-npm-dependency) desde una solicitud exacta coincidente. Los avisos sobre dependencias transitivas generan WARN. No se descarga ni se verifica el contenido instalado. La cobertura de paquetes, avisos y rangos es limitada. La fecha y el estado del conjunto de avisos aparecen en el resultado. Revise la [guía de cadena de suministro](../supply-chain.md).
 
 ## Informes y CI
 

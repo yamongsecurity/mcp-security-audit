@@ -9,6 +9,8 @@ const { outputFiles } = await build({
   format: 'esm',
   target: 'node18',
   bundle: true,
+  // The bundled range parser must never log untrusted lockfile data to stderr.
+  define: { 'process.env.NODE_DEBUG': 'undefined' },
   alias: { yaml: './node_modules/yaml/browser/index.js' },
   banner: { js: '// Generated from scanner/src/cli.ts by npm run build. Node.js 18+, no packages to install.' },
 })

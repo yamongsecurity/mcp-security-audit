@@ -1,0 +1,17 @@
+{
+  "lockfileVersion": 2,
+  "packages": {
+    "": { "dependencies": { "supergateway": "^1.0.0" } },
+    "node_modules/supergateway": {
+      "version": "1.0.0",
+      "dependencies": { "DEMO_VIA_PRIVATE": "1.x" }
+    },
+    "node_modules/DEMO_VIA_PRIVATE": {
+      "version": "1.0.0",
+      "dependencies": { "mcp-remote": "~0.1.0" }
+    },
+    "node_modules/mcp-remote": {
+      "version": "0.1.15"
+    }
+  }
+}

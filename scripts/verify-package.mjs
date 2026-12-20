@@ -105,7 +105,8 @@ async function verify(files) {
     ajv = new Ajv({ strict: true })
   }
   const validate = ajv?.compile(read(path.join(pkg, 'schemas/report-v1.json')))
-  for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json', 'tools-list.json']) {
+  for (const file of ['codex.toml', 'risky.json', 'hardened.json', 'supply-chain.json', 'npm-evidence.json',
+    'dependency-request.json', 'dependency-lock.json', 'tools-list.json']) {
     fs.copyFileSync(path.join(root, 'tests/fixtures', file), path.join(temp, file))
   }
   fs.writeFileSync(path.join(temp, 'goose.yaml'), 'extensions:\n  example:\n    type: stdio\n    cmd: node\n    args: [server.js]\n')
@@ -137,6 +138,7 @@ async function verify(files) {
     ['codex.toml', 0], ['risky.json', 1], ['absent.json', 2],
     ['hardened.json', 1, ['--baseline', '../baseline.json', '--policy', '../policy.json']],
     ['supply-chain.json', 1, ['--supply-chain', '--lockfile', '../npm-evidence.json']],
+    ['dependency-request.json', 0, ['--supply-chain', '--lockfile', '../dependency-lock.json']],
   ]) {
     for (const format of [['--json'], ['--json', '--inventory'], ['--sarif'], ['--sarif', '--repository-root', '..']]) {
       const args = ['--path', '../' + file, ...options, ...format]
@@ -149,6 +151,8 @@ async function verify(files) {
       if (format[0] === '--json') {
         if (validate) assert.ok(validate(report), ajv.errorsText(validate.errors))
         assert.equal(report.schemaVersion, 1)
+        if (file === 'dependency-request.json')
+          assert.ok(report.findings.some(f => f.dependencyPath && f.severity === 'WARN'))
         if (options.includes('--baseline')) {
           assert.equal(report.comparison.status, 'COMPARED')
           assert.equal(report.comparison.exceptionsExpired, 1)

@@ -68,6 +68,7 @@ export function sarif(report: Report): Log {
       ruleId: id,
       ...(point || advisory || riskContext ? { properties: {
         ...(point && { rule }), ...(advisory && { advisory }), ...(riskContext && { riskContext }),
+        ...(finding.dependencyPath && { dependencyPath: finding.dependencyPath }),
       } } : {}),
       ruleIndex: indexes.get(id),
       level: levels[severity],

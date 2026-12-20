@@ -8,7 +8,7 @@ import { entryLayout, isProjectServer, profileServer, selectServers, type Encode
 import { serverLocator } from './source-lines'
 import { checkServer } from './rules'
 import { pathSyntax } from './filesystem'
-import { checkSupplyChain, type SupplyEntry } from './supply-chain'
+import { supplyScan } from './supply-chain'
 
 function normalizeServerEntry(raw: unknown): Record<string, unknown> | null {
   if (!isMap(raw)) return null
@@ -132,7 +132,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
   let matchedContainer = false
   let incomplete: 'UNRESOLVED_REFERENCE' | 'REDACTED_VALUE' | undefined
 
-  const entries: SupplyEntry[] | undefined = options.supplyChain ? [] : undefined
+  const supply = options.supplyChain && supplyScan(options.supplyChain)
   const inventory: InventoryEntry[] | undefined = options.inventory ? [] : undefined
   const origin: Origin = options.origin ?? { client: null, scope: 'unknown' }
   const continueImport = options.layout === 'continue'
@@ -201,8 +201,7 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
           container: project === undefined ? container : 'projects.mcpServers',
         })
       }
-      if (entries && options.supplyChain)
-        checkSupplyChain(launch, location, options.supplyChain, findings, entries, locate)
+      supply?.check(launch, location, findings, locate)
       if (locate) {
         for (let i = before; i < findings.length; i++)
           if (!findings[i].point) inputError('UNKNOWN_LOCATION')
@@ -250,5 +249,5 @@ export function inspect(doc: unknown, source: string, host: Environment = {}, ho
       scanList([doc], 'server', origin.scope, undefined, 'server', true)
   }
   return { findings, servers, invalid, matchedContainer, ...(incomplete && { incomplete }),
-    ...(inventory && { inventory }), ...(entries && { entries }) }
+    ...(inventory && { inventory }), ...(supply && { entries: supply.entries }) }
 }

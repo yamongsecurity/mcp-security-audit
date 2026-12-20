@@ -38,15 +38,52 @@ Inventory and package-specific checks use the same normalized PyPI names. For ex
 
 **Locked** is optional evidence from a single [npm package-lock v2 or v3](https://docs.npmjs.com/cli/v11/configuring-npm/package-lock-json/#packages). Pass `--lockfile` with `--supply-chain` and exactly one `--path`. Choose the matching project yourself. The scanner never discovers lockfiles, follows paths in a configuration or reads installed packages.
 
-- Only `packages["node_modules/<name>"]` for a recognized npm request is eligible. An alias uses its own installation directory and the entry must explicitly name the registry package. For `demo@npm:mcp-remote@0.1.15`, check `node_modules/demo` with `"name": "mcp-remote"`. The scanner never substitutes `node_modules/mcp-remote` for that alias.
-- Nested dependencies and unrelated records are ignored. The scanner skips links, mismatched names and resolved locations outside the expected npm registry tarball URL. npm can omit the URL. A matching record cannot establish the registry used at runtime.
+- A direct request must match its top-level `packages["node_modules/<name>"]` entry. An alias uses its own installation directory and the entry must explicitly name the registry package. For `demo@npm:mcp-remote@0.1.15`, check `node_modules/demo` with `"name": "mcp-remote"`. The scanner never substitutes `node_modules/mcp-remote` for that alias.
+- The scanner skips links, mismatched names and resolved locations outside the expected npm registry tarball URL. npm can omit the URL. A matching record cannot establish the registry used at runtime.
 - `locked.integrity` is `RECORDED` for a recognized SHA-512 or SHA-1 metadata shape, `MISSING` for an absent field, `UNRECOGNIZED` for other values and `null` without usable evidence. The scanner never downloads or hashes package contents.
 - `conflict` is true when both exact versions are known and differ. Keep both in view. A launcher can resolve packages independently of the supplied lockfile.
 - The same 8 MiB limit and local file protections apply to both inputs. An unreadable or malformed lockfile or unsupported format gives exit 2. Findings from the configuration remain available.
 
+### Trace an npm dependency
+
+Review a vulnerable launch request first. Update the requested version even if the supplied lockfile lists a fixed version. When only the locked version matches, verify that you selected the right project and check how the [launcher resolves requests](https://docs.npmjs.com/cli/v11/commands/npm-exec/#description). A floating request or a version conflict cannot establish the starting point for tracing dependencies.
+
+Try this synthetic example from a checkout. Its dependency tree is invented for testing.
+
+```sh
+node scanner/check-mcp-posture.mjs --path tests/fixtures/dependency-request.json \
+  --supply-chain --lockfile tests/fixtures/dependency-lock.json
+```
+
+The example reports a WARN for a locked dependency. It exits 0. The path in the finding is
+
+```text
+supergateway@1.0.0 -> dependencies[1] -> dependencies[1] -> mcp-remote@0.1.15
+```
+
+Start at the requested package’s lock entry. Follow the first item in its `dependencies` object, then the first item in that package’s `dependencies`. Positions start at 1 in JavaScript enumeration order. This keeps private names and aliases out of the report. Check the parent’s allowed range, update the dependency or its parent, refresh the lockfile and scan again. A path shows what the selected project records. It cannot establish which code runs.
+
+**How the scanner follows a path**
+
+1. The requested npm package and exact version must match the eligible top-level record. If the lockfile root also declares this installation, its source and range must agree. A matching declaration at the project root is optional because npm can place shared dependencies at the top level.
+2. Follow `dependencies` and [`optionalDependencies`](https://docs.npmjs.com/cli/v11/configuring-npm/package-json/#optionaldependencies). An optional entry overrides the same dependency name. The scanner checks the [nearest installation](https://nodejs.org/api/modules.html#loading-from-node_modules-folders) first, including nested and shared copies. A nearer invalid or incompatible record stops that branch. It cannot be bypassed by an outer copy.
+3. Each step needs a registry package identity, a stable numeric version and a satisfied [npm version range](https://github.com/npm/node-semver#ranges). Aliases must identify their targets. The scanner skips unrelated records, development-only and peer-only edges, workspace links and unsupported sources. It never follows paths on disk.
+4. A match against a bundled npm advisory produces `PACKAGE_ADVISORY` at WARN. Each request reports one shortest path per advisory and affected version. Cycles and shared routes do not multiply findings. Optional dependencies may be absent at runtime.
+
+For a recognized npm request and a readable lockfile, `supplyChain.entries[].dependencyReview` explains the scope of the check. An invalid advisory snapshot disables it.
+
+| Status | What to check |
+| --- | --- |
+| `TRACED` | The scanner followed the supported paths. Check the findings and the snapshot’s coverage and date. |
+| `UNLINKED` | The request could not be tied to a usable starting entry. Verify the exact version, alias, project and source. |
+| `INCOMPLETE` | Some dependency records or requirements were missing, unsupported or inconsistent. Verified paths still count. |
+| `LIMIT` | The scanner reached 16 dependency steps or used its shared budget of 50,000 requests and dependency entries. Review the remaining paths separately. |
+
+These statuses are independent of configuration coverage and the direct package’s `declared` and `locked` results. A package with `NO_DATA` can lead to a dependency with an advisory. CI policies that block WARN can now fail on a transitive match.
+
 ## Reading the result
 
-`PACKAGE_ADVISORY` gives HIGH for a declared version in a high or critical advisory range. A moderate advisory or a match solely in the lockfile gives WARN. Each advisory is reported once per distinct package request at a server, even if the lockfile corroborates the match. See the [rule guide](rules.md#supply-chain) for an example fix.
+`PACKAGE_ADVISORY` gives HIGH for a declared version in a high or critical advisory range. A moderate advisory or a match solely in the lockfile gives WARN. A direct advisory is reported once per distinct package request at a server, even if the lockfile corroborates the match. See the [rule guide](rules.md#supply-chain) for an example fix.
 
 JSON v1 adds `supplyChain` only when requested. SARIF includes it under `runs[0].properties`. Check `snapshot` first, then `entries`. Each server has at least one entry. A launcher with multiple recognized requests can have several. Use the logical `location` to join with `--inventory` in JSON. The `advisory` on a finding identifies the corresponding GitHub advisory. Each matching source lists its own `advisories`.
 
@@ -65,7 +102,7 @@ The CLI keeps the [usual exit codes](reporting.md#json-v1). Configuration covera
 
 ## Included advisories
 
-This is a curated subset of the [GitHub Advisory Database at the pinned revision](https://github.com/github/advisory-database/tree/b68ccbd9838c45d3be058a589fb7fd088d3e9ae4/advisories/github-reviewed), reviewed on **2026-12-17**. The table covers eight GitHub-reviewed records for four packages. The scanner does not evaluate transitive dependencies, package contents, exploitability or unpublished advisories.
+This is a curated subset of the [GitHub Advisory Database at the pinned revision](https://github.com/github/advisory-database/tree/b68ccbd9838c45d3be058a589fb7fd088d3e9ae4/advisories/github-reviewed), reviewed on **2026-12-17**. The table covers eight GitHub-reviewed records for four packages. Only the npm records apply to dependency paths. The scanner does not evaluate package contents, exploitability or unpublished advisories.
 
 | Ecosystem and package | Included versions | Advisory |
 | --- | --- | --- |

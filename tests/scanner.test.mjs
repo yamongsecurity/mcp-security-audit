@@ -1633,6 +1633,126 @@ test('lock evidence never replaces the declared version or identifies an install
   }
 })
 
+test('lock guidance identifies corroboration, version conflicts and an unresolved request', () => {
+  for (const [requested, locked, severity, advice] of [
+    ['0.1.15', '0.1.15', 'HIGH', /update.*request.*lockfile/i],
+    ['0.1.15', '0.1.16', 'HIGH', /request first.*different/i],
+    ['0.1.15', '0.1.14', 'HIGH', /both versions.*differ/i],
+    ['0.1.16', '0.1.15', 'WARN', /lockfile only.*different/i],
+    ['latest', '0.1.15', 'WARN', /lockfile only.*resolve/i],
+  ]) {
+    const lock = { 'node_modules/mcp-remote': { version: locked } }
+    const result = supply('npx', ['mcp-remote@' + requested], { snapshot, lock })
+    const [finding] = advisoryFindings(result)
+    assert.equal(finding.severity, severity)
+    assert.match(finding.message, advice)
+    assert.equal(result.entries[0].dependencyReview.status, requested === locked ? 'TRACED' : 'UNLINKED')
+  }
+})
+
+test('npm dependency review requires an exact root and a valid chain of nearest package records', () => {
+  const root = 'node_modules/supergateway'
+  const child = 'node_modules/mcp-remote'
+  const request = 'supergateway@1.0.0'
+  const remote = { version: '0.1.15' }
+  const fixed = { version: '0.1.16' }
+  const node = (dependencies, extra) => ({ version: '1.0.0', dependencies, ...extra })
+  const depends = node({ 'mcp-remote': '^0.1.10' })
+  const lock = { [root]: depends, [child]: remote }
+  const check = (overrides, spec = request, status = 'UNLINKED') => {
+    const result = supply('npx', [spec], { snapshot, lock: { ...lock, ...overrides } })
+    assert.equal(result.entries[0].dependencyReview.status, status)
+    assert.doesNotMatch(JSON.stringify(result), /DEMO_|registry\.invalid/)
+    return advisoryFindings(result)
+  }
+  for (const spec of ['supergateway@latest', 'supergateway@^1.0.0', 'supergateway@1.0.1',
+    'DEMO_ALIAS_PRIVATE@npm:supergateway@1.0.0'])
+    assert.deepEqual(check({}, spec), [])
+  for (const overrides of [
+    { [root]: { ...depends, link: true } },
+    { [root]: { ...depends, resolved: 'file:DEMO_PATH_PRIVATE' } },
+    { '': { dependencies: { supergateway: 'file:DEMO_PATH_PRIVATE' } } },
+    { '': { devDependencies: { supergateway: '2.x' } } },
+  ]) assert.deepEqual(check(overrides), [])
+  for (const invalid of [null, { ...remote, name: 'other' }, { ...remote, link: true },
+    { ...remote, resolved: 'https://registry.invalid/DEMO_URL_PRIVATE' }, { version: '0.1.15-pre' }]) {
+    assert.deepEqual(check({ [root + '/' + child]: invalid }, request, 'INCOMPLETE'), [])
+  }
+  for (const range of ['^0.2.0', 'file:DEMO_PATH_PRIVATE', 'latest', 'npm:other@*', '', 3]) {
+    assert.deepEqual(check({ [root]: node({ 'mcp-remote': range }) }, request, 'INCOMPLETE'), [])
+  }
+  const optional = { optionalDependencies: { 'mcp-remote': '0.1.16' } }
+  assert.deepEqual(check({ [root]: { ...depends, ...optional } }, request, 'INCOMPLETE'), [])
+  assert.deepEqual(check({ [root + '/' + child]: fixed }, request, 'TRACED'), [])
+  assert.deepEqual(check({ [root]: node({}, { devDependencies: depends.dependencies,
+    peerDependencies: depends.dependencies }) }, request, 'TRACED'), [])
+  const findings = check({ [root + '/' + child]: remote, [child]: fixed }, request, 'TRACED')
+  assert.deepEqual(findings.map(f => [f.severity, f.package, f.dependencyPath]), [
+    ['WARN', 'mcp-remote', [request, 'dependencies[1]', 'mcp-remote@0.1.15']],
+  ])
+  assert.equal(check({ [root]: node({ missing: '1', ...depends.dependencies }) }, request, 'INCOMPLETE').length, 1)
+})
+
+test('npm dependency paths handle aliases, shared nodes, cycles and multiple affected versions', () => {
+  const via = 'DEMO_VIA_PRIVATE', alias = 'DEMO_ALIAS_PRIVATE'
+  const root = 'node_modules/' + alias
+  const dep = 'node_modules/mcp-remote'
+  const lock = {
+    [root]: { name: 'supergateway', version: '1.0.0', dependencies: { [via]: '~1.0', 'mcp-remote': '0.1.15' } },
+    ['node_modules/' + via]: { version: '1.0.0', dependencies: {
+      [alias]: 'npm:supergateway@^1', 'mcp-remote': '0.1.x',
+    }, optionalDependencies: { DEMO_CHILD_PRIVATE: 'npm:@playwright/mcp@^0.0.39' } },
+    'node_modules/DEMO_CHILD_PRIVATE': { name: '@playwright/mcp', version: '0.0.39' },
+    [dep]: { version: '0.1.15' },
+  }
+  const scan = (state = snapshot) => supply('npx', [alias + '@npm:supergateway@1.0.0'], { snapshot: state, lock })
+  const result = scan()
+  assert.doesNotMatch(JSON.stringify(result), /DEMO_/)
+  assert.equal(result.entries[0].declared.status, 'NO_DATA')
+  assert.equal(result.entries[0].dependencyReview.status, 'TRACED')
+  assert.deepEqual(advisoryFindings(result).map(f => f.dependencyPath), [
+    ['supergateway@1.0.0', 'dependencies[2]', 'mcp-remote@0.1.15'],
+    ['supergateway@1.0.0', 'dependencies[1]', 'optionalDependencies[1]', '@playwright/mcp@0.0.39'],
+  ])
+  lock['node_modules/' + via + '/' + dep] = { version: '0.1.14' }
+  const expired = scan(advisorySnapshot(new Date(snapshot.expires)))
+  assert.equal(advisoryFindings(expired).length, 3)
+  assert.deepEqual(advisoryFindings(scan(advisorySnapshot(new Date('2000-01-01')))), [])
+})
+
+test('npm dependency review reports its depth limit and retains earlier evidence', () => {
+  const lock = { 'node_modules/mcp-remote': { version: '0.1.15' } }
+  for (let i = 0; i < 24; i++) {
+    lock['node_modules/' + (i ? 'p' + i : 'supergateway')] = {
+      version: '1.0.0', dependencies: { ['p' + (i + 1)]: '1', 'mcp-remote': '*' },
+    }
+  }
+  const result = supply('npx', ['supergateway@1.0.0'], { snapshot, lock })
+  assert.equal(result.entries[0].dependencyReview.status, 'LIMIT')
+  assert.equal(advisoryFindings(result).length, 1)
+})
+
+test('transitive advisories follow the affected lock version into SARIF without exposing private names', t => {
+  const dir = temp(t)
+  const input = ['--path', 'mcp.json', '--supply-chain', '--lockfile', 'lock.json']
+  fs.copyFileSync(fixture('dependency-request'), path.join(dir, 'mcp.json'))
+  fs.copyFileSync(fixture('dependency-lock'), path.join(dir, 'lock.json'))
+  const json = execute([...input, '--json', '--inventory'], dir, { NODE_DEBUG: 'semver' })
+  assert.equal(json.status, 0)
+  assert.doesNotMatch(json.stderr, /SEMVER /)
+  const report = JSON.parse(json.stdout)
+  const [finding] = advisoryFindings(report)
+  assert.equal(report.inventory[0].findingCount, report.findings.length)
+  assert.match(finding.message, /supergateway@1\.0\.0.*dependencies\[1\].*dependencies\[1\].*mcp-remote@0\.1\.15/)
+  assert.ok(execute(input, dir).stdout.includes(finding.message))
+  const [run] = JSON.parse(execute([...repoArgs, ...input], dir).stdout).runs
+  const match = run.results.find(f => f.properties.advisory)
+  assert.deepEqual(point(match), ['PACKAGE_ADVISORY', 'lock.json', 14])
+  assert.deepEqual(match.properties.dependencyPath, finding.dependencyPath)
+  assert.equal(match.message.text, finding.message)
+  assert.deepEqual(run.properties.supplyChain, report.supplyChain)
+})
+
 test('supply chain evidence is opt-in and redacted across inventory, text and SARIF', () => {
   const baseline = JSON.parse(execute(['--path', fixture('supply-chain'), '--json']).stdout)
   assert.equal(baseline.supplyChain, undefined)

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "DEMO_SERVER_PRIVATE": { "command": "npx", "args": ["supergateway@1.0.0"] }
+  }
+}
