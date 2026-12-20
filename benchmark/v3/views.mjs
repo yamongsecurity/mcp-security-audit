@@ -1,6 +1,12 @@
 import { isDeepStrictEqual as equal } from 'node:util'
 import { resolve } from './corpus.mjs'
 
+function matchesRole(ids, count, labels, findings) {
+  if (!ids.length) return count === undefined
+  const rules = new Set(ids.map(id => findings[id - 1].rule))
+  return Number(count) === ids.length && equal(labels.split(', ').sort(), [...rules].sort())
+}
+
 function checkText({ findings, priorities = [] }, text) {
   const lines = text.split(/\r?\n/)
   const titles = lines.filter(line => line.startsWith('[PRIORITY '))
@@ -9,10 +15,10 @@ function checkText({ findings, priorities = [] }, text) {
     throw new Error('Unexpected text priority count')
   for (const [i, title] of titles.entries()) {
     const group = priorities[i]
-    const summary = lines[lines.indexOf(title) + 1]
+    const summary = /^  Addresses (\d+) \(([^)]+)\)(?: \| Related (\d+) \(([^)]+)\))?$/.exec(lines[lines.indexOf(title) + 1])
     if (title !== '[PRIORITY ' + (i + 1) + '] ' + group.location + ' | ' + group.message ||
-      !summary?.startsWith('  Addresses ' + group.addresses.length + ' (') ||
-      Number(/\| Related (\d+) /.exec(summary)?.[1] ?? 0) !== group.related.length)
+      !summary || !matchesRole(group.addresses, summary[1], summary[2], findings) ||
+      !matchesRole(group.related, summary[3], summary[4], findings))
       throw new Error('Inconsistent text priority')
   }
   const starts = lines.flatMap((line, i) => /^\[(HIGH|WARN|INFO)\] /.test(line) ? [i] : [])
@@ -32,7 +38,7 @@ export function checkViews(report, run, text) {
     if (group.location !== addresses[0].location || !group.action || !group.message)
       throw new Error('Invalid priority evidence')
   }
-  for (const field of ['priorities', 'toolLists', 'supplyChain']) {
+  for (const field of ['priorities', 'toolLists', 'supplyChain', 'counts']) {
     if (!equal(report[field], run.properties[field])) throw new Error('Inconsistent SARIF evidence')
   }
   if (report.supplyChain?.entries.some((e, i) => e.location !== report.inventory[i]?.location))

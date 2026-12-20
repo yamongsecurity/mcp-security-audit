@@ -271,10 +271,27 @@ test('v3 requires full machine-readable priorities and the leading five in text'
   ].join('\n')
   const report = { findings, priorities }
   checkViews(report, run, text)
+  assert.throws(() => checkViews({ ...report, counts: { HIGH: 12 } },
+    { properties: { priorities, counts: { HIGH: 11 } } }, text), /SARIF/)
   assert.throws(() => checkViews(report, { properties: { priorities: priorities.slice(0, 5) } }, text), /SARIF/)
   for (const bad of [text.replace('PRIORITY 5', 'PRIORITY 6'), text.replace('Addresses 2', 'Addresses 1'),
+    text.replace('Addresses 2 (FILESYSTEM_SCOPE)', 'Addresses 2 (AUTO_APPROVE)'),
     text.replace('Narrow this root.', 'Other.'), text.replace('See --json', 'Missing')])
     assert.throws(() => checkViews(report, run, bad), /text/)
   priorities[5].addresses[1] = 13
   assert.throws(() => checkViews(report, run, text), /reference/)
+})
+
+test('v3 rejects text that swaps the rules addressed and left for separate review', () => {
+  const findings = [
+    { rule: 'INSECURE_REMOTE_URL', severity: 'HIGH', location: 'one.url', message: 'Encrypt.' },
+    { rule: 'REMOTE_SECRET', severity: 'HIGH', location: 'one.headers', message: 'Move.' },
+  ]
+  const priorities = [{ action: 'SECURE_URL', location: 'one.url', message: 'Review.', addresses: [1], related: [2] }]
+  const check = summary => checkViews({ findings, priorities }, { properties: { priorities } }, [
+    '[PRIORITY 1] one.url | Review.', summary, '[HIGH] INSECURE_REMOTE_URL | one.url', '  Encrypt.',
+    '[HIGH] REMOTE_SECRET | one.headers', '  Move.',
+  ].join('\n'))
+  check('  Addresses 1 (INSECURE_REMOTE_URL) | Related 1 (REMOTE_SECRET)')
+  assert.throws(() => check('  Addresses 1 (REMOTE_SECRET) | Related 1 (INSECURE_REMOTE_URL)'), /text/)
 })
