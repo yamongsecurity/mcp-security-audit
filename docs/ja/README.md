@@ -19,9 +19,9 @@ MCP Security Audit は、AI 開発ツールに接続された Model Context Prot
 
 Linux、macOS、Windows で利用できます。最小要件は Node.js 18 です。新規導入にはサポート中の LTS を推奨します。単一ファイルの実行に、追加パッケージ、アカウント、API キーは必要ありません。npm レジストリには公開していません。
 
-**[v1.0.0-rc.1 リリース候補](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** は試用版です。クライアントプロファイルは 11 件、ルールは 28 件で、現在のチェックアウトにある `--list-clients`、`--client`、`--tools-list` は含まれません。`check-mcp-posture.mjs` と `LICENSE` をダウンロードし、[整合性を検証](../reporting.md#verify-a-github-release)してから `node check-mcp-posture.mjs --help` を実行してください。以下の全機能を使う例はソースチェックアウトから実行します。
+**第2リリース候補 [v1.0.0-rc.2](https://github.com/yamongsecurity/mcp-security-audit/releases)** は、111 件のクライアントプロファイルと 38 件のルールに対応しています。うち 95 件は標準の場所に設定ファイルがあれば自動で検査できます。GitHub でこのバージョンを選び、実行前に[ダウンロードしたファイルを検証](../reporting.md#verify-a-github-release)してください。
 
-単一ファイルとローカル npm パッケージの導入と更新方法は[インストールガイド](../reporting.md#install-and-upgrade)を参照してください。
+rc.1 は 11 件のプロファイルと 28 件のルールに対応していました。rc.2 に切り替える際は[インストールと更新の手順](../reporting.md#install-and-upgrade)に従い、既存のベースラインがある場合は[承認済みの設定から再作成](../policy.md#upgrade-a-baseline)してください。
 
 リポジトリを取得し、ルートディレクトリで次のコマンドを実行します。
 
@@ -37,7 +37,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 自分の設定を調べる
 
-現行のソースには [111 件のクライアント設定プロファイル](../clients.md#what-to-prepare)があります。通常のスキャンでは、既知の場所に設定がある 89 件と共通のプロジェクトファイルを使う 6 件の計 95 件を、追加設定なしで検査できます。共通ファイルは一度だけ読み取ります。アプリが実際にそのファイルを使っているかは判定できません。
+現在のチェックアウトには [111 件のクライアント設定プロファイル](../clients.md#what-to-prepare)があります。通常のスキャンでは、既知の場所に設定がある89件と共通のプロジェクトファイルを使う6件の計95件を、追加設定なしで検査できます。共通ファイルは一度だけ読み取ります。アプリが実際にそのファイルを使っているかは判定できません。
 
 `auto` の 90 件には [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui) も含まれます。スキャナーの環境に `LLAMA_ARG_MCP_SERVERS_CONFIG` または `LLAMA_ARG_UI_CONFIG_FILE` が渡されていれば、自動で検査します。渡されていない場合は `--client llama-cpp --path FILE` で指定してください。プロファイル一覧は v1.0.0-rc.1 の後に追加されました。
 

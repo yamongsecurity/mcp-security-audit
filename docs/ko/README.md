@@ -18,7 +18,9 @@ MCP Security Audit은 내 컴퓨터와 프로젝트에 있는 MCP(Model Context 
 
 Linux, macOS, Windows에서 사용할 수 있습니다. 최소 요구 버전은 Node.js 18이며, 새 설치에는 현재 지원되는 LTS 버전을 권장합니다. 단일 실행 파일에는 별도 패키지 설치, 계정 또는 API 키가 필요하지 않습니다. npm 레지스트리에는 게시하지 않습니다.
 
-**[v1.0.0-rc.1 사전 릴리스](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)**는 시험용입니다. 클라이언트 프로필 11개와 규칙 28개가 들어 있으며, 현재 체크아웃의 `--list-clients`, `--client`, `--tools-list` 기능은 포함하지 않습니다. `check-mcp-posture.mjs`와 `LICENSE`를 받고 [무결성을 검증](../reporting.md#verify-a-github-release)한 뒤 `node check-mcp-posture.mjs --help`를 실행하세요. 아래 예제는 최신 저장소에서 실행하세요. 단일 파일과 로컬 npm 패키지의 설치·업그레이드 방법은 [설치 안내](../reporting.md#install-and-upgrade)를 참고하세요.
+**두 번째 출시 후보 [v1.0.0-rc.2](https://github.com/yamongsecurity/mcp-security-audit/releases)**에는 클라이언트 프로필 111개와 검사 규칙 38개가 있습니다. 이 중 95개 프로필은 설정 파일이 기본 위치에 있으면 자동으로 검사합니다. GitHub에서 이 버전을 선택한 뒤 실행 전에 [다운로드한 파일을 검증하세요](../reporting.md#verify-a-github-release).
+
+rc.1은 프로필 11개와 규칙 28개를 지원했습니다. rc.2로 전환할 때는 [설치·업그레이드 안내](../reporting.md#install-and-upgrade)를 따르고, 기존 기준선을 사용한다면 [승인한 설정에서 기준선을 다시 만드세요](../policy.md#upgrade-a-baseline).
 
 저장소를 내려받은 뒤 루트 디렉터리에서 예제 파일을 검사합니다. 이미 저장소가 있다면 마지막 명령만 실행하세요. `--path`를 지정했으므로 개인 설정은 읽지 않습니다.
 
@@ -57,7 +59,7 @@ node scanner/check-mcp-posture.mjs --inventory
 
 ### 클라이언트별 준비 방법
 
-현재 `main`에는 [MCP 설정 프로필 111개](../clients.md#what-to-prepare)가 있습니다. 프로필 목록과 입력 안내는 사전 릴리스 v1.0.0-rc.1 이후에 추가됐습니다. **95개는 설정 파일이 정해진 위치에 있다면 추가 준비 없이 기본 명령 한 번으로 검사합니다.**
+[MCP 설정 프로필 111개](../clients.md#what-to-prepare) 중 **95개는 설정 파일이 정해진 위치에 있다면 추가 준비 없이 기본 명령 한 번으로 검사합니다.**
 
 | 사용자가 준비할 것 | 프로필 수 | CLI 표시 | 검사 방법 |
 | --- | ---: | --- | --- |

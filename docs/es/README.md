@@ -20,9 +20,9 @@ También puede revisar sin conexión una respuesta `tools/list` guardada para in
 
 El escáner funciona en Linux, macOS y Windows. Node.js 18 es la versión mínima. Para una instalación nueva, se recomienda una versión LTS con soporte vigente. El archivo independiente no requiere instalar paquetes, crear una cuenta ni usar una clave API. El paquete no se publica en npm.
 
-La **[versión candidata v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** es preliminar. Incluye 11 perfiles de cliente y 28 reglas. No incluye `--list-clients`, `--client` ni `--tools-list`, disponibles en el código actual. Descargue `check-mcp-posture.mjs` y `LICENSE`, [verifique su integridad](../reporting.md#verify-a-github-release) y ejecute `node check-mcp-posture.mjs --help`. Para usar las funciones actuales, ejecute los ejemplos siguientes desde una copia del repositorio.
+La **segunda versión candidata [v1.0.0-rc.2](https://github.com/yamongsecurity/mcp-security-audit/releases)** incluye 111 perfiles de cliente y 38 reglas. El escáner comprueba 95 perfiles automáticamente si los archivos están en las ubicaciones previstas. Seleccione esta versión en GitHub y [verifique la descarga](../reporting.md#verify-a-github-release) antes de ejecutarla.
 
-Consulte la [guía de instalación y actualización](../reporting.md#install-and-upgrade) para instalar el archivo independiente o actualizar un paquete local.
+La versión rc.1 incluía 11 perfiles y 28 reglas. Al actualizar a rc.2, siga la [guía de instalación y actualización](../reporting.md#install-and-upgrade). Si usa una línea base, [vuelva a generarla a partir de la configuración aprobada](../policy.md#upgrade-a-baseline).
 
 Clone el repositorio y ejecute el ejemplo desde su directorio raíz.
 
@@ -44,7 +44,7 @@ También puede copiar [el archivo independiente](../../scanner/check-mcp-posture
 
 ## Qué archivos inspecciona
 
-El código actual ofrece [111 perfiles de cliente](../clients.md#what-to-prepare). El análisis predeterminado cubre 95 sin preparación adicional si existen los archivos esperados. De ellos, 89 usan rutas conocidas y 6 comparten archivos de proyecto. Cada archivo compartido se lee una sola vez. Su presencia no identifica qué aplicación lo usa.
+La copia actual ofrece [111 perfiles de cliente](../clients.md#what-to-prepare). El análisis predeterminado cubre 95 sin preparación adicional si existen los archivos esperados. De ellos, 89 usan rutas conocidas y 6 comparten archivos de proyecto. Cada archivo compartido se lee una sola vez. Su presencia no identifica qué aplicación lo usa.
 
 Los 90 perfiles de `auto` incluyen [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui). El escáner detecta la ruta si recibe `LLAMA_ARG_MCP_SERVERS_CONFIG` o `LLAMA_ARG_UI_CONFIG_FILE` en su entorno. Si hace falta, seleccione el archivo con `--client llama-cpp --path FILE`. El catálogo se añadió después de v1.0.0-rc.1.
 
