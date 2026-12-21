@@ -24,8 +24,10 @@ Use a [supported Node.js LTS](https://nodejs.org/en/about/previous-releases) suc
 
 | Choose a build | What you get |
 | --- | --- |
-| **Repository checkout** | The 111 profiles and 38 rules described here. Start with the commands below. |
-| **[GitHub pre-release v1.0.0-rc.1](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** | 11 clients and 28 rules. It predates `--list-clients`, `--client` and `--tools-list`. [Verify the download](docs/reporting.md#verify-a-github-release) before running it. |
+| **[Release candidate v1.0.0-rc.2](https://github.com/yamongsecurity/mcp-security-audit/releases)** | 111 client profiles and 38 rules. [Download and verify](docs/reporting.md#verify-a-github-release) the standalone script and license, then run `node check-mcp-posture.mjs --list-clients`. |
+| **Repository checkout** | Includes the scanner and synthetic examples. Try the first scan below without reading your own settings. |
+
+**Upgrading from rc.1?** The first candidate covered 11 clients and 28 rules. Compare results on trusted settings before switching CI. New checks can change exit codes, and older baselines may omit permissions.
 
 [Install or upgrade](docs/reporting.md#install-and-upgrade) · [Refresh an existing baseline](docs/policy.md#upgrade-a-baseline) · [Pin the GitHub Action](docs/reporting.md#github-actions)
 
@@ -78,11 +80,11 @@ With no explicit paths, the scanner checks known user, managed and current-proje
 
 [**See what to prepare for your client**](docs/clients.md#what-to-prepare) for the remaining 16 profiles. The scanner looks for llama.cpp paths in its environment. For mcpo and Browser Use WebUI, select an existing configuration file. The other 13 profiles use MCP JSON or an export. Run `--client-info ID` for an example and known limits.
 
-The catalog and input guidance are available on `main` and were added after v1.0.0-rc.1. The scanner reads [local configuration files](docs/scanning.md#scanning-dotfiles). It never requests sign-in credentials or inspects application databases or browser storage.
+The scanner reads [local configuration files](docs/scanning.md#scanning-dotfiles). It never requests sign-in credentials or inspects application databases or browser storage.
 
 ## Scanner rules
 
-The scanner on `main` has [38 rules](docs/rules.md). The default scan checks 30. `--supply-chain` adds one package check and a baseline comparison adds three. A separate tool list mode provides four checks, including one for changes against a trusted list. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings, package risks and selected signals in tool definitions. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
+The scanner has [38 rules](docs/rules.md). The default scan checks 30. `--supply-chain` adds one package check and a baseline comparison adds three. A separate tool list mode provides four checks, including one for changes against a trusted list. These rules cover credentials, file access, automatic approvals, shell commands, containers, network settings, package risks and selected signals in tool definitions. Findings describe declared settings. They cannot establish which files a server reads or where it connects at runtime.
 
 To review a tool list you saved from a trusted client or Inspector, use `--tools-list FILE`. The scanner reads the file offline and never contacts the MCP server. [Tool-list input and comparison limits](docs/scanning.md#tool-list-snapshots) explain how to save and review a complete list.
 

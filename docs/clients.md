@@ -2,7 +2,7 @@
 
 [Scanning guide](scanning.md) · [What to prepare](#what-to-prepare) · [Automatic discovery](#automatic-discovery) · [Shared project files](#shared-project-files) · [Prepared exports](#prepared-exports) · [GitHub Actions](reporting.md#github-actions)
 
-Use the scanner from this checkout. The **111 profiles** cover MCP clients in editors, coding agents, chat apps and tools that connect to upstream MCP servers. The GitHub release **v1.0.0-rc.1** predates this catalog.
+Use the scanner from v1.0.0-rc.2 or this checkout. The **111 profiles** cover MCP clients in editors, coding agents, chat apps and tools that connect to upstream MCP servers. If you use rc.1, [upgrade](reporting.md#install-and-upgrade) to access the catalog. The examples below use the repository layout. For a standalone download, replace `scanner/check-mcp-posture.mjs` with the path to the verified script.
 
 ```sh
 node scanner/check-mcp-posture.mjs --list-clients

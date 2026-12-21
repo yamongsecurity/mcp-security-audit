@@ -15,9 +15,9 @@ MCP Security Audit 是一款面向开发者和安全团队的开源静态扫描�
 
 运行单文件扫描器无需注册账户或申请 API 密钥。项目不会发布到 npm registry。
 
-**[v1.0.0-rc.1 候选版本](https://github.com/yamongsecurity/mcp-security-audit/releases/tag/v1.0.0-rc.1)** 仅供试用，包含 11 个客户端配置档案和 28 条规则，不含当前代码中的 `--list-clients`、`--client` 和 `--tools-list`。下载 `check-mcp-posture.mjs` 与 `LICENSE`，先[验证文件完整性](../reporting.md#verify-a-github-release)，再运行 `node check-mcp-posture.mjs --help`。以下完整功能示例请在源码检出目录中运行。
+**第二个候选版本 [v1.0.0-rc.2](https://github.com/yamongsecurity/mcp-security-audit/releases)** 支持 111 个客户端配置档案和 38 条规则。其中 95 个档案只需在默认位置有配置文件，就能自动检查。请在 GitHub 上选择此版本，运行前先[验证下载文件的完整性](../reporting.md#verify-a-github-release)。
 
-单文件和本地 npm 包的安装和升级方法请参阅[安装指南](../reporting.md#install-and-upgrade)。
+rc.1 支持 11 个档案和 28 条规则。升级到 rc.2 时，请参阅[安装和升级指南](../reporting.md#install-and-upgrade)。如果使用了基线，请[根据已批准的配置重新生成基线](../policy.md#upgrade-a-baseline)。
 
 克隆仓库并进入仓库根目录，然后执行命令。先检查仓库提供的合成示例，避免读取自己的配置文件。
 
@@ -33,7 +33,7 @@ node scanner/check-mcp-posture.mjs --path tests/fixtures/risky.json --inventory
 
 ## 选择扫描目标
 
-当前源码提供 [111 个客户端配置档案](../clients.md#what-to-prepare)。只要文件在预期位置，默认扫描就能直接检查其中 95 个，无需额外设置。89 个使用已知路径，6 个使用共享项目文件。每个共享文件只检查一次，无法据此判断哪些应用正在使用它。
+当前检出提供 [111 个客户端配置档案](../clients.md#what-to-prepare)。只要文件在预期位置，默认扫描就能直接检查其中 95 个，无需额外设置。89 个使用已知路径，6 个使用共享项目文件。每个共享文件只检查一次，无法据此判断哪些应用正在使用它。
 
 `auto` 的 90 个档案中还包括 [llama.cpp](../scanning.md#llamacpp-deployments-and-web-ui)。只要扫描器进程能读取环境变量 `LLAMA_ARG_MCP_SERVERS_CONFIG` 或 `LLAMA_ARG_UI_CONFIG_FILE` 中的文件路径，就会自动检查。也可用 `--client llama-cpp --path FILE` 直接指定文件。配置档案列表在 v1.0.0-rc.1 之后加入。
 

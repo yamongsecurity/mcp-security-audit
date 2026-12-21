@@ -207,7 +207,7 @@ The [composite action](https://github.com/yamongsecurity/mcp-security-audit/blob
 
 To compare changes, add repository-relative `baseline` and optional `policy` inputs. `policy` requires `baseline`. The action requires comparison status `COMPARED`. Its existing coverage gate also rejects an empty server inventory (`NO_SERVERS`). Ensure trusted workflow logic supplies baseline and policy contents that an untrusted pull request cannot modify. See [safe CI use](policy.md#use-in-ci-safely).
 
-With a checked-in `.mcp.json`, add the workflow below to `.github/workflows/mcp.yml`. This example pins the reviewed scanner commit `f948c3c0e119e51074ef1fc7ef996121b3651e83`. Review each new revision before updating the pin. Keep the scanner revision stable across pull request and default branch runs so they use the same rules.
+With a checked-in `.mcp.json`, add the workflow below to `.github/workflows/mcp.yml`. This example pins a reviewed commit with the same action and scanner as rc.2. To pin the release itself, use the full commit SHA from [release verification](#verify-a-github-release). Review each new revision before updating the pin. Keep the scanner revision stable across pull request and default branch runs so they use the same rules.
 
 ```yaml
 name: MCP configuration
@@ -226,7 +226,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
+      - uses: yamongsecurity/mcp-security-audit@520ed92f469d1c54fc3b3f5fbfff56c5c1394f77
         id: audit
         with:
           path: .mcp.json
@@ -237,7 +237,7 @@ Keep the workflow read-only and never give untrusted code secrets or write acces
 For a client-specific file, pass its repository-relative path and profile ID. This step selects the OpenCode layout. The pinned revision supports `client`. The action at `v1.0.0-rc.1` predates this input.
 
 ```yaml
-- uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
+- uses: yamongsecurity/mcp-security-audit@520ed92f469d1c54fc3b3f5fbfff56c5c1394f77
   with:
     path: opencode.jsonc
     client: opencode
@@ -272,7 +272,7 @@ The summary includes counts, up to five [shared actions](#shared-action-prioriti
 Add `annotations: 'true'` to the scan step above. Use a pinned action for pull requests so a contributor cannot change the scanner that reviews the patch.
 
 ```yaml
-- uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
+- uses: yamongsecurity/mcp-security-audit@520ed92f469d1c54fc3b3f5fbfff56c5c1394f77
   with:
     path: .mcp.json
     annotations: 'true'
@@ -302,7 +302,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: yamongsecurity/mcp-security-audit@f948c3c0e119e51074ef1fc7ef996121b3651e83
+      - uses: yamongsecurity/mcp-security-audit@520ed92f469d1c54fc3b3f5fbfff56c5c1394f77
         id: audit
         with:
           path: .mcp.json
@@ -334,15 +334,15 @@ Use a [supported Node.js LTS](https://nodejs.org/en/about/previous-releases) suc
 | Choose a method | First run |
 | --- | --- |
 | Standalone script | [Verify the script and license](#verify-a-github-release) in a new directory. Run `node check-mcp-posture.mjs --help`. Keep the license alongside the file. |
-| Repository checkout | Follow the [quickstart](../README.md#quickstart) for the features on `main`. The built script is included. You can run `node scanner/check-mcp-posture.mjs --list-clients` without installing dependencies. |
+| Repository checkout | Follow the [quickstart](../README.md#quickstart) to try the source examples. The built script is included. You can run `node scanner/check-mcp-posture.mjs --list-clients` without installing dependencies. |
 | Local npm command | Use a verified release tarball to install the launcher, schemas and guides. See the commands below. |
 | GitHub Actions | [Pin the scanner by full commit SHA](#github-actions) in your workflow. Review any baseline with that same revision. |
 
-**Local npm installation.** Start in a new directory named `mcp-audit-cli` containing only the [verified](#verify-a-github-release) tarball. Use the exact file you downloaded. This example installs rc.1, which predates client selection and tool-list scans.
+**Local npm installation.** Start in a new directory named `mcp-audit-cli` containing only the [verified](#verify-a-github-release) tarball. Use the exact file you downloaded. The example below installs rc.2 from disk.
 
 ```sh
 npm init -y
-npm install --offline --ignore-scripts --no-audit --no-fund ./yamongsecurity-mcp-security-audit-1.0.0-rc.1.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./yamongsecurity-mcp-security-audit-1.0.0-rc.2.tgz
 ./node_modules/.bin/check-mcp-posture --help
 ```
 
@@ -350,27 +350,29 @@ On Windows, run `.\node_modules\.bin\check-mcp-posture.cmd --help` for the last 
 
 **Upgrading from rc.1.** Keep the previous installation until the following checks pass.
 
-1. Verify the replacement in its own directory. Identify a release by its tag and verified assets, or a [CI build](#check-a-build) by commit and digest. A development build can share rc.1's version and filename. Replacing a tarball under the old lockfile can cause `EINTEGRITY`. For npm, [install the new local file](https://docs.npmjs.com/cli/v11/commands/npm-install/) with its actual filename and keep the resulting lockfile with that installation.
+1. Verify the replacement in its own directory. Identify a release by its tag and verified assets, or a [CI build](#check-a-build) by commit and digest. Development builds can share a release version and filename. Replacing a tarball under the old lockfile can cause `EINTEGRITY`. For npm, [install the new local file](https://docs.npmjs.com/cli/v11/commands/npm-install/) with its actual filename and keep the resulting lockfile with that installation.
 2. Scan a trusted example with both versions using the same inputs. Check coverage, server counts, findings and exit codes. For example, a literal Notion authorization header in `OPENAPI_MCP_HEADERS` can now trigger HIGH and exit 1. Malformed header JSON can yield `PARTIAL` and exit 2. An empty scan can still exit 0.
 3. If you compare permissions, [refresh the baseline and review exceptions](policy.md#upgrade-a-baseline) before switching. Update the script path, launcher or Action pin only after review. To roll back, switch back to the previous installation and its matching baseline and policy.
 
 ### Verify a GitHub release
 
-The first candidate is `v1.0.0-rc.1`. Try it on a test project and [report issues with a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). Start in a new directory and download the script and license from the release assets.
+Select `v1.0.0-rc.2` on [GitHub Releases](https://github.com/yamongsecurity/mcp-security-audit/releases). Try the scanner on a test project and [report issues with a synthetic example](https://github.com/yamongsecurity/mcp-security-audit/issues/new?template=scanner-feedback.yml). Start in an empty directory. Choose the script or the local npm package below.
 
 Before running the file, use a recent GitHub CLI with [release verification](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/verify-release-integrity). Run each step only if the previous one succeeds. GitHub verification requires a connection. The scanner itself works offline.
 
 ```sh
-gh release verify v1.0.0-rc.1 --repo yamongsecurity/mcp-security-audit
-gh release verify-asset v1.0.0-rc.1 check-mcp-posture.mjs --repo yamongsecurity/mcp-security-audit
-gh release verify-asset v1.0.0-rc.1 LICENSE --repo yamongsecurity/mcp-security-audit
+gh release verify v1.0.0-rc.2 --repo yamongsecurity/mcp-security-audit
+gh release download v1.0.0-rc.2 --repo yamongsecurity/mcp-security-audit --pattern check-mcp-posture.mjs --pattern LICENSE
+gh release verify-asset v1.0.0-rc.2 check-mcp-posture.mjs --repo yamongsecurity/mcp-security-audit
+gh release verify-asset v1.0.0-rc.2 LICENSE --repo yamongsecurity/mcp-security-audit
 ```
 
 For the [local npm installation](#install-and-upgrade), download the release tarball and verify the release and this asset before installing it.
 
 ```sh
-gh release verify v1.0.0-rc.1 --repo yamongsecurity/mcp-security-audit
-gh release verify-asset v1.0.0-rc.1 yamongsecurity-mcp-security-audit-1.0.0-rc.1.tgz --repo yamongsecurity/mcp-security-audit
+gh release verify v1.0.0-rc.2 --repo yamongsecurity/mcp-security-audit
+gh release download v1.0.0-rc.2 --repo yamongsecurity/mcp-security-audit --pattern yamongsecurity-mcp-security-audit-1.0.0-rc.2.tgz
+gh release verify-asset v1.0.0-rc.2 yamongsecurity-mcp-security-audit-1.0.0-rc.2.tgz --repo yamongsecurity/mcp-security-audit
 ```
 
 GitHub's release attestation binds the tag, commit and uploaded assets. Use `verify-asset` for each download you plan to use. To transfer the full set offline, verify `SHA256SUMS` before transferring it through a trusted channel. Run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS in the directory with all listed files. The automatically generated source archives are separate from the uploaded files.
@@ -430,4 +432,4 @@ gh attestation verify check-mcp-posture.mjs --repo "$repo" \
   --predicate-type https://cyclonedx.org/bom
 ```
 
-The last command verifies the signed SBOM for the script. Repeat it with the tarball filename for an npm installation. Regular push and pull request builds skip signing. A build attestation makes no claim about release status. For the published `v1.0.0-rc.1` assets use [release verification](#package-verification).
+The last command verifies the signed SBOM for the script. Repeat it with the tarball filename for an npm installation. Regular push and pull request builds skip signing. A build attestation makes no claim about release status. For a GitHub download, [verify the release and its assets](#verify-a-github-release) first. With rc.2, you can also check build attestations using the six release assets and the commit SHA shown by `gh release verify`. For rc.1, only release verification applies.
