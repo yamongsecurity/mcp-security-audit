@@ -78,7 +78,7 @@ The example inspects six servers. Its coverage section looks like this.
 | `coverage.status` | What the scanner observed |
 | --- | --- |
 | `COMPLETE` | At least one server inspected, with no reported gaps in the selected scope. |
-| `NO_SERVERS` | Recognized MCP lists were empty. |
+| `NO_SERVERS` | Recognized MCP lists were empty. Default discovery also counts a client file with no content as an empty list. |
 | `NO_INPUTS` | Discovery found no applicable inputs. Discovery ignores shared settings without MCP entries. |
 | `UNSUPPORTED` | Parsed configurations contained no recognized MCP lists. For example, try `--path package.json`. |
 | `PARTIAL` | A workspace limit omitted a subtree, or some recognized inputs were usable alongside unsupported or failed inputs. Review retained findings. |

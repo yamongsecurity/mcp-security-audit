@@ -493,11 +493,15 @@ export function readLocalJson(file: string, lines?: SourceLines, mode?: 'index' 
   return doc
 }
 
-export function readLocal(full: string, lines?: SourceLines) {
+// Some clients create a zero-length settings file before the first server is added.
+export const noSettings = Symbol('no settings')
+
+export function readLocal(full: string, lines?: SourceLines, blankAsNoSettings = false) {
   const yaml = /\.ya?ml$/i.test(full)
   const isToml = /\.toml$/i.test(full)
   const mark = lines?.marker(full, isToml)
   const text = readText(full, yaml)
+  if (blankAsNoSettings && !text.trim()) return noSettings
   if (yaml) {
     try {
       return parseYaml(text, mark)

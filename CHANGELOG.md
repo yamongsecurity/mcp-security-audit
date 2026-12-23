@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Default discovery now reports a blank client settings file as an empty server list and skips a blank file shared with other settings. Blank JSON and YAML files previously reported an input error (`INVALID_JSON` or `INVALID_ENTRY`) and exited 2, for example when a client had created a zero-length MCP file. Results are unchanged for prepared copies, llama.cpp paths set in the environment and files selected with `--path` or `--workspace`.
+
 ## 1.0.0-rc.2 · 2026-12-21
 
 The second release candidate expands coverage from 11 to 111 client profiles and from 28 to 38 rules. Try it on approved settings before updating CI. New HIGH findings can change a scan to exit 1. Incomplete inputs can lead to exit 2.

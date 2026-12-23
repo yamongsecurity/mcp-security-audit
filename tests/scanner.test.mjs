@@ -1233,6 +1233,58 @@ test('default discovery reads project and user files without launching commands 
   assert.equal(fs.existsSync(path.join(dir, 'ran')), false)
   assert.equal(fs.readFileSync(path.join(dir, '.claude.json'), 'utf8'), before)
 })
+test('default discovery reads a blank client file as an empty server list while a selected blank file stays an error', (t) => {
+  const dir = temp(t)
+  const home = temp(t)
+  const env = { HOME: home, USERPROFILE: home }
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, text)
+    return file
+  }
+  const report = (args, extra = {}) => {
+    const p = execute(['--json', ...args], dir, { ...env, ...extra })
+    return { status: p.status, ...JSON.parse(p.stdout) }
+  }
+  const codes = r => r.errors.map(e => e.code)
+  // Blank shared files have no MCP list to count, like shared settings without MCP keys.
+  write(path.join(dir, '.vscode/settings.json'), '')
+  write(path.join(home, '.hermes/config.yaml'), '')
+  const owned = [
+    [path.join(home, '.gemini/config/mcp_config.json'), 'Google Antigravity user', 'INVALID_JSON'],
+    [path.join(home, '.config/kubectl-ai/mcp.yaml'), 'kubectl-ai user', 'INVALID_CONFIG'],
+  ]
+  for (const [file, source, selectedError] of owned) {
+    for (const blank of ['', ' \r\n\t', '\uFEFF']) {
+      write(file, blank)
+      const r = report([])
+      assert.deepEqual([r.status, r.files, r.servers, r.errors], [0, 1, 0, []])
+      assert.deepEqual(r.coverage, { status: 'NO_SERVERS', empty: [source], unsupported: [], limits: [] })
+      const selected = report(['--path', file])
+      assert.deepEqual([selected.status, codes(selected)], [2, [selectedError]])
+    }
+    fs.rmSync(file)
+  }
+  // From the home directory, the user and project locations are one file and count once.
+  const both = temp(t)
+  write(path.join(both, '.cursor/mcp.json'), '')
+  const once = JSON.parse(execute(['--json'], both, { HOME: both, USERPROFILE: both }).stdout)
+  assert.deepEqual([once.files, once.coverage.empty.length], [1, 1])
+  const exportsHome = temp(t)
+  write(path.join(exportsHome, '.mcp-security-audit/clients/msty.json'), '')
+  const prepared = report([], { HOME: exportsHome, USERPROFILE: exportsHome })
+  assert.deepEqual(prepared.errors.map(e => [e.source, e.code]), [['Msty Studio user export (json)', 'INVALID_JSON']])
+  // The same blank file is a default location until the environment names it for llama-server.
+  const deployment = write(path.join(dir, 'mcp.json'), '')
+  assert.deepEqual([report([]).status, report([]).coverage.empty.length], [0, 1])
+  const configured = report([], { LLAMA_ARG_MCP_SERVERS_CONFIG: deployment })
+  assert.deepEqual([configured.status, codes(configured)], [2, ['INVALID_JSON']])
+  fs.rmSync(deployment)
+  const selectedTree = temp(t)
+  write(path.join(selectedTree, '.mcp.json'), '')
+  const workspace = report(['--workspace', selectedTree])
+  assert.deepEqual([workspace.status, codes(workspace)], [2, ['INVALID_JSON']])
+})
 test('explicit path isolates the scan and reports counts without printing argv or env secrets', () => {
   const p = execute(['--path', fixture('risky'), '--json'])
   assert.equal(p.status, 1)
