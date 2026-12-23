@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Capture, newBaseline, parseBaseline, serialize } from './baseline'
 import { compare, incomplete, parsePolicy, type Policy } from './comparison'
 import {
-  automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, readLocal, reportError,
+  automaticInputs, discoverWorkspaceConfigs, errorCode, explicitInput, noSettings, readLocal, reportError,
   inputError, readLocalJson, repositoryLines, resolveLocalPath,
   type Input,
 } from './inputs'
@@ -230,13 +230,24 @@ function main(argv: string[]) {
     paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, error => scan.errors.push(error)))
   }
 
+  // A client can leave its own file blank. A path the operator named or prepared keeps its format's result.
+  const named = new Set(paths.filter(input => input.configuredJson).map(input => path.resolve(input.file)))
   const seen = new Set<string>()
   for (const { source, file, origin, shared, layout, allowImport, configuredJson } of paths) {
     let full: string | undefined
     try {
       full = resolveLocalPath(file)
       if (seen.has(full)) continue
-      const doc = configuredJson ? readLocalJson(full) : readLocal(full, lines)
+      const doc = configuredJson ? readLocalJson(full)
+        : readLocal(full, lines, automatic && !allowImport && !named.has(full))
+      if (doc === noSettings) {
+        if (!shared) {
+          seen.add(full)
+          scan.files++
+          scan.coverage.empty.push(source)
+        }
+        continue
+      }
       const relative = capture && workspaces.length
         ? path.relative(resolveLocalPath(workspaces[0]), full).split(path.sep).join('/') : ''
       const result = inspect(doc, source, process.env, os.homedir(), {

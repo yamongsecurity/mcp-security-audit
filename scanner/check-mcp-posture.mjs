@@ -9796,11 +9796,13 @@ function readLocalJson(file, lines, mode) {
   if (mark || strict) indexJson(text, doc, mark, strict);
   return doc;
 }
-function readLocal(full, lines) {
+var noSettings = /* @__PURE__ */ Symbol("no settings");
+function readLocal(full, lines, blankAsNoSettings = false) {
   const yaml = /\.ya?ml$/i.test(full);
   const isToml = /\.toml$/i.test(full);
   const mark = lines?.marker(full, isToml);
   const text = readText(full, yaml);
+  if (blankAsNoSettings && !text.trim()) return noSettings;
   if (yaml) {
     try {
       return parseYaml(text, mark);
@@ -14065,13 +14067,22 @@ function main(argv) {
   } else {
     paths.push(...automaticInputs(process.platform, os.homedir(), process.cwd(), process.env, (error) => scan.errors.push(error)));
   }
+  const named = new Set(paths.filter((input) => input.configuredJson).map((input) => path5.resolve(input.file)));
   const seen = /* @__PURE__ */ new Set();
   for (const { source, file, origin, shared, layout, allowImport, configuredJson } of paths) {
     let full;
     try {
       full = resolveLocalPath(file);
       if (seen.has(full)) continue;
-      const doc = configuredJson ? readLocalJson(full) : readLocal(full, lines);
+      const doc = configuredJson ? readLocalJson(full) : readLocal(full, lines, automatic && !allowImport && !named.has(full));
+      if (doc === noSettings) {
+        if (!shared) {
+          seen.add(full);
+          scan.files++;
+          scan.coverage.empty.push(source);
+        }
+        continue;
+      }
       const relative = capture && workspaces.length ? path5.relative(resolveLocalPath(workspaces[0]), full).split(path5.sep).join("/") : "";
       const result = inspect(doc, source, process.env, os.homedir(), {
         requireProxy,
